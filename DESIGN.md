@@ -121,6 +121,18 @@ itself while you stay close (walking away cancels). Times are shorter (search 0.
 fire 2 s, revive 3 s), Easy is 40% quicker, search reach is 3 m, and woodpiles are never placed on
 slopes too steep to stand on. `--search-test` walks up to one of each and taps E once.
 
+### Update 1.4 — "Everything works" (done)
+A robot (`--playthrough`) now plays the whole campaign with real key presses and clicks on every
+difficulty and over LAN, then tries every feature (pause, pack, flashlight, heal, throws, slots, buy, sell,
+craft, doors, sleep). Three code reviews found and fixed: corpses blocking bullets and swings, molotovs
+flying through close monsters, the bow showing "EMPTY - press R", healing while down wasting bandages,
+the knife bumping weapons off their keys, a crate prompt reaching through cabin walls, level-up titles
+hidden by chapter titles, messages hidden behind the pack, timers running while paused, and Ctrl+click
+turning into right-click on a Mac (crouch is C only now). Added sleeping in cabin beds (skips the night,
+heals; co-op needs everyone indoors), the Sheriff's revolver on Normal, smarter NEXT hints and beam
+(nearest deer, Mae when you have no oil, nearest bed at night), a 10 s wake-up when downed alone, and
+plainer wording everywhere.
+
 ### Milestone 2 — "Deeper Woods"
 More regions (high ridges, mines, hollows), stages 2–3 (weeks), wandering traders, traps, campfire
 cooking, sickness from untreated water, rain and storms. New creatures, in the researched priority

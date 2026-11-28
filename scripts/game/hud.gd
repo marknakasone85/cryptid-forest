@@ -113,6 +113,8 @@ var inv_gear: VBoxContainer
 var inv_char: VBoxContainer
 var pause_panel: PanelContainer
 var _pause_note: Label
+var _leave_btn: Button
+var _title_queue: Array = []
 var _host_only: Array = []
 
 
@@ -155,6 +157,7 @@ func message(text: String, color: Color = Color.WHITE, duration: float = 4.0) ->
 	if msg_box == null:
 		return
 	var l := _label(text, 18, color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	msg_box.add_child(l)
 	_msgs.append({"label": l, "time": duration})
 	while _msgs.size() > 6:
@@ -167,6 +170,9 @@ func message(text: String, color: Color = Color.WHITE, duration: float = 4.0) ->
 func big_title(title: String, subtitle: String = "") -> void:
 	if title_box == null:
 		return
+	if _title_tween and _title_tween.is_valid() and _title_tween.is_running():
+		_title_queue.append([title, subtitle])
+		return
 	title_label.text = title
 	subtitle_label.text = subtitle
 	subtitle_label.visible = subtitle != ""
@@ -178,6 +184,10 @@ func big_title(title: String, subtitle: String = "") -> void:
 	_title_tween.tween_property(title_box, "modulate:a", 1.0, 0.9)
 	_title_tween.tween_interval(2.6)
 	_title_tween.tween_property(title_box, "modulate:a", 0.0, 1.4)
+	_title_tween.finished.connect(func() -> void:
+		if not _title_queue.is_empty():
+			var nx: Array = _title_queue.pop_front()
+			big_title(str(nx[0]), str(nx[1])))
 
 
 func narrate(text: String) -> void:
@@ -189,6 +199,17 @@ func narrate(text: String) -> void:
 func hurt_flash(amount: float) -> void:
 	_hurt = clampf(_hurt + amount / 35.0, 0.0, 1.0)
 	_shake = maxf(_shake, clampf(amount / 60.0, 0.05, 0.3))
+
+
+func sleep_fade() -> void:
+	if flash_rect == null:
+		return
+	flash_rect.color = Color(0, 0, 0, 0)
+	var tw := create_tween()
+	tw.tween_property(flash_rect, "color", Color(0, 0, 0, 1), 0.6)
+	tw.tween_interval(1.2)
+	tw.tween_property(flash_rect, "color", Color(0, 0, 0, 0), 1.2)
+	message("You sleep until morning...", Color(0.8, 0.85, 1.0), 4.0)
 
 
 func jumpscare() -> void:
@@ -231,8 +252,12 @@ func toggle_pause() -> void:
 	# Playing alone: really pause. With friends the world has to keep going for them.
 	var solo: bool = Net.players.size() <= 1
 	get_tree().paused = solo
+	if _leave_btn:
+		_leave_btn.text = "Leave game"
 	if _pause_note:
 		_pause_note.text = "Game paused." if solo else "Other players are still in the woods. The world keeps moving while you're in this menu."
+		if not Net.is_host():
+			_pause_note.text += " Only %s (the host) can end the game or switch chapters." % Net.player_name(1)
 
 
 func open_dialogue(npc_id: String) -> void:
@@ -471,6 +496,8 @@ func _build() -> void:
 
 	# messages
 	msg_box = _vbox(3)
+	msg_box.z_index = 20   # stay readable on top of the pack and shop panels
+	msg_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(msg_box)
 	_place(msg_box, Control.PRESET_TOP_LEFT, 22, 250, 620, 470)
 
@@ -753,11 +780,17 @@ func _build_pause() -> void:
 			Net.return_to_lobby(), true, 480)
 	_host_only.append(lobby)
 	v.add_child(lobby)
-	v.add_child(_button("Leave game", func():
+	var leave_btn := _button("Leave game", func(): pass, true, 480)
+	leave_btn.pressed.connect(func():
+		if Net.is_host() and Net.players.size() > 1 and leave_btn.text == "Leave game":
+			leave_btn.text = "This ends the game for everyone. Click again to leave."
+			return
 		Profile.save_profile()
 		if Net.is_host() and game and game.has_method("save_campaign"):
 			game.save_campaign()
-		Net.leave(), true, 480))
+		Net.leave())
+	_leave_btn = leave_btn
+	v.add_child(leave_btn)
 	v.add_child(_button("Quit to desktop", func():
 		Profile.save_profile()
 		if Net.is_host() and game and game.has_method("save_campaign"):
@@ -881,8 +914,10 @@ func _process(delta: float) -> void:
 	compass.queue_redraw()
 	_update_bars(p)
 	_update_center(p)
-	_update_messages(delta)
-	_update_narration(delta)
+	# messages and story text wait while a solo game is paused, so nothing is missed
+	var live := 0.0 if get_tree().paused else delta
+	_update_messages(live)
+	_update_narration(live)
 	_update_dialogue(delta)
 	_slow -= delta
 	if _slow <= 0.0:
@@ -987,7 +1022,10 @@ func _update_center(p) -> void:
 	down_label.visible = downed
 	if downed:
 		var bleed: float = float(_pf(p, "bleed", 0.0))
-		down_label.text = "YOU'RE DOWN\nBleeding out in %ds. A teammate can revive you." % int(ceilf(bleed))
+		if int(_gcall("player_count", 1)) > 1:
+			down_label.text = "YOU'RE DOWN\nA friend can save you: they walk up and press E.  (%ds)" % int(ceilf(bleed))
+		else:
+			down_label.text = "YOU'RE DOWN\nYou'll wake up back in town in %ds." % int(ceilf(bleed))
 
 
 func _update_slow(p) -> void:
@@ -1020,6 +1058,9 @@ func _update_slow(p) -> void:
 		ammo_label.text = ""
 		status_label.text = ""
 	flare_label.text = "Flares: %d   Molotovs: %d" % [Profile.count("flare"), Profile.count("molotov")]
+	var sp := Profile.skill_points()
+	hint_label.text = "F light   G flare   V molotov   T rock   H heal   TAB pack" + ("   (TAB: you have a skill point!)" if sp > 0 else "")
+	hint_label.add_theme_color_override("font_color", ACCENT if sp > 0 else DIM)
 
 
 func _update_team() -> void:
@@ -1069,7 +1110,10 @@ func _update_objectives() -> void:
 		box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		box.color = GOOD if done else Color(1, 1, 1, 0.25)
 		row.add_child(box)
-		row.add_child(_label(str(o.get("text", "")), 16, DIM if done else TEXT))
+		var ol := _label(str(o.get("text", "")), 16, DIM if done else TEXT)
+		ol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ol.custom_minimum_size = Vector2(320, 0)   # stay left of the story box
+		row.add_child(ol)
 		obj_box.add_child(row)
 
 
@@ -1209,6 +1253,8 @@ func _show_node(id: String) -> void:
 	dlg_name.add_theme_color_override("font_color", col if col is Color else ACCENT)
 	dlg_role.text = str(info.get("role", ""))
 	var text: String = str(node.get("text", ""))
+	if node.has("text_easy") and game and str(game.get("diff_id")) == "easy":
+		text = str(node["text_easy"])
 	if bool(node.get("rumors", false)) and Story.RUMORS.has(id):
 		var lines: Array = Story.RUMORS[id]
 		if not lines.is_empty():
@@ -1367,7 +1413,7 @@ func _rebuild_shop() -> void:
 				var worn: bool = Profile.armor == aid
 				_row(shop_list, title, "", "Worn" if worn else "Wear", not worn, _equip_armor.bind(str(aid)))
 			elif Profile.level < lvl:
-				_row(shop_list, title, "$%d" % price, "Lv %d" % lvl, false, func(): pass)
+				_row(shop_list, title, "$%d" % price, "Need Lv %d" % lvl, false, func(): pass)
 			else:
 				_row(shop_list, title, "$%d" % price, "Buy", Profile.money >= price, _buy_armor.bind(str(aid), price))
 	else:
@@ -1438,6 +1484,7 @@ func _buy_weapon(wid: String, price: int) -> void:
 	Profile.money -= price
 	Profile.give_weapon(wid)
 	_after_purchase("Bought %s" % str(GameData.WEAPONS[wid]["name"]))
+	_weapon_key_tip(wid)
 
 
 func _buy_armor(aid: String, price: int) -> void:
@@ -1528,7 +1575,18 @@ func _craft(r: Dictionary) -> void:
 	Profile.save_profile()
 	_refresh_player()
 	message("Crafted %s" % str(r["name"]), GOOD, 2.5)
+	if gives.has("weapon"):
+		_weapon_key_tip(str(gives["weapon"]))
 	_dirty = true
+
+
+## Tells you which number key a new weapon is on, or how to put it on one.
+func _weapon_key_tip(wid: String) -> void:
+	var k := Profile.slots.find(wid)
+	if k >= 0:
+		message("Press %d to hold it." % (k + 1), ACCENT, 4.0)
+	else:
+		message("All 4 number keys are full. Press TAB and put it on a key.", ACCENT, 6.0)
 
 
 # ================================================================ inventory / character
@@ -1552,7 +1610,11 @@ func _rebuild_inventory() -> void:
 		var l := _label("%s  x%d" % [_item_name(id), n], 16, TEXT, false)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(l)
-		if GameData.ITEMS.has(id) and GameData.ITEMS[id].has("use"):
+		var use_kind := str(GameData.ITEMS[id].get("use", "")) if GameData.ITEMS.has(id) else ""
+		# water does nothing unless hunger and thirst are on (Hard)
+		if use_kind == "drink" and not bool(_gget("survival_on", false)):
+			use_kind = ""
+		if use_kind != "":
 			var verb := "Use"
 			match str(GameData.ITEMS[id]["use"]):
 				"eat":

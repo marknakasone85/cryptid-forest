@@ -139,6 +139,10 @@ func _ready() -> void:
 		var probe := Node.new()
 		probe.set_script(load("res://scripts/dev/probe.gd"))
 		add_child(probe)
+	if Settings.has_arg("playthrough"):
+		var bot := Node.new()
+		bot.set_script(load("res://scripts/dev/playthrough.gd"))
+		add_child(bot)
 	if multiplayer.is_server():
 		_mark_loaded(1)
 	else:
@@ -190,6 +194,11 @@ func _on_player_left(id: int) -> void:
 			if hud and started:
 				hud.message("%s left the game." % p.player_name)
 			p.queue_free()
+		# they may have walked off with the journal: put a fresh one back at the camp
+		if multiplayer.is_server() and progress.get("find_journal", false) == true and progress.get("return_sheriff", false) != true:
+			for s in world.spots:
+				if s["kind"] == "journal" and not s["available"]:
+					_spot.rpc(s["id"], true)
 
 
 func nearest_player(pos: Vector3, alive_only: bool) -> Player:
@@ -258,14 +267,28 @@ func _begin() -> void:
 	var ch: Dictionary = Story.CHAPTERS[mini(chapter, Story.CHAPTERS.size() - 1)]
 	hud.big_title("Hollow Creek", "Day %d" % day)
 	hud.narrate(str(ch["intro"]))
-	hud.message("WASD move · Shift sprint · C crouch · F flashlight · E interact · Right mouse aim · Tab pack · Esc menu", Color(0.85, 0.85, 0.8), 12.0)
-	_easy_kit()
+	# one thing at a time: story first, then the keys, then the Easy-mode gift
+	_later(5.0, func() -> void:
+		hud.message("Keys:  WASD walk  ·  Mouse look  ·  Left click shoot  ·  E use  ·  F flashlight  ·  Tab pack  ·  Esc menu", Color(0.85, 0.85, 0.8), 14.0))
+	_later(11.0, _easy_kit)
 	if replay:
 		hud.message("Replaying this chapter. Your main campaign is safe.", Color(0.7, 0.9, 1.0), 8.0)
 	if multiplayer.is_server():
 		_debug_spawns()
 	if Settings.has_arg("search-test") and local_player:
 		_search_test()  # runs on joiners too
+
+
+## Runs cb after t seconds of game time; dropped if you leave the game first.
+func _later(t: float, cb: Callable) -> void:
+	var tm := Timer.new()
+	tm.one_shot = true
+	tm.wait_time = t
+	add_child(tm)
+	tm.timeout.connect(func() -> void:
+		cb.call()
+		tm.queue_free())
+	tm.start()
 
 
 func snapshot() -> Dictionary:
@@ -446,6 +469,49 @@ func _ambience(delta: float) -> void:
 		Sfx.play_at("chirp", p, -14.0, randf_range(1.6, 2.2), 50.0)
 
 
+# ------------------------------------------------------------ sleeping
+## Evening and night (Easy: any time after noon). Sleeping skips to the next morning.
+func can_sleep() -> bool:
+	var from := 12.0 if diff_id == "easy" else 17.0
+	return hour >= from or hour < DAWN - 0.2
+
+
+func request_sleep() -> void:
+	_sleep_req.rpc_id(1)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _sleep_req() -> void:
+	if not multiplayer.is_server() or not started:
+		return
+	var who := _sender()
+	if not can_sleep():
+		_sleep_msg.rpc_id(who, "It's too early to sleep.")
+		return
+	for pid in players:
+		var p: Player = players[pid]
+		if not p.downed and world.building_at(p.global_position + Vector3.UP * 0.5) == null:
+			_sleep_msg.rpc_id(who, "Everyone has to be inside first. %s is still outside." % p.player_name)
+			return
+	_sleep_fx.rpc()
+	# just before dawn: the normal sunrise code then starts the new day, saves, and refills the crates
+	hour = DAWN - 0.02
+	_clock.rpc(day, hour)
+
+
+@rpc("authority", "call_local", "reliable")
+func _sleep_msg(text: String) -> void:
+	hud.message(text, Color(0.85, 0.85, 0.8), 4.0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _sleep_fx() -> void:
+	hud.sleep_fade()
+	if local_player and not local_player.downed:
+		local_player.hp = local_player.max_hp   # a night's sleep heals you
+		local_player.stamina = local_player.stamina_max
+
+
 # ------------------------------------------------------------ clock & day events
 @rpc("authority", "call_remote", "unreliable")
 func _clock(d: int, h: float) -> void:
@@ -497,6 +563,10 @@ func _chapter() -> Dictionary:
 
 func chapter_title() -> String:
 	return "Chapter %d: %s" % [chapter + 1, str(_chapter()["title"])]
+
+
+func player_count() -> int:
+	return players.size()
 
 
 func objectives() -> Array:
@@ -633,7 +703,10 @@ func _new_chapter(ch: int) -> void:
 	hud.big_title("Chapter %d" % (ch + 1), str(c["title"]))
 	hud.narrate(str(c["intro"]))
 	if replay:
-		hud.message("Chapter replay finished! Press Esc, then Save & return to lobby to pick another chapter.", Color(0.7, 0.9, 1.0), 10.0)
+		if Net.is_host():
+			hud.message("Chapter replay finished! Press Esc, then Save & return to lobby to pick another chapter.", Color(0.7, 0.9, 1.0), 10.0)
+		else:
+			hud.message("Chapter replay finished! %s (the host) can pick another chapter." % Net.player_name(1), Color(0.7, 0.9, 1.0), 10.0)
 
 
 func announce(text: String, color: Color = Color.WHITE) -> void:
@@ -676,25 +749,60 @@ func next_step() -> Dictionary:
 				var n: Npc = world.npcs.get(o["npc"])
 				if n:
 					pos = n.global_position
+				if id == "hunt_deer" and diff_id != "easy":
+					if Profile.count("hide_deer") > 0:
+						hint = "You have a deer hide! Take it to Old Silas (yellow light) and press E."
+					else:
+						# point at the nearest live deer instead of at Silas
+						pos = Vector3.INF
+						var best := 220.0
+						for cid in creatures:
+							var c: Creature = creatures[cid]
+							if c.type == "deer" and c.state != Creature.DEAD and c.global_position.distance_to(lp) < best:
+								best = c.global_position.distance_to(lp)
+								pos = c.global_position
+						if pos == Vector3.INF:
+							hint = "Deer live in the woods. Walk out into the trees and look for one."
+				elif id == "return_sheriff" and players.size() > 1:
+					hint = "Whoever has the journal: " + hint
 			"light":
-				var best := INF
-				for b in world.beacons:
-					if not b["lit"] and (b["pos"] as Vector3).distance_to(lp) < best:
-						best = (b["pos"] as Vector3).distance_to(lp)
-						pos = b["pos"]
-			"survive":
-				if daylight < 0.5:
+				if diff_id != "easy" and Profile.count("lamp_oil") == 0:
+					hint = "First buy lamp oil from Mae at the trading post (yellow light). You need one for each fire."
+					var mae: Npc = world.npcs.get("mae")
+					if mae:
+						pos = mae.global_position
+				else:
 					var best := INF
-					for bd in world.buildings:
-						var bl: Building = bd
-						if bl.kind == "cabin" and bl.global_position.distance_to(lp) < best:
-							best = bl.global_position.distance_to(lp)
-							pos = bl.global_position
+					for b in world.beacons:
+						if not b["lit"] and (b["pos"] as Vector3).distance_to(lp) < best:
+							best = (b["pos"] as Vector3).distance_to(lp)
+							pos = b["pos"]
+			"survive", "day":
+				if str(o["type"]) == "day":
+					hint = "Get to Day %d (today is Day %d). " % [int(o["count"]), day]
+				else:
+					hint = ""
+				if can_sleep():
+					hint += "Go into a cabin (yellow light), walk to the bed and press E to sleep until morning."
+				else:
+					hint += "When evening comes, sleep in a cabin bed (yellow light). " + ("You can sleep after noon." if diff_id == "easy" else "Explore until then.")
+				pos = _nearest_bed(lp)
 		var text := hint
 		if pos != Vector3.INF:
 			text += "  (%d m)" % int(Vector2(pos.x - lp.x, pos.z - lp.z).length())
 		return {"text": text, "pos": pos}
 	return {"text": "Explore, hunt and survive. More story is coming soon.", "pos": Vector3.INF}
+
+
+func _nearest_bed(from: Vector3) -> Vector3:
+	var best := INF
+	var pos := Vector3.INF
+	for bd in world.buildings:
+		var bl: Building = bd
+		if bl.has_bed and bl.global_position.distance_to(from) < best:
+			best = bl.global_position.distance_to(from)
+			pos = bl.door_world()
+	return pos
 
 
 func _update_beam() -> void:
@@ -741,16 +849,20 @@ func on_talk(npc: String) -> void:
 		return
 
 
+## Easy and Normal: the Sheriff lends you a revolver (a knife can't catch a deer). Hard: you're on your own.
 func _easy_kit() -> void:
-	if diff_id != "easy" or local_player == null or Profile.weapons.has("revolver"):
+	if diff_id == "hard" or local_player == null or Profile.weapons.has("revolver"):
 		return
+	var easy := diff_id == "easy"
 	Profile.give_weapon("revolver")
-	Profile.add_item("ammo_357", 36)
-	Profile.add_item("molotov", 2)
+	Profile.add_item("ammo_357", 36 if easy else 18)
+	if easy:
+		Profile.add_item("molotov", 2)
 	Profile.mags["revolver"] = 6
 	Profile.save_profile()
 	local_player.refresh_loadout()
-	hud.message("Easy mode: the Sheriff lends you a revolver and two molotovs. Press 2 to draw it.", Color(0.95, 0.8, 0.4), 10.0)
+	var key := Profile.slots.find("revolver") + 1
+	hud.message(("Easy mode: the Sheriff lends you a revolver and two molotovs." if easy else "The Sheriff lends you his spare revolver.") + (" Press %d to draw it." % key if key > 0 else " Press Tab to put it on a number key."), Color(0.95, 0.8, 0.4), 10.0)
 
 
 # ------------------------------------------------------------ fear: light, fire, sight

@@ -102,6 +102,7 @@ var env_t := 0.0
 var cur_eye := EYE_H
 var hold_t := 0.0
 var hold_on := false
+var _bow_tip := false
 var _hold_key := ""
 var target := {}
 var fall_speed := 0.0
@@ -302,9 +303,14 @@ func _update_ammo() -> void:
 	var w: Dictionary = GameData.WEAPONS.get(weapon_id, {})
 	mag = int(Profile.mags.get(weapon_id, 0))
 	reserve = Profile.count(str(w.get("ammo", ""))) if w.has("ammo") else 0
+	if str(w.get("kind", "")) == "bow":
+		mag = 1 if reserve > 0 else 0   # an arrow is nocked whenever you have one
 
 
 func use_item(id: String) -> void:
+	if downed:
+		game.hud.message("You can't do that while you're down.")
+		return
 	var info: Dictionary = GameData.ITEMS.get(id, {})
 	var medic := 1.0 + 0.25 * Profile.skill_rank("medic")
 	match str(info.get("use", "")):
@@ -329,10 +335,13 @@ func use_item(id: String) -> void:
 				Sfx.play("eat")
 				if id == "raw_meat":
 					game.hud.message("Raw meat. Your stomach turns. Cook it at a workbench next time.", Color(0.9, 0.6, 0.5))
+				else:
+					game.hud.message("You ate the %s." % str(info["name"]).to_lower())
 		"drink":
 			if Profile.take_item(id):
 				thirst = minf(100.0, thirst + float(info.get("water", 0.0)))
 				Sfx.play("drink")
+				game.hud.message("Ahh, water.")
 	_send_status()
 	Profile.save_profile()
 
@@ -592,7 +601,9 @@ func _weapons(delta: float) -> void:
 				if reload_t <= 0.0:
 					_reload_step(w)
 				if Input.is_action_just_pressed("fire") and bool(w.get("reload_each", false)) and mag > 0:
-					reloading = false
+					reloading = false   # stop loading shells and shoot on the same click
+					if fire_cd <= 0.0 and cycle_t <= 0.0:
+						_shoot(w)
 			elif Input.is_action_just_pressed("fire") and fire_cd <= 0.0 and cycle_t <= 0.0:
 				if mag > 0:
 					_shoot(w)
@@ -605,12 +616,18 @@ func _weapons(delta: float) -> void:
 				_start_reload(w)
 		"bow":
 			reserve = Profile.count("arrows")
+			mag = 1 if reserve > 0 else 0
 			if Input.is_action_pressed("fire") and reserve > 0 and fire_cd <= 0.0:
 				draw_t = minf(draw_t + delta, float(w["draw_time"]) * 1.4)
 			elif draw_t > 0.0:
-				if draw_t >= 0.25:
-					_shoot(w, clampf(draw_t / float(w["draw_time"]), 0.3, 1.0))
+				# a quick click still shoots (weakly) so the bow never feels broken
+				_shoot(w, clampf(draw_t / float(w["draw_time"]), 0.3, 1.0))
+				if draw_t < 0.4 and not _bow_tip:
+					_bow_tip = true
+					game.hud.message("Tip: hold the mouse button longer to shoot the bow harder.", Color(0.85, 0.85, 0.8), 5.0)
 				draw_t = 0.0
+			elif Input.is_action_just_pressed("fire") and reserve <= 0:
+				game.hud.message("No arrows. Hank sells them, or craft them at a workbench.")
 		_:
 			if Input.is_action_just_pressed("fire") and fire_cd <= 0.0:
 				_melee(w)
@@ -767,7 +784,7 @@ func _melee(w: Dictionary) -> void:
 
 
 ## Simulates a thrown arc against the world so every player sees the same landing spot.
-func _throw_path(speed: float) -> PackedVector3Array:
+func _throw_path(speed: float, hit_creatures: bool = false) -> PackedVector3Array:
 	var p := camera.global_position + (-camera.global_basis.z) * 0.5
 	var v := (-camera.global_basis.z) * speed + Vector3(0, 2.5, 0) + velocity * 0.5
 	var pts := PackedVector3Array([p])
@@ -775,7 +792,8 @@ func _throw_path(speed: float) -> PackedVector3Array:
 	for i in range(80):
 		var np := p + v * 0.05
 		v.y -= 9.8 * 0.05
-		var q := PhysicsRayQueryParameters3D.create(p, np, GameData.L_WORLD | GameData.L_DOOR | GameData.L_GLASS)
+		var q := PhysicsRayQueryParameters3D.create(p, np, GameData.L_WORLD | GameData.L_DOOR | GameData.L_GLASS
+			| (GameData.L_CREATURE if hit_creatures else 0))
 		q.exclude = [get_rid()]
 		var hit := space.intersect_ray(q)
 		if not hit.is_empty():
@@ -800,7 +818,7 @@ func _throw_molotov() -> void:
 		return
 	Sfx.play("ignite", -10.0, 1.6)
 	Sfx.play("swing", -4.0, 0.7)
-	game.request_molotov(_throw_path(14.0))
+	game.request_molotov(_throw_path(14.0, true))   # the bottle breaks on a monster, not past it
 
 
 func _throw_rock() -> void:
@@ -883,8 +901,14 @@ func _scan() -> void:
 		if c.state == Creature.DEAD and not c.harvested and c.global_position.distance_to(pos) < 2.8:
 			_set_target({"key": "c%d" % cid, "kind": "harvest", "id": cid, "hold": _hold(1.5)}, "Press E  Skin and butcher the %s" % str(c.cfg["name"]).to_lower())
 			return
+	var inside := game.world.building_at(pos + Vector3.UP * 0.5)
+	if inside and inside.has_bed and game.can_sleep() and inside.bed_world().distance_to(pos + Vector3.UP * 0.5) < 2.0:
+		_set_target({"key": "bed", "kind": "sleep"}, "E  Sleep until morning")
+		return
 	for s in game.world.spots:
-		if s["available"] and (s["pos"] as Vector3).distance_to(pos) < 3.0:
+		# a crate inside a cabin only counts when you're inside too (not through the wall at the door)
+		if s["available"] and (s["pos"] as Vector3).distance_to(pos) < 3.0 \
+				and game.world.building_at((s["pos"] as Vector3) + Vector3.UP * 0.5) == inside:
 			var texts := {"wood": "Press E  Gather firewood", "crate": "Press E  Search the supply crate",
 				"scrap": "Press E  Scavenge the junk pile", "journal": "Press E  Search the hikers' camp"}
 			_set_target({"key": "s%d" % s["id"], "kind": "spot", "id": s["id"], "hold": _hold(0.9)}, texts.get(s["kind"], "Press E  Search"))
@@ -903,7 +927,9 @@ func _scan() -> void:
 		if fuel >= 0:
 			_set_target({"key": "burn%d" % fuel, "kind": "ignite", "id": fuel, "hold": _hold(0.5)}, "Press E  Set the brush alight")
 			return
-	var inside := game.world.building_at(pos + Vector3.UP * 0.5)
+	if inside and inside.has_bed and not game.can_sleep() and inside.bed_world().distance_to(pos + Vector3.UP * 0.5) < 2.0:
+		_set_target({"key": "bed_day", "kind": "none"}, "A bed. You can sleep here " + ("after noon." if game.diff_id == "easy" else "in the evening."))
+		return
 	if inside and inside.has_workbench and inside.workbench_world().distance_to(pos + Vector3.UP) < 2.2:
 		_set_target({"key": "wb", "kind": "workbench"}, "E  Use the workbench")
 		return
@@ -928,6 +954,7 @@ func _do_interact() -> void:
 			if game.diff_id == "easy" or Profile.take_item("lamp_oil", 1):
 				game.request_beacon(int(target["id"]))
 		"workbench": game.hud.open_workbench()
+		"sleep": game.request_sleep()
 		"ignite":
 			game.request_ignite(game.fire.cells[int(target["id"])]["pos"])
 		"door": game.request_door(int(target["id"]))
@@ -992,9 +1019,16 @@ func _go_down() -> void:
 	hp = 0.0
 	downed = true
 	bleed = float(game.diff["bleed"])
+	if game.players.size() <= 1:
+		bleed = minf(bleed, 10.0)   # nobody is coming to revive you: don't make a kid wait
 	ads = false
 	reloading = false
-	game.hud.message("You're down! A teammate can revive you.", Color(1, 0.35, 0.3), 6.0)
+	if game.hud.is_ui_open():
+		game.hud.close_all()
+	if game.players.size() > 1:
+		game.hud.message("You're down! A friend can revive you: they walk up to you and press E.", Color(1, 0.35, 0.3), 6.0)
+	else:
+		game.hud.message("You're down! You'll wake up back in town.", Color(1, 0.35, 0.3), 6.0)
 	_send_status()
 	# _status is call_remote, so the host never runs it for its own player: announce the host here.
 	if multiplayer.is_server() and game.players.size() > 1:

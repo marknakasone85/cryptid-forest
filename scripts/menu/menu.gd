@@ -436,6 +436,8 @@ func _refresh_lobby_info() -> void:
 	var line := "Campaign: Day %d" % day
 	if chapter >= 0 and chapter < Story.CHAPTERS.size():
 		line += "  ·  %s" % str(Story.CHAPTERS[chapter]["title"])
+	if not Net.is_host() and not c.has("seed"):
+		line = "You're joining %s's campaign." % Net.player_name(1)   # a joiner doesn't have the host's save
 	lobby_campaign.text = line
 	var host := Net.is_host()
 	var cur := Net.difficulty_id()
@@ -467,7 +469,12 @@ func _build_character_screen() -> void:
 	var sc := ScrollContainer.new()
 	sc.custom_minimum_size = Vector2(980, 760)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(sc)
+	var col := _vbox(6)
+	panel.add_child(col)
+	var st := _status_label()
+	st.text = ""
+	col.add_child(st)
+	col.add_child(sc)
 	char_box = _vbox(10)
 	char_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(char_box)

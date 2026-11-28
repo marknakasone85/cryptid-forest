@@ -62,7 +62,8 @@ func _setup_inputs() -> void:
 	_add_key("move_left", [KEY_A, KEY_LEFT])
 	_add_key("move_right", [KEY_D, KEY_RIGHT])
 	_add_key("sprint", [KEY_SHIFT])
-	_add_key("crouch", [KEY_C, KEY_CTRL])
+	# not Ctrl: on a Mac, Ctrl + click becomes a right-click, so crouching kids couldn't shoot
+	_add_key("crouch", [KEY_C])
 	_add_key("jump", [KEY_SPACE])
 	_add_key("flashlight", [KEY_F])
 	_add_key("interact", [KEY_E])

@@ -101,6 +101,7 @@ func leave(go_to_menu: bool = true) -> void:
 	_connecting = 0.0
 	roster_changed.emit()
 	if go_to_menu:
+		last_status = "You left the game."
 		get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 

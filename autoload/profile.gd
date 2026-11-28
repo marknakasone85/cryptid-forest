@@ -91,7 +91,8 @@ func load_profile() -> void:
 		if weapons.has(saved_slots[i]):
 			slots[i] = str(saved_slots[i])
 	if not slots.has("knife"):
-		slots[0] = "knife"
+		var free := slots.find("")
+		slots[free if free >= 0 else 0] = "knife"
 	mags = {}
 	for k in data.get("mags", {}):
 		mags[k] = int(data["mags"][k])
@@ -210,10 +211,21 @@ func remove_weapon(id: String) -> void:
 
 
 func set_slot(i: int, id: String) -> void:
+	var prev := str(slots[i])
+	var from := slots.find(id)
 	for j in range(4):
 		if slots[j] == id:
 			slots[j] = ""
 	slots[i] = id
+	# the knife always stays on a key: swap it to where the new weapon came from, or any free key
+	if prev == "knife" and id != "knife":
+		var to := from if from >= 0 and from != i else slots.find("")
+		if to < 0:
+			slots[i] = "knife"   # nowhere to put the knife: leave things as they were
+			if from >= 0:
+				slots[from] = id
+		else:
+			slots[to] = "knife"
 	changed.emit()
 
 

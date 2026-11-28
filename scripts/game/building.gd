@@ -25,6 +25,8 @@ var door_center_local := Vector3.ZERO
 var light: OmniLight3D
 var light_energy := 1.4
 var has_workbench := false
+var has_bed := false
+var bed_local := Vector3.ZERO
 var workbench_local := Vector3.ZERO
 var supply_local := Vector3.ZERO
 var npc_local := Vector3.ZERO
@@ -244,7 +246,10 @@ func _furnish() -> void:
 			pass
 	if kind in ["cabin", "house", "shack"]:
 		# bed, table, stove and a workbench
-		_solid(Vector3(1.0, 0.45, 2.0), Vector3(-w * 0.5 + 0.7, 0.22, -d * 0.5 + 1.2), Mats.solid(Color(0.35, 0.18, 0.15)))
+		has_bed = true
+		bed_local = Vector3(-w * 0.5 + 0.7, 0.0, -d * 0.5 + 1.2)
+		_solid(Vector3(1.0, 0.45, 2.0), bed_local + Vector3(0, 0.22, 0), Mats.solid(Color(0.35, 0.18, 0.15)))
+		Mats.box(self, Vector3(0.7, 0.12, 0.35), bed_local + Vector3(0, 0.5, -0.75), Mats.solid(Color(0.85, 0.82, 0.75)))   # pillow
 		_solid(Vector3(1.0, 0.75, 1.0), Vector3(w * 0.15, 0.37, d * 0.05), dark)
 		var stove := _solid(Vector3(0.7, 0.8, 0.7), Vector3(w * 0.5 - 0.6, 0.4, -d * 0.5 + 0.6), Mats.solid(Color(0.08, 0.08, 0.08), 0.6, 0.6))
 		Mats.box(self, Vector3(0.35, 0.2, 0.02), stove.position + Vector3(0, -0.05, 0.36), Mats.glow(Color(1.0, 0.4, 0.1), 2.5))
@@ -287,6 +292,10 @@ func near_door(p: Vector3, dist: float = 2.2) -> bool:
 
 func door_world() -> Vector3:
 	return to_global(door_center_local)
+
+
+func bed_world() -> Vector3:
+	return to_global(bed_local + Vector3(0, 0.45, 0))
 
 
 func workbench_world() -> Vector3:

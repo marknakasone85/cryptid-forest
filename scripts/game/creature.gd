@@ -840,7 +840,7 @@ func _die(attacker: int) -> void:
 	harass = {}
 	leap = {}
 	pose = POSE_DEAD
-	collision_layer = GameData.L_CREATURE
+	collision_layer = 0   # bodies don't soak up bullets or swings meant for the monster behind them
 	_event("die")
 	game.on_creature_died(self, attacker)
 
@@ -862,6 +862,7 @@ func apply_net(pos: Vector3, y: float, s: int, flags: int) -> void:
 	net_yaw = y
 	if s == DEAD and state != DEAD:
 		pose = POSE_DEAD
+		collision_layer = 0   # clients raycast against their own copy
 	state = s
 	lit = flags & 1 != 0
 	burning = flags & 16 != 0

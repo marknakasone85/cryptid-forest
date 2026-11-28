@@ -40,14 +40,14 @@ Each player's character (level, skills, money, gear, inventory) is saved on thei
 | W A S D | Move |
 | Mouse | Look |
 | Shift | Sprint (uses stamina) |
-| C / Ctrl | Crouch (quieter, harder to spot; crouch in thick brush to hide) |
+| C | Crouch (quieter, harder to spot; crouch in thick brush to hide) |
 | Space | Jump |
-| Left mouse | Fire / swing (hold to draw the bow) |
+| Left mouse | Fire / swing (hold longer to shoot the bow harder) |
 | Right mouse | Aim down the sights |
 | R | Reload |
 | 1-4, mouse wheel | Weapon slots |
 | F | Flashlight (swaps in a fresh battery when it's dead) |
-| E | Interact: talk, open doors, search, skin a kill, drink from the creek, revive a friend. Tap it once: the bar fills by itself while you stay close |
+| E | Interact: talk, open doors, search, skin a kill, sleep in a bed, drink from the creek, revive a friend. Tap it once: the bar fills by itself while you stay close |
 | G | Throw a road flare (fire: monsters keep away) |
 | V | Throw a molotov (sets monsters and dry brush alight) |
 | T | Throw a rock (a noise that draws monsters away from you) |
@@ -62,17 +62,22 @@ Each player's character (level, skills, money, gear, inventory) is saved on thei
 | Hunger and thirst | off | off | **on** |
 | Monster damage / health | 60% / 75% | 100% | 135% / 130% |
 | Time to revive a downed friend | 90 s | 45 s | 30 s |
+| Starting gun from the Sheriff | revolver + 2 molotovs | revolver | none |
 | Money lost if you black out | none | 20% | 35% |
 
-Easy is also extra forgiving: you start with a revolver and molotovs, signal fires need no lamp oil, Silas
-doesn't need a deer hide, and monsters spot you later and flee your flashlight faster.
+Easy is also extra forgiving: signal fires need no lamp oil, Silas doesn't need a deer hide, you can sleep
+from noon, searching is quicker, and monsters spot you later and flee your flashlight faster. Playing alone,
+if you go down you wake up back in town after 10 seconds.
 
 The host picks it in the lobby. It's saved with the campaign and can be changed between sessions.
 
 ## Never lost
 
 - **NEXT:** (top left) always says what to do in plain words, with the distance.
-- A **yellow column of light** marks where to go.
+- A **yellow column of light** marks where to go: the person to talk to, the next signal fire, the nearest
+  deer when Silas wants a hide, Mae's shop when you need lamp oil, or the nearest cabin bed at night.
+- **Sleep through the night:** in a cabin, walk to the bed and press **E** in the evening (Easy: from noon)
+  to skip to morning and heal up. With friends, everyone has to be indoors first.
 - Just walking up to someone and pressing **E** completes "talk to" goals; click anywhere or press Space to
   read on.
 
@@ -123,7 +128,7 @@ Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
 `--solo` (host and start), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
 save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0`,
 `--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
-`--difficulty=easy|normal|hard`, `--search-test` (taps E once at each kind of search spot and prints PASS/FAIL), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--exit-after=S`, `--seed=N`.
+`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--exit-after=S`, `--seed=N`.
 
 ## License
 
