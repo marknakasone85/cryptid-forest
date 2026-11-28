@@ -163,7 +163,7 @@ func _ai(delta: float) -> void:
 			_start_flee(tc, 12.0)
 			goal = tc + out.normalized() * (World.TOWN_RADIUS + 16.0)
 	# a flashlight in the eyes
-	var fear := float(cfg.get("light_fear", 0.0))
+	var fear := float(cfg.get("light_fear", 0.0)) * float(game.diff.get("light_fear", 1.0))
 	lit = false
 	if fear > 0.0 and state != FLEE and state != LEAP:
 		var lo := game.light_on(self)
@@ -315,7 +315,7 @@ func _sight(p: Player) -> float:
 		return 0.0
 	var to := p.eye_pos() - (global_position + Vector3(0, float(cfg["height"]) * 0.9, 0))
 	var d := to.length()
-	var range_m := float(cfg.get("sight", 30.0)) * game.visibility
+	var range_m := float(cfg.get("sight", 30.0)) * game.visibility * float(game.diff.get("sight", 1.0))
 	if p.light_on():
 		range_m *= 1.9
 	if p.torch_lit:

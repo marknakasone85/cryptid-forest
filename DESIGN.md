@@ -108,6 +108,12 @@ splatter on ground and walls, knockback and stagger on hits, voices calling play
 friend's) from the trees, lunge jump-scares, lamps that stutter when something is at the window, and
 twig snaps from unseen stalkers. Plus a Mac app build (`tools/build_mac.sh`).
 
+### Update 1.2 — "Easier to play" (done)
+Plain-English NEXT hints and a column of light over the next goal; talking to someone completes "talk"
+goals regardless of answers; click-anywhere dialogue; a truly easy Easy mode (starter revolver and molotovs,
+no lamp oil or deer hide needed, monsters slower to spot you and quicker to flee light); chapter select to
+replay any reached chapter without touching the main save. Strategy stays in Normal and Hard.
+
 ### Milestone 2 — "Deeper Woods"
 More regions (high ridges, mines, hollows), stages 2–3 (weeks), wandering traders, traps, campfire
 cooking, sickness from untreated water, rain and storms. New creatures, in the researched priority

@@ -29,6 +29,11 @@ var hp_scale := 1.0          # multiplies monster health
 var diff_id := "normal"
 var diff := {}               # the Easy / Normal / Hard settings (GameData.DIFFICULTIES)
 var survival_on := false     # hunger and thirst only drain on Hard
+var replay := false          # replaying a chapter from chapter select: never overwrites the main save
+var best_chapter := 0        # furthest chapter reached in the main campaign
+var _beam: Node3D            # the column of light over "where to go next"
+var _beam_mat: StandardMaterial3D
+var _t_beam := 0.0
 var chapter := 0
 var progress := {}
 var flags := {}
@@ -73,6 +78,8 @@ func _ready() -> void:
 		diff_id = Settings.arg("difficulty")
 	diff = GameData.difficulty(diff_id)
 	survival_on = bool(diff["survival"])
+	replay = bool(c.get("replay", false))
+	best_chapter = int(c.get("best", c.get("chapter", 0)))
 	day = int(c.get("day", 1))
 	hour = float(c.get("hour", 15.0))
 	chapter = int(c.get("chapter", 0))
@@ -252,13 +259,17 @@ func _begin() -> void:
 	hud.big_title("Hollow Creek", "Day %d" % day)
 	hud.narrate(str(ch["intro"]))
 	hud.message("WASD move · Shift sprint · C crouch · F flashlight · E interact · Right mouse aim · Tab pack · Esc menu", Color(0.85, 0.85, 0.8), 12.0)
+	_easy_kit()
+	if replay:
+		hud.message("Replaying this chapter. Your main campaign is safe.", Color(0.7, 0.9, 1.0), 8.0)
 	if multiplayer.is_server():
 		_debug_spawns()
 
 
 func snapshot() -> Dictionary:
 	return {"seed": campaign_seed, "day": day, "hour": hour, "chapter": chapter, "progress": progress,
-		"flags": flags, "beacons": _beacon_states(), "difficulty": diff_id}
+		"flags": flags, "beacons": _beacon_states(), "difficulty": diff_id,
+		"best": maxi(best_chapter, chapter), "replay": replay}
 
 
 func save_campaign() -> void:
@@ -267,7 +278,7 @@ func save_campaign() -> void:
 	Profile.save_profile()
 	# Net.is_host(), not multiplayer.is_server(): after a client leaves (or the host quits) the peer is
 	# already offline, which counts as "server", and the host's world would overwrite this computer's save.
-	if Net.is_host():
+	if Net.is_host() and not replay:
 		Net.save_campaign(snapshot())
 
 
@@ -295,6 +306,10 @@ func _process(delta: float) -> void:
 		_t_threat = 0.2
 		_update_threat()
 	_ambience(delta)
+	_t_beam -= delta
+	if _t_beam <= 0.0:
+		_t_beam = 0.4
+		_update_beam()
 	for id in flares:
 		var f: Dictionary = flares[id]
 		if is_instance_valid(f["node"]):
@@ -615,6 +630,8 @@ func _new_chapter(ch: int) -> void:
 	var c: Dictionary = _chapter()
 	hud.big_title("Chapter %d" % (ch + 1), str(c["title"]))
 	hud.narrate(str(c["intro"]))
+	if replay:
+		hud.message("Chapter replay finished! Press Esc, then Save & return to lobby to pick another chapter.", Color(0.7, 0.9, 1.0), 10.0)
 
 
 func announce(text: String, color: Color = Color.WHITE) -> void:
@@ -636,6 +653,102 @@ func _award(xp: int, reason: String) -> void:
 func _sender() -> int:
 	var s := multiplayer.get_remote_sender_id()
 	return s if s != 0 else multiplayer.get_unique_id()
+
+
+## The next thing to do, in plain words, and where it is (Vector3.INF if nowhere in particular).
+## Objectives are worked through in order, except "talk to" ones, which can be done in any order.
+func next_step() -> Dictionary:
+	var lp := local_player.global_position if local_player else world.town_center
+	for o in _chapter()["objectives"]:
+		var id := str(o["id"])
+		if progress.get(id, false) == true:
+			continue
+		var hint := str(o.get("hint", o["text"]))
+		if diff_id == "easy" and o.has("hint_easy"):
+			hint = str(o["hint_easy"])
+		var pos := Vector3.INF
+		match str(o["type"]):
+			"visit", "search":
+				pos = world.locations[o["location"]]
+			"talk", "give":
+				var n: Npc = world.npcs.get(o["npc"])
+				if n:
+					pos = n.global_position
+			"light":
+				var best := INF
+				for b in world.beacons:
+					if not b["lit"] and (b["pos"] as Vector3).distance_to(lp) < best:
+						best = (b["pos"] as Vector3).distance_to(lp)
+						pos = b["pos"]
+			"survive":
+				if daylight < 0.5:
+					var best := INF
+					for bd in world.buildings:
+						var bl: Building = bd
+						if bl.kind == "cabin" and bl.global_position.distance_to(lp) < best:
+							best = bl.global_position.distance_to(lp)
+							pos = bl.global_position
+		var text := hint
+		if pos != Vector3.INF:
+			text += "  (%d m)" % int(Vector2(pos.x - lp.x, pos.z - lp.z).length())
+		return {"text": text, "pos": pos}
+	return {"text": "Explore, hunt and survive. More story is coming soon.", "pos": Vector3.INF}
+
+
+func _update_beam() -> void:
+	if _beam == null:
+		_beam = Node3D.new()
+		add_child(_beam)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.albedo_color = Color(1.0, 0.8, 0.25, 0.35)
+		m.disable_fog = true
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_beam_mat = m
+		var c := Mats.cyl(_beam, 0.35, 0.35, 60.0, Vector3(0, 30.0, 0), m, Vector3.ZERO, 12)
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var g := Mats.cyl(_beam, 0.9, 0.9, 0.1, Vector3(0, 0.1, 0), m, Vector3.ZERO, 16)
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ns := next_step()
+	var pos: Vector3 = ns["pos"]
+	var near := local_player != null and pos != Vector3.INF and local_player.global_position.distance_to(pos) < 4.0
+	_beam.visible = pos != Vector3.INF and started and not near
+	if _beam.visible:
+		_beam.global_position = Vector3(pos.x, world.terrain.sample(pos.x, pos.z), pos.z)
+		# bright from far away, faint up close so it doesn't hide who you're walking to
+		var d := local_player.global_position.distance_to(pos) if local_player else 50.0
+		_beam_mat.albedo_color.a = clampf((d - 3.0) / 25.0, 0.05, 0.35)
+
+
+## You just started talking to someone: any "talk to them" goal is done, no matter what you click.
+## On Easy, some fetch goals (marked easy_auto) are done by talking too.
+func on_talk(npc: String) -> void:
+	for o in _chapter()["objectives"]:
+		var id := str(o["id"])
+		if progress.get(id, false) == true:
+			continue
+		var t := str(o["type"])
+		var easy_skip := diff_id == "easy" and bool(o.get("easy_auto", false))
+		if (t == "talk" or easy_skip) and str(o.get("npc", "")) == npc:
+			request_objective(id)
+			continue
+		if t == "talk":
+			continue
+		return
+
+
+func _easy_kit() -> void:
+	if diff_id != "easy" or local_player == null or Profile.weapons.has("revolver"):
+		return
+	Profile.give_weapon("revolver")
+	Profile.add_item("ammo_357", 36)
+	Profile.add_item("molotov", 2)
+	Profile.mags["revolver"] = 6
+	Profile.save_profile()
+	local_player.refresh_loadout()
+	hud.message("Easy mode: the Sheriff lends you a revolver and two molotovs. Press 2 to draw it.", Color(0.95, 0.8, 0.4), 10.0)
 
 
 # ------------------------------------------------------------ fear: light, fire, sight
@@ -1402,6 +1515,11 @@ func _debug_spawns() -> void:
 			if best:
 				var dir := (best.global_position - local_player.global_position).normalized()
 				best.take_hit(float(Settings.arg("hit-test")), local_player.peer_id, false, dir))
+	if Settings.has_arg("talk-test"):
+		# pretend to walk up and talk to these people, a few seconds apart
+		var who: PackedStringArray = Settings.arg("talk-test").split(",")
+		for i in range(who.size()):
+			get_tree().create_timer(3.0 + i * 2.0, true).timeout.connect(on_talk.bind(who[i]))
 	if Settings.has_arg("flashlight") and local_player:
 		local_player.flashlight_on = true
 	if Settings.has_arg("rich"):

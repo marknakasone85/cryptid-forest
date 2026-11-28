@@ -27,6 +27,8 @@ var lobby_campaign: Label
 var lobby_info: Label
 var start_btn: Button
 var newcamp_btn: Button
+var chapters_btn: Button
+var chapters_box: VBoxContainer
 var diff_buttons := {}
 var diff_desc: Label
 
@@ -50,6 +52,7 @@ func _ready() -> void:
 	_build_lobby()
 	_build_character_screen()
 	_build_settings()
+	_build_chapters()
 	Net.status.connect(_on_status)
 	Net.roster_changed.connect(_on_roster_changed)
 	Net.hosts_changed.connect(_refresh_hosts)
@@ -89,7 +92,10 @@ func _process(delta: float) -> void:
 			and Net.players.size() >= _autostart:
 		Engine.set_meta("menu_auto_start_done", true)
 		_on_status("Starting the night...")
-		Net.start_game()
+		if Settings.has_arg("replay"):
+			Net.start_chapter(int(Settings.arg("replay")))
+		else:
+			Net.start_game()
 
 
 # ------------------------------------------------------------ navigation
@@ -110,6 +116,8 @@ func show_screen(screen_name: String) -> void:
 			_refresh_lobby()
 		"character":
 			_build_character()
+		"chapters":
+			_refresh_chapters()
 
 
 func _open_character(from: String) -> void:
@@ -367,6 +375,8 @@ func _build_lobby() -> void:
 	br.add_theme_constant_override("separation", 10)
 	start_btn = _button("Start", _do_start, 24)
 	br.add_child(start_btn)
+	chapters_btn = _button("Chapters", func(): show_screen("chapters"))
+	br.add_child(chapters_btn)
 	newcamp_btn = _button("New campaign", _do_new_campaign)
 	br.add_child(newcamp_btn)
 	br.add_child(_button("Character", func(): _open_character("lobby")))
@@ -444,6 +454,7 @@ func _refresh_lobby_info() -> void:
 		lobby_info.text = "Waiting for the host to start..."
 	start_btn.visible = host
 	newcamp_btn.visible = host
+	chapters_btn.visible = host
 
 
 # ------------------------------------------------------------ character
@@ -628,6 +639,40 @@ func _assign_slot(wid: String, idx: int) -> void:
 
 
 # ------------------------------------------------------------ settings
+# ------------------------------------------------------------ chapter select
+func _build_chapters() -> void:
+	var root := _screen("chapters")
+	var center := CenterContainer.new()
+	root.add_child(center)
+	var panel := _panel()
+	panel.custom_minimum_size = Vector2(760, 0)
+	center.add_child(panel)
+	var v := _vbox(12)
+	panel.add_child(v)
+	v.add_child(_label("CHAPTERS", 48, ACCENT))
+	var note := _label("Replay any chapter you've reached. Replays don't change your main campaign.", 18, DIM)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(note)
+	chapters_box = _vbox(8)
+	v.add_child(chapters_box)
+	v.add_child(_button("Back to camp", func(): show_screen("lobby")))
+
+
+func _refresh_chapters() -> void:
+	_clear(chapters_box)
+	var best := Net.best_chapter()
+	for i in range(Story.CHAPTERS.size()):
+		var ch: Dictionary = Story.CHAPTERS[i]
+		if (ch["objectives"] as Array).is_empty():
+			continue
+		var unlocked := i <= best
+		var title := "Chapter %d:  %s" % [i + 1, str(ch["title"])]
+		var b := _button(title if unlocked else title + "   (locked)", func(): Net.start_chapter(i), 20)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.disabled = not unlocked
+		chapters_box.add_child(b)
+
+
 func _build_settings() -> void:
 	var root := _screen("settings")
 	var center := CenterContainer.new()

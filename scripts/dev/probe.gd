@@ -18,7 +18,7 @@ func _process(delta: float) -> void:
 		states[c.type + ":" + str(c.state)] = states.get(c.type + ":" + str(c.state), 0) + 1
 	var lp = g.local_player
 	print("PROBE ", g.clock_text(), " started=", g.started, " players=", g.players.size(), " creatures=", counts, " states=", states,
-		" me=", (lp.global_position if lp else Vector3.ZERO), " hp=", (lp.hp if lp else 0), " fps=", Engine.get_frames_per_second(), " ch=", g.chapter, " fire=", (g.fire.burning.size() if g.get("fire") else -1), "/", (g.fire.ground.size() if g.get("fire") else -1))
+		" me=", (lp.global_position if lp else Vector3.ZERO), " hp=", (lp.hp if lp else 0), " fps=", Engine.get_frames_per_second(), " ch=", g.chapter, " replay=", g.get("replay"), " next=[", (g.next_step()["text"] if g.has_method("next_step") else ""), "]", " fire=", (g.fire.burning.size() if g.get("fire") else -1), "/", (g.fire.ground.size() if g.get("fire") else -1))
 	if Settings.has_arg("probe-detail"):
 		for cid in g.creatures:
 			var c = g.creatures[cid]

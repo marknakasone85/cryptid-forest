@@ -54,6 +54,7 @@ var compass: Control
 var clock_label: Label
 var chapter_label: Label
 var obj_box: VBoxContainer
+var next_label: Label
 var bars_box: VBoxContainer
 var bars := {}
 var weapon_box: VBoxContainer
@@ -462,6 +463,11 @@ func _build() -> void:
 	tl.add_child(chapter_label)
 	obj_box = _vbox(2)
 	tl.add_child(obj_box)
+	next_label = _label("", 20, Color(1.0, 0.85, 0.35))
+	next_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	next_label.custom_minimum_size = Vector2(340, 0)
+	next_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN   # stay left of the story box
+	tl.add_child(next_label)
 
 	# messages
 	msg_box = _vbox(3)
@@ -607,7 +613,7 @@ func _build_dialogue() -> void:
 	v.add_child(dlg_text)
 	dlg_choices = _vbox(5)
 	v.add_child(dlg_choices)
-	v.add_child(_label("E / Space / click to continue      1-4 to choose      Esc to leave", 13, DIM, false))
+	v.add_child(_label("Click anywhere or press SPACE to keep reading.  When there are answers, click one.  Esc closes.", 16, ACCENT, false))
 
 
 func _build_shop() -> void:
@@ -834,6 +840,12 @@ func _input(event: InputEvent) -> void:
 				close_all()
 				get_viewport().set_input_as_handled()
 		"dialogue":
+			# a plain left click anywhere moves the conversation on (answer buttons handle their own clicks)
+			if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+					and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (_typing or _dlg_choices_shown.is_empty()):
+				_advance()
+				get_viewport().set_input_as_handled()
+				return
 			if event is InputEventKey:
 				var k: int = (event as InputEventKey).physical_keycode
 				if k >= KEY_1 and k <= KEY_4:
@@ -881,6 +893,9 @@ func _process(delta: float) -> void:
 		_team_t = 0.5
 		_update_team()
 		_update_objectives()
+		var ns = _gcall("next_step", {})
+		if next_label and typeof(ns) == TYPE_DICTIONARY:
+			next_label.text = ("NEXT:  " + str(ns.get("text", ""))) if ns.has("text") else ""
 	if _dirty:
 		_dirty = false
 		_rebuild_open_panel()

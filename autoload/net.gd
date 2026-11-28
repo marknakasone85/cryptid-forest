@@ -289,6 +289,24 @@ func start_game() -> void:
 	_load_game.rpc(campaign)
 
 
+## Host only: replay one chapter. It's a throwaway copy of the world: the main campaign isn't touched.
+func start_chapter(i: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var base := load_campaign()
+	var days := [1, 1, 1, 2, 6, 7]
+	var c := {"seed": base["seed"], "day": int(days[clampi(i, 0, days.size() - 1)]), "hour": 15.0, "chapter": i,
+		"progress": {}, "flags": {}, "beacons": [true, true, true] if i >= 4 else [],
+		"difficulty": difficulty_id(), "best": best_chapter(), "replay": true}
+	_load_game.rpc(c)
+
+
+## Furthest chapter reached in the main campaign (chapter select unlocks up to here).
+func best_chapter() -> int:
+	var c := campaign if campaign.has("seed") else load_campaign()
+	return maxi(int(c.get("best", 0)), int(c.get("chapter", 0)))
+
+
 @rpc("authority", "call_local", "reliable")
 func _load_game(c: Dictionary) -> void:
 	campaign = c
@@ -306,6 +324,8 @@ func return_to_lobby() -> void:
 func _to_lobby() -> void:
 	in_game = false
 	get_tree().paused = false
+	if bool(campaign.get("replay", false)) and multiplayer.is_server():
+		campaign = load_campaign()   # back to the real campaign after a chapter replay
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 

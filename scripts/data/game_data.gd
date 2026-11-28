@@ -164,13 +164,13 @@ const CREATURES := {
 # monster_damage / monster_hp scale every hostile creature; spawn scales how often night monsters appear.
 const DIFFICULTIES := {
 	"easy": {"name": "Easy", "survival": false, "monster_damage": 0.6, "monster_hp": 0.75, "aggression": 0.8,
-		"spawn": 0.7, "bleed": 90.0, "blackout_loss": 0.0,
+		"spawn": 0.7, "bleed": 90.0, "blackout_loss": 0.0, "light_fear": 1.7, "sight": 0.7,
 		"desc": "No hunger or thirst. Weaker monsters, lots of time to revive friends, nothing lost if you black out."},
 	"normal": {"name": "Normal", "survival": false, "monster_damage": 1.0, "monster_hp": 1.0, "aggression": 1.0,
-		"spawn": 1.0, "bleed": 45.0, "blackout_loss": 0.2,
+		"spawn": 1.0, "bleed": 45.0, "blackout_loss": 0.2, "light_fear": 1.0, "sight": 1.0,
 		"desc": "No hunger or thirst. The forest as intended."},
 	"hard": {"name": "Hard", "survival": true, "monster_damage": 1.35, "monster_hp": 1.3, "aggression": 1.25,
-		"spawn": 1.3, "bleed": 30.0, "blackout_loss": 0.35,
+		"spawn": 1.3, "bleed": 30.0, "blackout_loss": 0.35, "light_fear": 0.85, "sight": 1.15,
 		"desc": "Hunger and thirst are on: hunt, cook, eat and drink to stay alive. Stronger, bolder monsters."},
 }
 const DIFFICULTY_ORDER := ["easy", "normal", "hard"]

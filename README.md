@@ -64,7 +64,22 @@ Each player's character (level, skills, money, gear, inventory) is saved on thei
 | Time to revive a downed friend | 90 s | 45 s | 30 s |
 | Money lost if you black out | none | 20% | 35% |
 
+Easy is also extra forgiving: you start with a revolver and molotovs, signal fires need no lamp oil, Silas
+doesn't need a deer hide, and monsters spot you later and flee your flashlight faster.
+
 The host picks it in the lobby. It's saved with the campaign and can be changed between sessions.
+
+## Never lost
+
+- **NEXT:** (top left) always says what to do in plain words, with the distance.
+- A **yellow column of light** marks where to go.
+- Just walking up to someone and pressing **E** completes "talk to" goals; click anywhere or press Space to
+  read on.
+
+## Chapter select
+
+In **Camp**, the host can click **Chapters** to replay any chapter already reached. Replays never change
+the main campaign.
 
 ## How to survive
 

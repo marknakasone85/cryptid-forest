@@ -876,7 +876,7 @@ func _scan() -> void:
 	for i in range(game.world.beacons.size()):
 		var b: Dictionary = game.world.beacons[i]
 		if not b["lit"] and (b["pos"] as Vector3).distance_to(pos) < 3.6:
-			if Profile.count("lamp_oil") > 0:
+			if Profile.count("lamp_oil") > 0 or game.diff_id == "easy":
 				var fk := 1.0 - 0.2 * Profile.skill_rank("firekeeper")
 				_set_target({"key": "b%d" % i, "kind": "beacon", "id": i, "hold": 3.0 * fk}, "Hold E  Douse with lamp oil and light the signal fire")
 			else:
@@ -905,10 +905,11 @@ func _do_interact() -> void:
 		"revive": game.request_revive(int(target["id"]))
 		"npc":
 			game.hud.open_dialogue(str(target["id"]))
+			game.on_talk(str(target["id"]))
 		"harvest": game.request_harvest(int(target["id"]))
 		"spot": game.request_spot(int(target["id"]))
 		"beacon":
-			if Profile.take_item("lamp_oil", 1):
+			if game.diff_id == "easy" or Profile.take_item("lamp_oil", 1):
 				game.request_beacon(int(target["id"]))
 		"workbench": game.hud.open_workbench()
 		"ignite":
