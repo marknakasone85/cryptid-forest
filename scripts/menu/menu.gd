@@ -37,6 +37,10 @@ var _autostart := 0
 
 
 func _ready() -> void:
+	# A solo game paused from its menu must never leave the lobby frozen.
+	get_tree().paused = false
+	if Settings.has_arg("probe"):
+		print("MENU ready paused=", get_tree().paused)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = _make_theme()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

@@ -124,6 +124,8 @@ func _ready() -> void:
 		get_tree().create_timer(float(Settings.arg("shot-delay", "10")), true).timeout.connect(_take_shot)
 	if Settings.has_arg("exit-after"):
 		get_tree().create_timer(float(Settings.arg("exit-after")), true).timeout.connect(get_tree().quit)
+	if Settings.has_arg("test-return"):
+		get_tree().create_timer(float(Settings.arg("test-return")), true).timeout.connect(func() -> void: Net.return_to_lobby())
 	if Settings.has_arg("open-pause"):
 		get_tree().create_timer(float(Settings.arg("open-pause")), true).timeout.connect(func() -> void: hud.toggle_pause())
 	if Settings.has_arg("probe"):
@@ -274,6 +276,7 @@ func _beacon_states() -> Array:
 
 
 func _exit_tree() -> void:
+	get_tree().paused = false
 	if started:
 		save_campaign()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

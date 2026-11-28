@@ -86,6 +86,7 @@ func join_game(ip: String) -> String:
 
 func leave(go_to_menu: bool = true) -> void:
 	_stop_broadcast()
+	get_tree().paused = false
 	if multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -304,6 +305,7 @@ func return_to_lobby() -> void:
 @rpc("authority", "call_local", "reliable")
 func _to_lobby() -> void:
 	in_game = false
+	get_tree().paused = false
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
