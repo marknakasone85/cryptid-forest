@@ -97,3 +97,7 @@ Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
 save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0`,
 `--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
 `--difficulty=easy|normal|hard`, `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--exit-after=S`, `--seed=N`.
+
+## License
+
+[MIT](LICENSE): free to play, share and modify. Made as a family project.
