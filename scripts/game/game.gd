@@ -1,0 +1,1216 @@
+class_name Game
+extends Node3D
+## The running world. The host is authoritative for time, story, creatures, pickups, doors and
+## damage. Each player's own computer owns their movement, health, survival stats and inventory.
+## All multiplayer messages between players and the host pass through the RPCs in this file.
+
+const NIGHT_START := 19.5
+const DAWN := 6.0
+
+var world: World
+var hud: Hud
+var players := {}            # peer id -> Player
+var creatures := {}          # creature id -> Creature
+var local_player: Player
+var camera: Camera3D
+var started := false
+
+var day := 1
+var hour := 15.0
+var daylight := 1.0
+var fog_amount := 0.0
+var visibility := 1.0
+var threat := 0.0
+var chase := 0.0
+var now := 0.0
+var aggression := 1.0
+var difficulty := 1.0        # multiplies monster damage
+var hp_scale := 1.0          # multiplies monster health
+var diff_id := "normal"
+var diff := {}               # the Easy / Normal / Hard settings (GameData.DIFFICULTIES)
+var survival_on := false     # hunger and thirst only drain on Hard
+var chapter := 0
+var progress := {}
+var flags := {}
+var campaign_seed := 0
+
+var hour_seconds_day := 45.0
+var hour_seconds_night := 60.0
+var fog_noise := FastNoiseLite.new()
+var flares := {}             # id -> {pos, until, node}
+var trails := {}             # peer id -> Array of {pos, t}
+var next_cid := 1
+var next_flare := 1
+var _loaded := {}
+var _despawn := {}
+var _t_spawn := 2.0
+var _t_net := 0.0
+var _t_clock := 0.0
+var _t_story := 1.0
+var _t_trail := 0.0
+var _t_env := 0.0
+var _t_threat := 0.0
+var _t_ambient := 8.0
+var _t_shot := -1.0
+var _t_exit := -1.0
+var _scare_cd := 0.0
+var _fog_warned := false
+var _wind: AudioStreamPlayer
+var _crickets: AudioStreamPlayer
+var _heart: AudioStreamPlayer
+var _players_node: Node3D
+var _creatures_node: Node3D
+
+
+func _ready() -> void:
+	var c: Dictionary = Net.campaign if not Net.campaign.is_empty() else Net.new_campaign()
+	campaign_seed = int(c.get("seed", 1))
+	diff_id = str(c.get("difficulty", "normal"))
+	if Settings.has_arg("difficulty"):
+		diff_id = Settings.arg("difficulty")
+	diff = GameData.difficulty(diff_id)
+	survival_on = bool(diff["survival"])
+	day = int(c.get("day", 1))
+	hour = float(c.get("hour", 15.0))
+	chapter = int(c.get("chapter", 0))
+	progress = c.get("progress", {}).duplicate(true)
+	flags = c.get("flags", {}).duplicate(true)
+	if Settings.has_arg("hour"):
+		hour = float(Settings.arg("hour"))
+	if Settings.has_arg("chapter"):
+		chapter = int(Settings.arg("chapter"))
+	if Settings.has_arg("hour-seconds"):
+		hour_seconds_day = float(Settings.arg("hour-seconds"))
+		hour_seconds_night = hour_seconds_day
+	daylight = World.daylight_at(hour)
+	fog_noise.seed = campaign_seed + 99
+	fog_noise.frequency = 0.09
+	world = World.new()
+	world.name = "World"
+	add_child(world)
+	world.build(campaign_seed)
+	var lit: Array = c.get("beacons", [])
+	for i in range(mini(lit.size(), world.beacons.size())):
+		if bool(lit[i]):
+			world.light_beacon(i, true)
+	_players_node = Node3D.new()
+	_players_node.name = "Players"
+	add_child(_players_node)
+	_creatures_node = Node3D.new()
+	_creatures_node.name = "Creatures"
+	add_child(_creatures_node)
+	hud = Hud.new()
+	add_child(hud)
+	hud.setup(self)
+	Net.roster_changed.connect(_sync_players)
+	Net.player_left.connect(_on_player_left)
+	Profile.leveled_up.connect(func(_l: int, _u: Array) -> void:
+		if local_player:
+			local_player.refresh_loadout())
+	_sync_players()
+	_wind = Sfx.loop_2d("wind", -18.0)
+	_crickets = Sfx.loop_2d("crickets", -80.0)
+	_heart = Sfx.loop_2d("heartbeat", -80.0)
+	_update_env(true)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if Settings.has_arg("screenshot"):
+		_t_shot = float(Settings.arg("shot-delay", "10"))
+	if Settings.has_arg("exit-after"):
+		_t_exit = float(Settings.arg("exit-after"))
+	if Settings.has_arg("probe"):
+		var probe := Node.new()
+		probe.set_script(load("res://scripts/dev/probe.gd"))
+		add_child(probe)
+	if multiplayer.is_server():
+		_mark_loaded(1)
+	else:
+		_client_loaded.rpc_id(1)
+
+
+# ------------------------------------------------------------ players
+func _sync_players() -> void:
+	for id in Net.players:
+		if not players.has(id):
+			_spawn_player(int(id))
+	for id in players.keys():
+		if not Net.players.has(id):
+			_on_player_left(id)
+		else:
+			(players[id] as Player).apply_summary(Net.players[id])
+
+
+func _spawn_player(id: int) -> void:
+	var p := Player.new()
+	p.setup(id, self)
+	var i := players.size()
+	players[id] = p   # register first: the new player's _ready updates the roster, which re-enters here
+	_players_node.add_child(p)
+	var spawn := world.town_spawn + Vector3(cos(i * 1.3) * 2.0, 0.5, sin(i * 1.3) * 2.0)
+	if p.is_local and Settings.has_arg("teleport") and world.locations.has(Settings.arg("teleport")):
+		var at: Vector3 = world.locations[Settings.arg("teleport")]
+		spawn = at + Vector3(0, 0.0, 9.0)
+		spawn.y = world.terrain.sample(spawn.x, spawn.z) + 0.5
+	p.global_position = spawn
+	p.net_pos = spawn
+	if p.is_local:
+		local_player = p
+		camera = p.camera
+		var face := world.town_center - spawn
+		p.yaw = atan2(-face.x, -face.z)
+		if Settings.has_arg("look"):
+			p.yaw = deg_to_rad(float(Settings.arg("look")))
+		if Settings.has_arg("pitch"):
+			p.pitch = deg_to_rad(float(Settings.arg("pitch")))
+
+
+func _on_player_left(id: int) -> void:
+	if players.has(id):
+		var p: Player = players[id]
+		players.erase(id)
+		trails.erase(id)
+		if is_instance_valid(p):
+			if hud and started:
+				hud.message("%s left the game." % p.player_name)
+			p.queue_free()
+
+
+func nearest_player(pos: Vector3, alive_only: bool) -> Player:
+	var best: Player = null
+	var bd := INF
+	for id in players:
+		var p: Player = players[id]
+		if alive_only and not p.alive():
+			continue
+		var d := p.global_position.distance_squared_to(pos)
+		if d < bd:
+			bd = d
+			best = p
+	return best
+
+
+# ------------------------------------------------------------ joining & world state
+@rpc("any_peer", "call_remote", "reliable")
+func _client_loaded() -> void:
+	if multiplayer.is_server():
+		_mark_loaded(multiplayer.get_remote_sender_id())
+
+
+func _mark_loaded(id: int) -> void:
+	_loaded[id] = true
+	if id == 1:
+		_begin()
+		return
+	var state := {"day": day, "hour": hour, "chapter": chapter, "progress": progress, "flags": flags,
+		"beacons": _beacon_states(), "spots": world.spots.map(func(s): return s["available"]),
+		"doors": world.buildings.map(func(b): return b.door_open)}
+	_world_state.rpc_id(id, state)
+	for cid in creatures:
+		var cr: Creature = creatures[cid]
+		_spawn_c.rpc_id(id, cid, cr.type, cr.global_position, cr.max_hp / float(cr.cfg["hp"]))
+		if cr.state == Creature.DEAD:
+			_cstates.rpc_id(id, [[cid, cr.global_position, cr.yaw, cr.state, cr.net_flags()]])
+
+
+@rpc("authority", "call_remote", "reliable")
+func _world_state(s: Dictionary) -> void:
+	day = int(s["day"])
+	hour = float(s["hour"])
+	chapter = int(s["chapter"])
+	progress = s["progress"]
+	flags = s["flags"]
+	var b: Array = s["beacons"]
+	for i in range(b.size()):
+		if bool(b[i]):
+			world.light_beacon(i, true)
+	var sp: Array = s["spots"]
+	for i in range(sp.size()):
+		world.set_spot_available(i, bool(sp[i]))
+	var dr: Array = s["doors"]
+	for i in range(dr.size()):
+		if bool(dr[i]):
+			(world.buildings[i] as Building).set_door(true)
+	_begin()
+
+
+func _begin() -> void:
+	started = true
+	var ch: Dictionary = Story.CHAPTERS[mini(chapter, Story.CHAPTERS.size() - 1)]
+	hud.big_title("Hollow Creek", "Day %d" % day)
+	hud.narrate(str(ch["intro"]))
+	hud.message("WASD move · Shift sprint · C crouch · F flashlight · E interact · Right mouse aim · Tab pack · Esc menu", Color(0.85, 0.85, 0.8), 12.0)
+	if multiplayer.is_server():
+		_debug_spawns()
+
+
+func snapshot() -> Dictionary:
+	return {"seed": campaign_seed, "day": day, "hour": hour, "chapter": chapter, "progress": progress,
+		"flags": flags, "beacons": _beacon_states(), "difficulty": diff_id}
+
+
+func save_campaign() -> void:
+	if local_player:
+		local_player.save_survival()
+	Profile.save_profile()
+	# Net.is_host(), not multiplayer.is_server(): after a client leaves (or the host quits) the peer is
+	# already offline, which counts as "server", and the host's world would overwrite this computer's save.
+	if Net.is_host():
+		Net.save_campaign(snapshot())
+
+
+func _beacon_states() -> Array:
+	return world.beacons.map(func(b): return b["lit"])
+
+
+func _exit_tree() -> void:
+	if started:
+		save_campaign()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+# ------------------------------------------------------------ main loop
+func _process(delta: float) -> void:
+	now += delta
+	_advance_time(delta)
+	_t_env -= delta
+	if _t_env <= 0.0:
+		_t_env = 0.1
+		_update_env(false)
+	_t_threat -= delta
+	if _t_threat <= 0.0:
+		_t_threat = 0.2
+		_update_threat()
+	_ambience(delta)
+	for id in flares:
+		var f: Dictionary = flares[id]
+		if is_instance_valid(f["node"]):
+			var l: OmniLight3D = (f["node"] as Node3D).get_node_or_null("Light")
+			if l:
+				l.light_energy = 3.0 + sin(now * 23.0) * 0.6 + sin(now * 7.0) * 0.4
+	if world.town_fire:
+		Mats.flicker(world.town_fire, now)
+	for b in world.beacons:
+		if b["fire"]:
+			Mats.flicker(b["fire"], now + 3.0)
+	_debug_tick(delta)
+
+
+func _physics_process(delta: float) -> void:
+	if not multiplayer.is_server() or not started:
+		return
+	_t_net -= delta
+	if _t_net <= 0.0:
+		_t_net = 1.0 / 12.0
+		_send_creature_states()
+	_t_clock -= delta
+	if _t_clock <= 0.0:
+		_t_clock = 2.0
+		_clock.rpc(day, hour)
+	_t_trail -= delta
+	if _t_trail <= 0.0:
+		_t_trail = 1.5
+		_trail_tick()
+	_t_spawn -= delta
+	if _t_spawn <= 0.0:
+		_t_spawn = 2.5
+		_spawn_tick()
+	_t_story -= delta
+	if _t_story <= 0.0:
+		_t_story = 1.0
+		_check_story()
+	for id in flares.keys():
+		if now > float(flares[id]["until"]):
+			_flare_out.rpc(id)
+
+
+func _advance_time(delta: float) -> void:
+	if not started:
+		return
+	var prev := hour
+	var hs := hour_seconds_day if (hour >= DAWN and hour < NIGHT_START) else hour_seconds_night
+	hour += delta / hs
+	if hour >= 24.0:
+		hour -= 24.0
+	if multiplayer.is_server():
+		if prev < DAWN and hour >= DAWN:
+			day += 1
+			_new_day.rpc(day)
+		if prev < NIGHT_START and hour >= NIGHT_START:
+			_nightfall.rpc()
+	daylight = World.daylight_at(hour)
+	aggression = minf(1.0 + 0.12 * (day - 1), 2.0) * float(diff["aggression"])
+	var base := (1.0 + 0.07 * (day - 1)) * (1.0 + 0.15 * maxf(players.size() - 1, 0))
+	difficulty = base * float(diff["monster_damage"])
+	hp_scale = base * float(diff["monster_hp"])
+
+
+func _fog_at(d: int, h: float) -> float:
+	var morning := smoothstep(4.0, 6.0, h) * (1.0 - smoothstep(8.0, 10.0, h)) * 0.6
+	var n := fog_noise.get_noise_1d(d * 24.0 + h) * 0.5 + 0.5
+	var bank := smoothstep(0.58, 0.82, n) * 0.85
+	if h > 7.0 and h < 17.0:
+		bank *= 0.4
+	return clampf(maxf(morning, bank), 0.0, 1.0)
+
+
+func _update_env(force: bool) -> void:
+	var target_fog := _fog_at(day, hour)
+	fog_amount = target_fog if force else lerpf(fog_amount, target_fog, 0.05)
+	visibility = lerpf(0.6, 1.25, daylight) * (1.0 - fog_amount * 0.5)
+	world.set_time(hour, fog_amount)
+	if started and fog_amount > 0.5 and not _fog_warned:
+		_fog_warned = true
+		hud.message("A thick fog rolls down off the ridges. You can barely see your hand.", Color(0.75, 0.8, 0.85), 6.0)
+	elif fog_amount < 0.3:
+		_fog_warned = false
+
+
+func _update_threat() -> void:
+	var th := 0.0
+	var ch := 0.0
+	if local_player:
+		var lp := local_player.global_position
+		for cid in creatures:
+			var c: Creature = creatures[cid]
+			if c.group == "prey" or c.state == Creature.DEAD:
+				continue
+			var d := c.global_position.distance_to(lp)
+			var w := 1.0 if c.group == "stalker" else 0.55
+			th = maxf(th, clampf(1.0 - (d - 6.0) / 40.0, 0.0, 1.0) * w)
+			if c.state == Creature.CHASE or c.state == Creature.ATTACK:
+				ch = maxf(ch, clampf(1.0 - (d - 4.0) / 26.0, 0.0, 1.0) * (1.0 if c.group == "stalker" else 0.7))
+		if local_player.downed:
+			th = maxf(th, 0.6)
+	threat = lerpf(threat, th, 0.3)
+	chase = lerpf(chase, ch, 0.4)
+	var in_town := local_player != null and world.in_town(local_player.global_position)
+	Music.set_mood(daylight, threat, chase, in_town)
+	_heart.volume_db = linear_to_db(maxf(0.0005, threat * 0.6 + chase * 0.6)) - 4.0
+	_heart.pitch_scale = 1.0 + chase * 0.7 + threat * 0.2
+	var night := 1.0 - daylight
+	_crickets.volume_db = linear_to_db(maxf(0.0005, night * (1.0 - clampf(threat * 2.0, 0.0, 1.0)) * 0.35))
+	_wind.volume_db = -20.0 + fog_amount * 6.0 + (1.0 - daylight) * 2.0
+
+
+func _ambience(delta: float) -> void:
+	_scare_cd -= delta
+	_t_ambient -= delta
+	if _t_ambient > 0.0 or local_player == null:
+		return
+	_t_ambient = randf_range(14.0, 35.0)
+	var lp := local_player.global_position
+	var a := randf() * TAU
+	var p := lp + Vector3(cos(a), 0.0, sin(a)) * randf_range(20.0, 45.0)
+	p.y = world.terrain.sample(p.x, p.z) + 4.0
+	if daylight < 0.4:
+		if randf() < 0.5:
+			Sfx.play_at("owl", p, -6.0, randf_range(0.9, 1.1), 80.0)
+		elif threat > 0.2 or randf() < 0.3:
+			Sfx.play_at("snap", p, -2.0, randf_range(0.8, 1.2), 50.0)
+	else:
+		Sfx.play_at("chirp", p, -14.0, randf_range(1.6, 2.2), 50.0)
+
+
+# ------------------------------------------------------------ clock & day events
+@rpc("authority", "call_remote", "unreliable")
+func _clock(d: int, h: float) -> void:
+	day = d
+	if absf(h - hour) > 0.05 and absf(h - hour) < 23.0:
+		hour = h
+
+
+@rpc("authority", "call_local", "reliable")
+func _new_day(d: int) -> void:
+	day = d
+	hud.big_title("DAY %d" % d, "You survived the night.")
+	Sfx.play("dawn", -6.0)
+	Profile.days_survived_best = maxi(Profile.days_survived_best, d - 1)
+	if local_player and local_player.alive():
+		Profile.add_xp(80)
+		hud.message("+80 XP  Survived the night", Color(0.95, 0.8, 0.4))
+	if multiplayer.is_server():
+		for s in world.spots:
+			if s["kind"] != "journal" and not s["available"]:
+				_spot.rpc(s["id"], true)
+	save_campaign()
+
+
+@rpc("authority", "call_local", "reliable")
+func _nightfall() -> void:
+	hud.message("Night is falling over the hollow. Find light, or walls.", Color(0.7, 0.75, 1.0), 6.0)
+	Sfx.play("night", -4.0)
+
+
+func clock_text() -> String:
+	var h := int(hour)
+	var m := int((hour - h) * 60.0)
+	var ampm := "AM" if h < 12 else "PM"
+	var h12 := h % 12
+	if h12 == 0:
+		h12 = 12
+	return "DAY %d  ·  %d:%02d %s" % [day, h12, m, ampm]
+
+
+# ------------------------------------------------------------ story
+func story_ctx() -> Dictionary:
+	return {"chapter": chapter, "progress": progress, "flags": flags, "items": Profile.items}
+
+
+func _chapter() -> Dictionary:
+	return Story.CHAPTERS[mini(chapter, Story.CHAPTERS.size() - 1)]
+
+
+func chapter_title() -> String:
+	return "Chapter %d: %s" % [chapter + 1, str(_chapter()["title"])]
+
+
+func objectives() -> Array:
+	var out: Array = []
+	for o in _chapter()["objectives"]:
+		var text := str(o["text"])
+		if str(o["type"]) == "light":
+			text += " (%d/%d)" % [_lit_count(), int(o["count"])]
+		elif str(o["type"]) == "day":
+			text += " (Day %d)" % day
+		out.append({"text": text, "done": progress.get(o["id"], false) == true})
+	return out
+
+
+func _lit_count() -> int:
+	var n := 0
+	for b in world.beacons:
+		if b["lit"]:
+			n += 1
+	return n
+
+
+func markers() -> Array:
+	var out: Array = []
+	out.append({"pos": world.town_center, "kind": "town", "label": "Hollow Creek"})
+	for o in _chapter()["objectives"]:
+		if progress.get(o["id"], false) == true:
+			continue
+		match str(o["type"]):
+			"visit", "search":
+				out.append({"pos": world.locations[o["location"]], "kind": "objective", "label": str(o["text"])})
+			"talk", "give":
+				var n: Npc = world.npcs.get(o["npc"])
+				if n:
+					out.append({"pos": n.global_position, "kind": "objective", "label": str(o["text"])})
+	for b in world.beacons:
+		out.append({"pos": b["pos"], "kind": "beacon_lit" if b["lit"] else "beacon", "label": "Signal fire"})
+	for i in range(world.buildings.size()):
+		var bl: Building = world.buildings[i]
+		if bl.kind == "cabin" and local_player and bl.global_position.distance_to(local_player.global_position) < 160.0:
+			out.append({"pos": bl.global_position, "kind": "cabin", "label": "Cabin"})
+	for id in players:
+		var p: Player = players[id]
+		if p.downed and p != local_player:
+			out.append({"pos": p.global_position, "kind": "player_down", "label": p.player_name})
+	return out
+
+
+func request_objective(id: String) -> void:
+	_obj_req.rpc_id(1, id)
+
+
+func request_flag(f: String) -> void:
+	_flag_req.rpc_id(1, f)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _obj_req(id: String) -> void:
+	if not multiplayer.is_server():
+		return
+	for o in _chapter()["objectives"]:
+		if str(o["id"]) == id and progress.get(id, false) != true:
+			_complete(id, _sender())
+			return
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _flag_req(f: String) -> void:
+	if multiplayer.is_server():
+		flags[f] = true
+		_story.rpc(chapter, progress, flags)
+
+
+func _complete(id: String, by: int) -> void:
+	progress[id] = true
+	var text := id
+	for o in _chapter()["objectives"]:
+		if str(o["id"]) == id:
+			text = str(o["text"])
+	var who := Net.player_name(by) if by > 0 else ""
+	announce("Objective complete: %s%s" % [text, ("  (%s)" % who) if who != "" else ""], Color(0.95, 0.8, 0.4))
+	_award.rpc(50, "Objective")
+	var all_done := true
+	for o in _chapter()["objectives"]:
+		if progress.get(o["id"], false) != true:
+			all_done = false
+	if all_done and chapter < Story.CHAPTERS.size() - 1:
+		chapter += 1
+		_award.rpc(150, "Chapter complete")
+		_story.rpc(chapter, progress, flags)
+		_new_chapter.rpc(chapter)
+	else:
+		_story.rpc(chapter, progress, flags)
+	save_campaign()
+
+
+func _check_story() -> void:
+	for o in _chapter()["objectives"]:
+		var id := str(o["id"])
+		if progress.get(id, false) == true:
+			continue
+		match str(o["type"]):
+			"visit":
+				var at: Vector3 = world.locations[o["location"]]
+				for pid in players:
+					if (players[pid] as Player).global_position.distance_to(at) < float(o["radius"]):
+						_complete(id, pid)
+						break
+			"survive":
+				var key := id + "_start"
+				if not progress.has(key):
+					progress[key] = day
+				elif day > int(progress[key]):
+					_complete(id, 0)
+			"day":
+				if day >= int(o["count"]):
+					_complete(id, 0)
+			"light":
+				if _lit_count() >= int(o["count"]):
+					_complete(id, 0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _story(ch: int, prog: Dictionary, fl: Dictionary) -> void:
+	chapter = ch
+	progress = prog
+	flags = fl
+
+
+@rpc("authority", "call_local", "reliable")
+func _new_chapter(ch: int) -> void:
+	chapter = ch
+	var c: Dictionary = _chapter()
+	hud.big_title("Chapter %d" % (ch + 1), str(c["title"]))
+	hud.narrate(str(c["intro"]))
+
+
+func announce(text: String, color: Color = Color.WHITE) -> void:
+	if multiplayer.is_server():
+		_announce.rpc(text, color)
+
+
+@rpc("authority", "call_local", "reliable")
+func _announce(text: String, color: Color) -> void:
+	hud.message(text, color, 5.0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _award(xp: int, reason: String) -> void:
+	Profile.add_xp(xp)
+	hud.message("+%d XP  %s" % [xp, reason], Color(0.95, 0.8, 0.4))
+
+
+func _sender() -> int:
+	var s := multiplayer.get_remote_sender_id()
+	return s if s != 0 else multiplayer.get_unique_id()
+
+
+# ------------------------------------------------------------ fear: light, fire, sight
+func line_of_sight(a: Vector3, b: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a, b, GameData.L_WORLD | GameData.L_DOOR)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+## How many flashlight beams are on this creature's face right now, and from where.
+func light_on(c: Creature) -> Dictionary:
+	var count := 0
+	var from := Vector3.ZERO
+	var chest := c.global_position + Vector3(0, float(c.cfg["height"]) * 0.65, 0)
+	for id in players:
+		var p: Player = players[id]
+		if not p.light_on():
+			continue
+		var eye := p.eye_pos()
+		var to := chest - eye
+		var d := to.length()
+		if d > 24.0 or d < 0.1:
+			continue
+		if p.look_dir().dot(to / d) < 0.92:
+			continue
+		if not line_of_sight(eye, chest):
+			continue
+		count += 1
+		from = eye
+	return {"count": count, "from": from}
+
+
+## Fires that monsters won't come near: the town barrel, lit signal fires, flares and torches.
+func fire_zone_at(pos: Vector3, margin: float) -> Dictionary:
+	var p2 := Vector2(pos.x, pos.z)
+	if world.locations.has("town_fire"):
+		var tf: Vector3 = world.locations["town_fire"]
+		if p2.distance_to(Vector2(tf.x, tf.z)) < 6.0 + margin:
+			return {"pos": tf, "r": 6.0}
+	for b in world.beacons:
+		if b["lit"]:
+			var bp: Vector3 = b["pos"]
+			if p2.distance_to(Vector2(bp.x, bp.z)) < 13.0 + margin:
+				return {"pos": bp, "r": 13.0}
+	for id in flares:
+		var f: Dictionary = flares[id]
+		if f.has("pos"):
+			var fp: Vector3 = f["pos"]
+			if now >= float(f.get("lands", 0.0)) and p2.distance_to(Vector2(fp.x, fp.z)) < 9.0 + margin:
+				return {"pos": fp, "r": 9.0}
+	for pid in players:
+		var pl: Player = players[pid]
+		if pl.torch_lit and p2.distance_to(Vector2(pl.global_position.x, pl.global_position.z)) < 4.5 + margin:
+			return {"pos": pl.global_position, "r": 4.5}
+	return {}
+
+
+func prey_threat(c: Creature) -> Vector3:
+	for id in players:
+		var p: Player = players[id]
+		if not p.alive():
+			continue
+		var r := float(c.cfg.get("flee_range", 12.0))
+		if p.crouching:
+			r *= 0.45
+		if p.sprinting:
+			r *= 1.5
+		if p.light_on():
+			r *= 1.3
+		r *= GameData.stealth_mult(p.summary)
+		if p.global_position.distance_to(c.global_position) < r:
+			return p.global_position
+	return Vector3.INF
+
+
+## Scent: a breadcrumb trail per player. Wading through the river wipes it.
+func _trail_tick() -> void:
+	for id in players:
+		var p: Player = players[id]
+		if p.in_water:
+			trails[id] = []
+			continue
+		if not trails.has(id):
+			trails[id] = []
+		var tr: Array = trails[id]
+		tr.append({"pos": p.global_position, "t": now})
+		if tr.size() > 40:
+			tr.pop_front()
+
+
+func trail_after(pid: int, t: float) -> Dictionary:
+	var tr: Array = trails.get(pid, [])
+	for c in tr:
+		if float(c["t"]) > t + 0.5:
+			return c
+	return {}
+
+
+# ------------------------------------------------------------ creatures
+func _alive_players() -> Array:
+	var out: Array = []
+	for id in players:
+		if (players[id] as Player).alive():
+			out.append(players[id])
+	return out
+
+
+func _spawn_tick() -> void:
+	var living := _alive_players()
+	if living.is_empty():
+		return
+	for cid in _despawn.keys():
+		var c: Creature = creatures.get(cid)
+		if c == null:
+			_despawn.erase(cid)
+		elif nearest_player(c.global_position, false).global_position.distance_to(c.global_position) > 45.0:
+			remove_creature(cid)
+	var counts := {}
+	var far: Array = []
+	for cid in creatures:
+		var c: Creature = creatures[cid]
+		if c.state != Creature.DEAD:
+			counts[c.type] = int(counts.get(c.type, 0)) + 1
+		var np := nearest_player(c.global_position, false)
+		if c.group != "stalker" and np and np.global_position.distance_to(c.global_position) > 190.0:
+			far.append(cid)
+	# Removing erases from `creatures`, which would silently end the loop above and under-count.
+	for cid in far:
+		remove_creature(cid)
+	if creatures.size() >= 45:
+		return
+	var n := players.size()
+	var night := daylight < 0.35
+	var p: Player = living[randi() % living.size()]
+	if world.in_town(p.global_position, 25.0) and randf() < 0.6:
+		return
+	var prey_near := 0
+	for cid in creatures:
+		var c: Creature = creatures[cid]
+		if c.group == "prey" and c.global_position.distance_to(p.global_position) < 110.0:
+			prey_near += 1
+	if prey_near < 5:
+		_spawn_near(p, "squirrel" if randf() < 0.55 else "deer", 40.0, 95.0, 1)
+	if int(counts.get("bobcat", 0)) < mini(3, n + 1) and randf() < 0.3:
+		_spawn_near(p, "bobcat", 60.0, 110.0, 1)
+	if int(counts.get("bear", 0)) < (1 if n < 4 else 2) and randf() < 0.15:
+		_spawn_near(p, "bear", 80.0, 120.0, 1)
+	if night:
+		var waking := day >= 2 or chapter >= 1
+		if waking and int(counts.get("dwarf", 0)) < 3 * (1 + int(day >= 4)) and randf() < 0.25 * float(diff["spawn"]):
+			_spawn_near(p, "dwarf", 55.0, 90.0, 3)
+		if (day >= 2 or chapter >= 2) and int(counts.get("fairy", 0)) < 5 and randf() < 0.2 * float(diff["spawn"]):
+			_spawn_near(p, "fairy", 50.0, 80.0, 5)
+		if (day >= 2 or chapter >= 2) and int(counts.get("wendigo", 0)) < (1 if n < 4 else 2):
+			_spawn_near(p, "wendigo", 90.0, 130.0, 1)
+		if (day >= 3 or chapter >= 3) and int(counts.get("bigfoot", 0)) < 1 and randf() < 0.4 * float(diff["spawn"]):
+			_spawn_near(p, "bigfoot", 90.0, 130.0, 1)
+
+
+func _spawn_near(p: Player, kind: String, rmin: float, rmax: float, count: int) -> void:
+	var at := world.random_point(p.global_position, rmin, rmax)
+	if at == Vector3.INF:
+		return
+	for id in players:
+		if (players[id] as Player).global_position.distance_to(at) < rmin * 0.7:
+			return
+	for i in range(count):
+		var off := Vector3(randf_range(-2.5, 2.5), 0, randf_range(-2.5, 2.5)) if count > 1 else Vector3.ZERO
+		spawn_creature(kind, at + off)
+
+
+func spawn_creature(kind: String, pos: Vector3) -> Creature:
+	var cid := next_cid
+	next_cid += 1
+	var animal := ["squirrel", "deer", "bobcat", "bear"].has(kind)
+	var hp_mult := 1.0 if animal else hp_scale
+	pos.y = world.terrain.sample(pos.x, pos.z) + (1.5 if kind == "fairy" else 0.3)
+	_spawn_c.rpc(cid, kind, pos, hp_mult)
+	return creatures.get(cid)
+
+
+@rpc("authority", "call_local", "reliable")
+func _spawn_c(cid: int, kind: String, pos: Vector3, hp_mult: float) -> void:
+	if creatures.has(cid):
+		return
+	var c := Creature.new()
+	c.setup(cid, kind, self, hp_mult)
+	_creatures_node.add_child(c)
+	c.global_position = pos
+	c.net_pos = pos
+	creatures[cid] = c
+
+
+func remove_creature(cid: int) -> void:
+	if multiplayer.is_server() and creatures.has(cid):
+		_remove_c.rpc(cid)
+
+
+@rpc("authority", "call_local", "reliable")
+func _remove_c(cid: int) -> void:
+	var c: Creature = creatures.get(cid)
+	creatures.erase(cid)
+	_despawn.erase(cid)
+	if c and is_instance_valid(c):
+		c.queue_free()
+
+
+func despawn_later(c: Creature) -> void:
+	_despawn[c.cid] = true
+
+
+func _send_creature_states() -> void:
+	if creatures.is_empty():
+		return
+	var arr: Array = []
+	for cid in creatures:
+		var c: Creature = creatures[cid]
+		arr.append([cid, c.global_position, c.yaw, c.state, c.net_flags()])
+	_cstates.rpc(arr)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _cstates(arr: Array) -> void:
+	for e in arr:
+		var c: Creature = creatures.get(int(e[0]))
+		if c:
+			c.apply_net(e[1], float(e[2]), int(e[3]), int(e[4]))
+
+
+func creature_event(cid: int, ev: String, data: Variant) -> void:
+	if multiplayer.is_server():
+		_cev.rpc(cid, ev, data)
+
+
+@rpc("authority", "call_local", "reliable")
+func _cev(cid: int, ev: String, data: Variant) -> void:
+	var c: Creature = creatures.get(cid)
+	if c:
+		c.on_event(ev, data)
+
+
+func on_creature_died(c: Creature, attacker: int) -> void:
+	if attacker > 0 and players.has(attacker):
+		_award.rpc_id(attacker, int(c.cfg["xp"]), "Killed: %s" % str(c.cfg["name"]))
+		if c.group == "stalker":
+			announce("%s brought down the %s!" % [Net.player_name(attacker), str(c.cfg["name"]).to_lower()], Color(1.0, 0.6, 0.3))
+
+
+func on_peek(bid: int, c: Creature) -> void:
+	if local_player == null or _scare_cd > 0.0:
+		return
+	var b: Building = world.buildings[bid]
+	if b.contains(local_player.global_position + Vector3.UP * 0.5) and c.global_position.distance_to(local_player.global_position) < 7.0:
+		_scare_cd = 25.0
+		Sfx.play("jumpscare", -5.0)
+		hud.jumpscare()
+
+
+func on_roof_thump(bid: int) -> void:
+	var b: Building = world.buildings[bid]
+	if local_player and b.contains(local_player.global_position + Vector3.UP * 0.5):
+		local_player.shake = minf(1.0, local_player.shake + 0.35)
+		Mats.dust(self, b.to_global(Vector3(0, b.h - 0.15, 0)), Vector3(b.w * 0.4, 0.05, b.d * 0.4))
+
+
+# ------------------------------------------------------------ requests from players
+func request_hit(cid: int, dmg: float, fire: bool) -> void:
+	_hit.rpc_id(1, cid, dmg, fire)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _hit(cid: int, dmg: float, fire: bool) -> void:
+	if not multiplayer.is_server():
+		return
+	var c: Creature = creatures.get(cid)
+	if c and c.state != Creature.DEAD:
+		c.take_hit(dmg, _sender(), fire)
+
+
+func damage_player(pid: int, dmg: float, from: Vector3, knockback: float) -> void:
+	if players.has(pid):
+		_hurt.rpc_id(pid, dmg, from, knockback)
+
+
+@rpc("authority", "call_local", "reliable")
+func _hurt(dmg: float, from: Vector3, knockback: float) -> void:
+	if local_player:
+		local_player.take_damage(dmg, from, knockback)
+
+
+func make_noise(pos: Vector3, radius: float) -> void:
+	_noise.rpc_id(1, pos, radius)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _noise(pos: Vector3, radius: float) -> void:
+	if not multiplayer.is_server():
+		return
+	for cid in creatures:
+		var c: Creature = creatures[cid]
+		if c.global_position.distance_to(pos) < radius * 1.5:
+			c.hear_noise(pos, radius)
+
+
+func request_harvest(cid: int) -> void:
+	_harvest.rpc_id(1, cid)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _harvest(cid: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var c: Creature = creatures.get(cid)
+	if c == null or c.state != Creature.DEAD or c.harvested:
+		return
+	var who := _sender()
+	var loot: Dictionary = c.cfg.get("loot", {}).duplicate()
+	var s: Dictionary = Net.players.get(who, {})
+	var hunter := GameData.rank(s, "hunter")
+	for k in loot.keys():
+		if str(k) == "raw_meat" or str(k).begins_with("fur") or str(k).begins_with("hide") or str(k).begins_with("pelt"):
+			loot[k] = int(loot[k]) + hunter
+	_harvested.rpc(cid)
+	_give.rpc_id(who, loot, "From the %s" % str(c.cfg["name"]).to_lower())
+
+
+@rpc("authority", "call_local", "reliable")
+func _harvested(cid: int) -> void:
+	var c: Creature = creatures.get(cid)
+	if c:
+		c.harvested = true
+		var tw := c.create_tween()
+		tw.tween_property(c.model, "scale", Vector3(1.0, 0.2, 1.0), 0.6)
+		Sfx.play_at("hit", c.global_position, -4.0, 0.7, 15.0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _give(items: Dictionary, reason: String) -> void:
+	var parts: Array = []
+	for k in items:
+		var n := int(items[k])
+		if n <= 0:
+			continue
+		Profile.add_item(str(k), n)
+		parts.append("+%d %s" % [n, str(GameData.ITEMS.get(k, {"name": k})["name"])])
+	if parts.is_empty():
+		hud.message("Nothing useful.")
+		return
+	Sfx.play("pickup", -4.0)
+	hud.message("%s   (%s)" % ["  ".join(parts), reason], Color(0.75, 0.95, 0.7))
+	Profile.save_profile()
+	if local_player:
+		local_player.refresh_loadout()
+
+
+func request_spot(id: int) -> void:
+	_spot_req.rpc_id(1, id)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _spot_req(id: int) -> void:
+	if not multiplayer.is_server() or id < 0 or id >= world.spots.size():
+		return
+	var s: Dictionary = world.spots[id]
+	if not s["available"]:
+		return
+	var who := _sender()
+	_spot.rpc(id, false)
+	var loot := {}
+	match str(s["kind"]):
+		"wood":
+			loot = {"wood": randi_range(2, 3)}
+		"scrap":
+			loot = {"scrap": randi_range(1, 2), "cloth": randi_range(0, 1)}
+		"crate":
+			var table := [["ammo_357", 6], ["ammo_12ga", 4], ["battery", 1], ["bandage", 1], ["beans", 1],
+				["cloth", 2], ["scrap", 1], ["lamp_oil", 1], ["water_bottle", 1], ["arrows", 3], ["jerky", 1]]
+			for i in range(randi_range(2, 3)):
+				var e: Array = table[randi() % table.size()]
+				loot[e[0]] = int(loot.get(e[0], 0)) + int(e[1])
+		"journal":
+			loot = {"journal": 1}
+			var asked := false
+			for o in _chapter()["objectives"]:
+				if str(o["id"]) == "find_journal":
+					asked = true
+					_complete("find_journal", who)
+			if not asked:
+				# Found before the sheriff asks for it. The camp never restocks, so remember the search,
+				# or "Search the camp" could never be completed and the story would stall.
+				progress["find_journal"] = true
+				_story.rpc(chapter, progress, flags)
+	_give.rpc_id(who, loot, "Found")
+
+
+@rpc("authority", "call_local", "reliable")
+func _spot(id: int, available: bool) -> void:
+	world.set_spot_available(id, available)
+
+
+func request_beacon(i: int) -> void:
+	_beacon_req.rpc_id(1, i)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _beacon_req(i: int) -> void:
+	if not multiplayer.is_server() or i < 0 or i >= world.beacons.size() or world.beacons[i]["lit"]:
+		return
+	var who := _sender()
+	_beacon.rpc(i)
+	_award.rpc_id(who, 60, "Lit a signal fire")
+	announce("%s lit a signal fire. (%d/%d)" % [Net.player_name(who), _lit_count(), world.beacons.size()], Color(1.0, 0.7, 0.35))
+	save_campaign()
+
+
+@rpc("authority", "call_local", "reliable")
+func _beacon(i: int) -> void:
+	world.light_beacon(i)
+
+
+func request_door(bid: int) -> void:
+	_door_req.rpc_id(1, bid)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _door_req(bid: int) -> void:
+	if multiplayer.is_server() and bid >= 0 and bid < world.buildings.size():
+		_door.rpc(bid, not (world.buildings[bid] as Building).door_open)
+
+
+@rpc("authority", "call_local", "reliable")
+func _door(bid: int, open: bool) -> void:
+	(world.buildings[bid] as Building).set_door(open)
+
+
+func request_revive(target_id: int) -> void:
+	_revive_req.rpc_id(1, target_id)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _revive_req(target_id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var who := _sender()
+	var tp: Player = players.get(target_id)
+	var rp: Player = players.get(who)
+	if tp == null or rp == null or not tp.downed or tp.global_position.distance_to(rp.global_position) > 3.5:
+		return
+	_revived.rpc_id(target_id)
+	_award.rpc_id(who, 40, "Revived %s" % tp.player_name)
+	announce("%s got %s back on their feet." % [rp.player_name, tp.player_name], Color(0.6, 1.0, 0.6))
+
+
+@rpc("authority", "call_local", "reliable")
+func _revived() -> void:
+	if local_player:
+		local_player.revive()
+
+
+# ---------- flares and thrown rocks
+func request_flare(path: PackedVector3Array) -> void:
+	_flare_req.rpc_id(1, path)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _flare_req(path: PackedVector3Array) -> void:
+	if not multiplayer.is_server() or path.size() < 2:
+		return
+	var id := next_flare
+	next_flare += 1
+	var burn := 30.0 * (1.0 + 0.25 * GameData.rank(Net.players.get(_sender(), {}), "firekeeper"))
+	_flare.rpc(id, path, burn)
+
+
+@rpc("authority", "call_local", "reliable")
+func _flare(id: int, path: PackedVector3Array, burn: float) -> void:
+	var node := Node3D.new()
+	add_child(node)
+	node.global_position = path[0]
+	Mats.cyl(node, 0.025, 0.025, 0.25, Vector3.ZERO, Mats.glow(Color(1.0, 0.2, 0.15), 6.0), Vector3(0, 0, PI * 0.5), 6)
+	var l := OmniLight3D.new()
+	l.name = "Light"
+	l.light_color = Color(1.0, 0.25, 0.18)
+	l.light_energy = 3.0
+	l.omni_range = 14.0
+	l.light_volumetric_fog_energy = 2.0
+	l.position = Vector3(0, 0.3, 0)
+	node.add_child(l)
+	var sparks := CPUParticles3D.new()
+	sparks.amount = 24
+	sparks.lifetime = 0.7
+	var q := QuadMesh.new()
+	q.size = Vector2(0.05, 0.05)
+	q.material = Mats.particle_mat(true)
+	sparks.mesh = q
+	sparks.direction = Vector3.UP
+	sparks.spread = 40.0
+	sparks.initial_velocity_min = 1.0
+	sparks.initial_velocity_max = 2.5
+	sparks.gravity = Vector3(0, -4.0, 0)
+	sparks.color = Color(1.0, 0.5, 0.3)
+	node.add_child(sparks)
+	Sfx.attach_loop("fire", node, -10.0, 25.0)
+	var travel := path.size() * 0.05
+	var tw := node.create_tween()
+	for i in range(1, path.size()):
+		tw.tween_property(node, "global_position", path[i], 0.05)
+	flares[id] = {"pos": path[path.size() - 1], "lands": now + travel, "until": now + travel + burn, "node": node}
+	Sfx.play_at("ignite", path[0], -4.0, 1.6, 40.0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _flare_out(id: int) -> void:
+	var f: Dictionary = flares.get(id, {})
+	flares.erase(id)
+	if f.has("node") and is_instance_valid(f["node"]):
+		(f["node"] as Node3D).queue_free()
+
+
+func request_rock(path: PackedVector3Array) -> void:
+	_rock_req.rpc_id(1, path)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rock_req(path: PackedVector3Array) -> void:
+	if multiplayer.is_server() and path.size() >= 2:
+		_rock.rpc(path)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rock(path: PackedVector3Array) -> void:
+	var node := Mats.ball(self, 0.07, Vector3.ZERO, Mats.solid(Color(0.4, 0.38, 0.35)), Vector3.ONE, 6)
+	node.global_position = path[0]
+	var tw := node.create_tween()
+	for i in range(1, path.size()):
+		tw.tween_property(node, "global_position", path[i], 0.05)
+	var end := path[path.size() - 1]
+	tw.tween_callback(func() -> void:
+		Sfx.play_at("rock", end, 4.0, randf_range(0.8, 1.2), 60.0)
+		Sfx.play_at("snap", end, 0.0, 1.0, 60.0)
+		if multiplayer.is_server():
+			for cid in creatures:
+				(creatures[cid] as Creature).hear_noise(end, 30.0)
+	)
+	tw.tween_interval(6.0)
+	tw.tween_callback(node.queue_free)
+
+
+# ------------------------------------------------------------ test helpers (command-line flags)
+func _debug_spawns() -> void:
+	if Settings.has_arg("spawn") and local_player:
+		var ahead := local_player.global_position + local_player.look_dir() * 14.0
+		for kind in Settings.arg("spawn").split(","):
+			if GameData.CREATURES.has(kind):
+				var at := world.random_point(ahead, 0.0, 5.0, false)
+				spawn_creature(kind, at if at != Vector3.INF else ahead)
+	if Settings.has_arg("showcase") and local_player:
+		var fwd := local_player.look_dir()
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var right := fwd.cross(Vector3.UP)
+		var kinds := ["squirrel", "deer", "bobcat", "bear", "dwarf", "fairy", "wendigo", "bigfoot"]
+		for i in range(kinds.size()):
+			var at := local_player.global_position + fwd * 11.0 + right * (i - 3.5) * 2.6
+			var c := spawn_creature(kinds[i], at)
+			if c:
+				c.frozen = true
+				c.yaw = atan2(-fwd.x, -fwd.z)
+				c.rotation.y = c.yaw
+	if Settings.has_arg("flashlight") and local_player:
+		local_player.flashlight_on = true
+	if Settings.has_arg("rich"):
+		for k in ["revolver", "shotgun", "rifle", "torch", "bow"]:
+			Profile.give_weapon(k)
+		Profile.add_item("ammo_357", 30)
+		Profile.add_item("ammo_12ga", 20)
+		Profile.add_item("ammo_3006", 15)
+		Profile.add_item("arrows", 12)
+		Profile.add_item("lamp_oil", 3)
+		local_player.refresh_loadout()
+		local_player.equip_slot(1)
+
+
+func _debug_tick(delta: float) -> void:
+	if _t_shot > 0.0:
+		_t_shot -= delta
+		if _t_shot <= 0.0:
+			var img := get_viewport().get_texture().get_image()
+			var path := Settings.arg("screenshot")
+			img.save_png(path)
+			print("Saved screenshot to ", path)
+	if _t_exit > 0.0:
+		_t_exit -= delta
+		if _t_exit <= 0.0:
+			get_tree().quit()
+	if Settings.has_arg("bot") and local_player and started:
+		local_player.yaw += delta * 0.3
+		local_player.move_vel = local_player.global_basis * Vector3(0, 0, -2.5)

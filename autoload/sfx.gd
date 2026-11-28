@@ -1,0 +1,682 @@
+extends Node
+## Every sound effect is synthesized here (no audio files needed yet).
+## Generated once, then cached in user:// so later launches are instant.
+## Milestone 3 swaps these for recorded sounds: keep the same names and nothing else changes.
+
+const RATE := 22050
+const CACHE_VERSION := 3
+
+var streams := {}
+
+
+func _ready() -> void:
+	_setup_buses()
+	var dir := "user://sfx_v%d" % CACHE_VERSION
+	DirAccess.make_dir_recursive_absolute(dir)
+	var gens := {
+		"wind": [_wind, true], "crickets": [_crickets, true], "river": [_river, true], "fire": [_fire_loop, true],
+		"heartbeat": [_heartbeat, true], "step": [_step, false], "click": [_click, false],
+		"pickup": [_pickup, false], "coin": [_coin, false], "ui": [_ui, false],
+		"gun_revolver": [_gun.bind(0.7, 95.0, 34.0, 5.0), false],
+		"gun_shotgun": [_gun.bind(0.9, 62.0, 22.0, 3.5), false],
+		"gun_rifle": [_gun.bind(1.1, 80.0, 60.0, 2.6), false],
+		"bow": [_bow, false], "pump": [_clacks.bind(0.5, [0.0, 0.24]), false],
+		"bolt": [_clacks.bind(0.7, [0.0, 0.16, 0.38, 0.5]), false],
+		"reload": [_clacks.bind(0.8, [0.1, 0.62]), false], "shell": [_clacks.bind(0.25, [0.02]), false],
+		"empty": [_clacks.bind(0.1, [0.0]), false], "swing": [_swing, false], "hit": [_hit, false],
+		"hurt": [_hurt, false], "howl": [_howl, false], "roar": [_roar, false], "growl": [_growl, false],
+		"shriek": [_shriek, false], "hiss": [_hiss, false], "cackle": [_cackle, false],
+		"chime": [_chime, false], "scratch": [_scratch, false], "thump": [_thump_snd, false],
+		"breath": [_breath, false], "jumpscare": [_jumpscare, false], "ignite": [_ignite, false],
+		"death": [_death, false], "sting": [_sting, false], "dawn": [_dawn, false], "night": [_night, false],
+		"door": [_door, false], "drink": [_drink, false], "eat": [_eat, false], "owl": [_owl, false],
+		"snap": [_snap, false], "rock": [_rock, false], "chirp": [_chirp, false], "snort": [_snort, false],
+		"craft": [_craft, false],
+	}
+	for key in gens:
+		var path := "%s/%s.res" % [dir, key]
+		var s: AudioStreamWAV = null
+		if FileAccess.file_exists(path):
+			s = ResourceLoader.load(path) as AudioStreamWAV
+		if s == null:
+			var gen: Callable = gens[key][0]
+			var samples: PackedFloat32Array = gen.call()
+			s = _make(_norm(samples, 0.9), bool(gens[key][1]))
+			ResourceSaver.save(s, path)
+		streams[key] = s
+
+
+func _setup_buses() -> void:
+	if AudioServer.get_bus_index("World") == -1:
+		AudioServer.add_bus()
+		var idx := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(idx, "World")
+		AudioServer.set_bus_send(idx, "Master")
+		var rev := AudioEffectReverb.new()
+		rev.room_size = 0.85
+		rev.damping = 0.45
+		rev.wet = 0.2
+		rev.spread = 1.0
+		AudioServer.add_bus_effect(idx, rev)
+
+
+# ------------------------------------------------------------ playback
+func play(key: String, vol_db: float = 0.0, pitch: float = 1.0) -> AudioStreamPlayer:
+	if not streams.has(key):
+		return null
+	var p := AudioStreamPlayer.new()
+	p.stream = streams[key]
+	p.volume_db = vol_db
+	p.pitch_scale = pitch
+	add_child(p)
+	p.play()
+	p.finished.connect(p.queue_free)
+	return p
+
+
+func play_at(key: String, pos: Vector3, vol_db: float = 0.0, pitch: float = 1.0, max_dist: float = 80.0) -> void:
+	var scene := get_tree().current_scene
+	if scene == null or not (scene is Node3D) or not streams.has(key):
+		return
+	var p := AudioStreamPlayer3D.new()
+	p.stream = streams[key]
+	p.volume_db = vol_db
+	p.pitch_scale = pitch
+	p.max_distance = max_dist
+	p.unit_size = 8.0
+	p.bus = "World"
+	scene.add_child(p)
+	p.global_position = pos
+	p.play()
+	p.finished.connect(p.queue_free)
+
+
+func attach_loop(key: String, parent: Node3D, vol_db: float = 0.0, max_dist: float = 40.0) -> AudioStreamPlayer3D:
+	var p := AudioStreamPlayer3D.new()
+	p.stream = streams.get(key)
+	p.volume_db = vol_db
+	p.max_distance = max_dist
+	p.unit_size = 6.0
+	p.bus = "World"
+	parent.add_child(p)
+	p.play()
+	return p
+
+
+func loop_2d(key: String, vol_db: float = 0.0) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.stream = streams.get(key)
+	p.volume_db = vol_db
+	add_child(p)
+	p.play()
+	return p
+
+
+func rp() -> float:
+	return randf_range(0.9, 1.1)
+
+
+# ------------------------------------------------------------ helpers
+func _make(samples: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
+	var data := PackedByteArray()
+	data.resize(samples.size() * 2)
+	for i in range(samples.size()):
+		data.encode_s16(i * 2, int(clampf(samples[i], -1.0, 1.0) * 32767.0))
+	var s := AudioStreamWAV.new()
+	s.format = AudioStreamWAV.FORMAT_16_BITS
+	s.mix_rate = RATE
+	s.stereo = false
+	s.data = data
+	if loop:
+		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		s.loop_begin = 0
+		s.loop_end = samples.size()
+	return s
+
+
+func _norm(s: PackedFloat32Array, peak: float) -> PackedFloat32Array:
+	var m := 0.0001
+	for v in s:
+		m = maxf(m, absf(v))
+	var k := peak / m
+	for i in range(s.size()):
+		s[i] *= k
+	return s
+
+
+func _buf(dur: float) -> PackedFloat32Array:
+	var o := PackedFloat32Array()
+	o.resize(int(dur * RATE))
+	return o
+
+
+func _loopfade(o: PackedFloat32Array, n: int, f: int) -> PackedFloat32Array:
+	for i in range(f):
+		var k := float(i) / f
+		o[i] = o[i] * k + o[n + i] * (1.0 - k)
+	o.resize(n)
+	return o
+
+
+func _nz() -> float:
+	return randf() * 2.0 - 1.0
+
+
+# ------------------------------------------------------------ ambience loops
+func _wind() -> PackedFloat32Array:
+	var n := int(4.0 * RATE)
+	var f := int(0.5 * RATE)
+	var o := _buf(4.5)
+	var a := 0.0
+	var b := 0.0
+	for i in range(n + f):
+		var t := float(i) / RATE
+		var g := 0.55 + 0.45 * sin(TAU * t / 4.0) * sin(TAU * t / 2.0 + 1.0)
+		var c := 0.012 + 0.03 * g
+		a += (_nz() - a) * c
+		b += (a - b) * c
+		o[i] = b * g
+	return _loopfade(o, n, f)
+
+
+func _crickets() -> PackedFloat32Array:
+	var o := _buf(3.0)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := 0.0
+		var ta := fmod(t, 0.6)
+		if ta < 0.13:
+			var pa := fmod(ta, 0.043)
+			if pa < 0.024:
+				v += sin(TAU * 4400.0 * t) * sin(PI * pa / 0.024)
+		var tb := fmod(t + 0.21, 0.75)
+		if tb < 0.1:
+			var pb := fmod(tb, 0.033)
+			if pb < 0.02:
+				v += 0.55 * sin(TAU * 3900.0 * t) * sin(PI * pb / 0.02)
+		o[i] = v
+	return o
+
+
+func _river() -> PackedFloat32Array:
+	var n := int(3.0 * RATE)
+	var f := int(0.4 * RATE)
+	var o := _buf(3.4)
+	var a := 0.0
+	var b := 0.0
+	for i in range(n + f):
+		var t := float(i) / RATE
+		var x := _nz()
+		a += (x - a) * 0.2
+		b += (x - b) * 0.015
+		var g := 0.8 + 0.2 * sin(TAU * t / 1.5)
+		o[i] = (a - b) * g
+	return _loopfade(o, n, f)
+
+
+func _fire_loop() -> PackedFloat32Array:
+	var n := int(2.5 * RATE)
+	var f := int(0.4 * RATE)
+	var o := _buf(2.9)
+	var a := 0.0
+	var pop := 0.0
+	for i in range(n + f):
+		a += (_nz() - a) * 0.06
+		if randf() < 0.0007:
+			pop = randf_range(0.5, 1.2)
+		var v := a * 1.4 + pop * _nz()
+		pop *= 0.992
+		o[i] = v
+	return _loopfade(o, n, f)
+
+
+func _heartbeat() -> PackedFloat32Array:
+	var o := _buf(1.0)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		o[i] = _beat(t, 0.0, 1.0) + _beat(t, 0.27, 0.7)
+	return o
+
+
+func _beat(t: float, t0: float, amp: float) -> float:
+	var d := t - t0
+	if d < 0.0 or d > 0.3:
+		return 0.0
+	return amp * sin(TAU * (58.0 - 45.0 * d) * d) * exp(-d * 18.0)
+
+
+# ------------------------------------------------------------ player sounds
+func _step() -> PackedFloat32Array:
+	var o := _buf(0.2)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var x := _nz()
+		a += (x - a) * 0.3
+		var v := (x - a) * 0.35 + a * 0.9
+		if randf() < 0.015:
+			v += _nz() * 1.4
+		o[i] = v * exp(-t * 26.0)
+	return o
+
+
+func _click() -> PackedFloat32Array:
+	var o := _buf(0.05)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		o[i] = sin(TAU * 2100.0 * t) * exp(-t * 220.0) + _nz() * exp(-t * 400.0) * 0.5
+	return o
+
+
+func _pickup() -> PackedFloat32Array:
+	var o := _buf(0.28)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var f := 880.0 if t < 0.09 else 1320.0
+		var d := t if t < 0.09 else t - 0.09
+		o[i] = sin(TAU * f * t) * exp(-d * 18.0)
+	return o
+
+
+func _coin() -> PackedFloat32Array:
+	var o := _buf(0.45)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := sin(TAU * 1568.0 * t) * exp(-t * 9.0)
+		if t > 0.07:
+			v += sin(TAU * 2093.0 * t) * exp(-(t - 0.07) * 8.0)
+		o[i] = v
+	return o
+
+
+func _ui() -> PackedFloat32Array:
+	var o := _buf(0.06)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		o[i] = sin(TAU * 1250.0 * t) * exp(-t * 70.0)
+	return o
+
+
+func _gun(dur: float, boom_f: float, crack: float, tail: float) -> PackedFloat32Array:
+	var o := _buf(dur)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var cr := _nz() * exp(-t * crack)
+		a += (_nz() - a) * 0.07
+		var tl := a * exp(-t * tail) * 2.6
+		var boom := sin(TAU * boom_f * t * (1.0 - t * 0.7)) * exp(-t * 15.0)
+		o[i] = tanh((cr * 1.3 + boom + tl) * 1.8)
+	return o
+
+
+func _bow() -> PackedFloat32Array:
+	var o := _buf(0.4)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		o[i] = sin(TAU * 190.0 * t) * exp(-t * 14.0) * 0.8 + _nz() * exp(-t * 60.0) * 0.6
+	return o
+
+
+func _clacks(dur: float, times: Array) -> PackedFloat32Array:
+	var o := _buf(dur)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := 0.0
+		for t0 in times:
+			var d: float = t - float(t0)
+			if d >= 0.0 and d < 0.12:
+				v += (sin(TAU * 2400.0 * d) + 0.7 * sin(TAU * 3700.0 * d)) * exp(-d * 80.0)
+				v += _nz() * exp(-d * 150.0) * 0.8
+		o[i] = v
+	return o
+
+
+func _swing() -> PackedFloat32Array:
+	var dur := 0.3
+	var o := _buf(dur)
+	var a := 0.0
+	var b := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var e := sin(PI * t / dur)
+		var c := 0.04 + 0.35 * e
+		a += (_nz() - a) * c
+		b += (a - b) * c
+		o[i] = (a - b) * e
+	return o
+
+
+func _hit() -> PackedFloat32Array:
+	var o := _buf(0.3)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		a += (_nz() - a) * 0.1
+		o[i] = sin(TAU * 105.0 * t) * exp(-t * 22.0) + a * exp(-t * 16.0) * 2.0
+	return o
+
+
+func _hurt() -> PackedFloat32Array:
+	var dur := 0.42
+	var o := _buf(dur)
+	var a := 0.0
+	var ph := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		ph += (155.0 - 50.0 * t) / RATE
+		var saw := 2.0 * fmod(ph, 1.0) - 1.0
+		a += (saw - a) * 0.12
+		var env := smoothstep(0.0, 0.03, t) * exp(-t * 6.0)
+		o[i] = (a + _nz() * 0.15) * env
+	return o
+
+
+# ------------------------------------------------------------ creatures
+func _howl() -> PackedFloat32Array:
+	var o := _buf(3.3)
+	var p1 := 0.0
+	var p2 := 0.0
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var f := 250.0 + 270.0 * smoothstep(0.0, 0.8, t) - 330.0 * smoothstep(1.2, 3.2, t)
+		f += 9.0 * sin(TAU * 5.5 * t)
+		p1 += TAU * f / RATE
+		p2 += TAU * f * 1.013 / RATE
+		var v := sin(p1) + 0.3 * sin(2.0 * p1) + 0.15 * sin(3.0 * p1) + 0.6 * sin(p2)
+		a += (_nz() - a) * 0.1
+		v += a * 0.8
+		o[i] = v * smoothstep(0.0, 0.35, t) * (1.0 - smoothstep(2.2, 3.3, t))
+	return o
+
+
+func _roar() -> PackedFloat32Array:
+	var o := _buf(2.2)
+	var ph := 0.0
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		ph += (85.0 + 25.0 * sin(PI * t / 2.2)) / RATE
+		var saw := 2.0 * fmod(ph, 1.0) - 1.0
+		var am := 0.6 + 0.4 * sin(TAU * 27.0 * t)
+		a += (_nz() - a) * 0.09
+		var env := smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(1.4, 2.2, t))
+		o[i] = tanh((saw * am + a * 2.0) * 1.6) * env
+	return o
+
+
+func _growl() -> PackedFloat32Array:
+	var o := _buf(1.3)
+	var ph := 0.0
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		ph += 68.0 / RATE
+		var saw := 2.0 * fmod(ph, 1.0) - 1.0
+		a += (_nz() - a) * 0.05
+		var am := 0.5 + 0.5 * sin(TAU * 31.0 * t)
+		o[i] = (saw * 0.5 + a * 3.0) * am * smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.9, 1.3, t))
+	return o
+
+
+func _shriek() -> PackedFloat32Array:
+	var o := _buf(1.0)
+	var ph := 0.0
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		ph += TAU * (2300.0 - 1300.0 * t + 60.0 * sin(TAU * 13.0 * t)) / RATE
+		var x := _nz()
+		a += (x - a) * 0.5
+		o[i] = tanh((sin(ph) + (x - a) * 0.6) * 2.0) * smoothstep(0.0, 0.04, t) * exp(-t * 2.5)
+	return o
+
+
+func _hiss() -> PackedFloat32Array:
+	var o := _buf(0.7)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var x := _nz()
+		a += (x - a) * 0.4
+		o[i] = (x - a) * (0.6 + 0.4 * sin(TAU * 40.0 * t)) * smoothstep(0.0, 0.05, t) * exp(-t * 3.0)
+	return o
+
+
+func _cackle() -> PackedFloat32Array:
+	var o := _buf(0.9)
+	var ph := 0.0
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var k := fmod(t, 0.16)
+		var on := k < 0.09
+		ph += (230.0 + 60.0 * sin(TAU * 3.0 * t)) / RATE
+		var saw := 2.0 * fmod(ph, 1.0) - 1.0
+		a += (saw - a) * 0.25
+		o[i] = a * (sin(PI * k / 0.09) if on else 0.0) * (1.0 - t / 0.9)
+	return o
+
+
+func _chime() -> PackedFloat32Array:
+	var o := _buf(1.2)
+	var notes := [2093.0, 2637.0, 3136.0, 2349.0, 3520.0, 2794.0]
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := 0.0
+		for j in range(notes.size()):
+			var d := t - j * 0.11
+			if d > 0.0:
+				v += sin(TAU * float(notes[j]) * d) * exp(-d * 7.0)
+		o[i] = v * (0.8 + 0.2 * sin(TAU * 7.0 * t))
+	return o
+
+
+func _scratch() -> PackedFloat32Array:
+	var o := _buf(1.1)
+	var a := 0.0
+	var b := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var k := fmod(t, 0.36)
+		var e := sin(PI * k / 0.28) if k < 0.28 else 0.0
+		var x := _nz()
+		a += (x - a) * 0.55
+		b += (x - b) * 0.08
+		var grain := 0.4 + 0.6 * absf(sin(TAU * 85.0 * t + sin(t * 40.0)))
+		o[i] = (a - b) * e * grain
+	return o
+
+
+func _thump_snd() -> PackedFloat32Array:
+	var o := _buf(0.7)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		a += (_nz() - a) * 0.04
+		o[i] = tanh((sin(TAU * 44.0 * t) * exp(-t * 9.0) + a * 3.0 * exp(-t * 18.0)) * 2.0)
+	return o
+
+
+func _breath() -> PackedFloat32Array:
+	var o := _buf(2.3)
+	var a := 0.0
+	var b := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var e := 0.0
+		if t < 0.9:
+			e = sin(PI * t / 0.9) * 0.6
+		elif t > 1.05 and t < 2.25:
+			e = sin(PI * (t - 1.05) / 1.2)
+		var x := _nz()
+		a += (x - a) * 0.25
+		b += (x - b) * 0.03
+		o[i] = (a - b) * e
+	return o
+
+
+func _jumpscare() -> PackedFloat32Array:
+	var o := _buf(1.4)
+	var fs := [740.0, 784.0, 1046.0, 1108.0, 1480.0]
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := 0.0
+		for f in fs:
+			v += sin(TAU * float(f) * t * (1.0 + 0.004 * sin(TAU * 9.0 * t)))
+		v += _nz() * 1.2
+		o[i] = tanh(v * 0.8) * smoothstep(0.0, 0.01, t) * exp(-t * 2.2)
+	return o
+
+
+func _ignite() -> PackedFloat32Array:
+	var dur := 1.1
+	var o := _buf(dur)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		a += (_nz() - a) * (0.02 + 0.3 * t / dur)
+		o[i] = (a * 2.0 + sin(TAU * 60.0 * t) * exp(-t * 6.0) * 0.6) * smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.7, dur, t))
+	return o
+
+
+func _death() -> PackedFloat32Array:
+	var o := _buf(1.5)
+	var ph := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		ph += TAU * (700.0 - 560.0 * smoothstep(0.0, 1.5, t)) / RATE
+		o[i] = tanh((sin(ph) + 0.5 * sin(ph * 1.5) + _nz() * 0.4) * 1.8) * smoothstep(0.0, 0.03, t) * (1.0 - t / 1.5)
+	return o
+
+
+# ------------------------------------------------------------ music-ish stings
+func _sting() -> PackedFloat32Array:
+	var o := _buf(1.8)
+	var fs := [311.1, 329.6, 466.2, 622.3]
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := 0.0
+		for f in fs:
+			var ph := fmod(float(f) * t, 1.0)
+			v += (2.0 * ph - 1.0) * 0.5
+		var trem := 0.7 + 0.3 * sin(TAU * 14.0 * t)
+		o[i] = tanh(v * 0.9) * trem * smoothstep(0.0, 0.02, t) * exp(-t * 1.6)
+	return o
+
+
+func _dawn() -> PackedFloat32Array:
+	var o := _buf(3.6)
+	var fs := [261.6, 329.6, 392.0, 523.3, 659.3]
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := 0.0
+		for f in fs:
+			v += sin(TAU * float(f) * t) + 0.2 * sin(TAU * float(f) * 2.0 * t)
+		o[i] = v * smoothstep(0.0, 1.2, t) * (1.0 - smoothstep(2.4, 3.6, t))
+	return o
+
+
+func _night() -> PackedFloat32Array:
+	var o := _buf(4.5)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := sin(TAU * 55.0 * t) + sin(TAU * 58.3 * t) + 0.6 * sin(TAU * 82.4 * t) + 0.3 * sin(TAU * 116.5 * t)
+		o[i] = v * smoothstep(0.0, 1.5, t) * (1.0 - smoothstep(3.0, 4.5, t))
+	return o
+
+
+# ------------------------------------------------------------ world sounds
+func _door() -> PackedFloat32Array:
+	var dur := 0.75
+	var o := _buf(dur)
+	var ph := 0.0
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		ph += (170.0 + 70.0 * sin(TAU * 1.3 * t) + randf_range(-25.0, 25.0)) / RATE
+		var saw := 2.0 * fmod(ph, 1.0) - 1.0
+		a += (saw - a) * 0.3
+		o[i] = a * sin(PI * t / dur)
+	return o
+
+
+func _drink() -> PackedFloat32Array:
+	var o := _buf(0.7)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var k := fmod(t, 0.23)
+		a += (_nz() - a) * 0.15
+		o[i] = (sin(TAU * (320.0 + 500.0 * k) * k) * exp(-k * 25.0) + a * 0.6) * (1.0 - t / 0.7)
+	return o
+
+
+func _eat() -> PackedFloat32Array:
+	var o := _buf(0.6)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var k := fmod(t, 0.2)
+		o[i] = _nz() * exp(-k * 30.0) * (1.0 if randf() > 0.3 else 0.3)
+	return o
+
+
+func _owl() -> PackedFloat32Array:
+	var o := _buf(1.3)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := 0.0
+		if t < 0.35:
+			v = sin(TAU * 390.0 * t) * sin(PI * t / 0.35)
+		elif t > 0.5 and t < 1.2:
+			v = sin(TAU * 370.0 * t) * sin(PI * (t - 0.5) / 0.7)
+		o[i] = v
+	return o
+
+
+func _snap() -> PackedFloat32Array:
+	var o := _buf(0.3)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := _nz() * exp(-t * 120.0)
+		if t > 0.08:
+			v += _nz() * exp(-(t - 0.08) * 90.0) * 0.7
+		o[i] = v
+	return o
+
+
+func _rock() -> PackedFloat32Array:
+	var o := _buf(0.3)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		o[i] = sin(TAU * 620.0 * t) * exp(-t * 40.0) + _nz() * exp(-t * 70.0) * 0.6
+	return o
+
+
+func _chirp() -> PackedFloat32Array:
+	var o := _buf(0.35)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var k := fmod(t, 0.09)
+		o[i] = sin(TAU * (2500.0 + 9000.0 * k) * k) * (sin(PI * k / 0.06) if k < 0.06 else 0.0)
+	return o
+
+
+func _snort() -> PackedFloat32Array:
+	var o := _buf(0.45)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		a += (_nz() - a) * 0.12
+		o[i] = a * sin(PI * t / 0.45)
+	return o
+
+
+func _craft() -> PackedFloat32Array:
+	var o := _buf(0.9)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var k := fmod(t, 0.3)
+		o[i] = sin(TAU * 520.0 * k) * exp(-k * 35.0) + _nz() * exp(-k * 80.0) * 0.5
+	return o

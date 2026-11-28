@@ -1,0 +1,99 @@
+# Cryptid Forest
+
+A first-person, co-op survival horror game set in the Appalachian mountains, played over the local
+network. Built with **Godot 4.7** (free, open source) and runs natively on Apple Silicon Macs.
+
+See [DESIGN.md](DESIGN.md) for the full vision and the milestone roadmap.
+
+## Play
+
+- **Double-click `Play Cryptid Forest.command`** (first time: right-click > Open, because macOS asks
+  about scripts downloaded or created on this Mac), or
+- run `godot --path .` in this folder, or
+- open the folder in the Godot editor (Import > select `project.godot`) and press Play (F5).
+
+Godot is installed with Homebrew (`brew install --cask godot`).
+
+### Playing together on the same Wi-Fi
+
+1. One person clicks **Host a game**. Their lobby shows the address others can use.
+2. Everyone else waits a moment for the game to appear under **Games on your network** and clicks
+   **Join**, or types the host's address and clicks **Join**.
+3. The host picks a **difficulty** and clicks **Start**. Up to 8 players. People can also join a night that's
+   already running.
+4. The first time you host, macOS may ask whether Godot can accept incoming network connections:
+   click **Allow**.
+
+The host's computer keeps the shared world (day counter, story, signal fires) and saves it.
+Each player's character (level, skills, money, gear, inventory) is saved on their own computer.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| W A S D | Move |
+| Mouse | Look |
+| Shift | Sprint (uses stamina) |
+| C / Ctrl | Crouch (quieter, harder to spot; crouch in thick brush to hide) |
+| Space | Jump |
+| Left mouse | Fire / swing (hold to draw the bow) |
+| Right mouse | Aim down the sights |
+| R | Reload |
+| 1-4, mouse wheel | Weapon slots |
+| F | Flashlight (swaps in a fresh battery when it's dead) |
+| E | Interact: talk, open doors, search, skin a kill, drink from the creek, revive a friend |
+| G | Throw a road flare (fire: monsters keep away) |
+| T | Throw a rock (a noise that draws monsters away from you) |
+| H | Quick heal (bandage or first-aid kit) |
+| Tab / I | Pack: inventory, gear, skills |
+| Esc | Menu |
+
+## Difficulty
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| Hunger and thirst | off | off | **on** |
+| Monster damage / health | 60% / 75% | 100% | 135% / 130% |
+| Time to revive a downed friend | 90 s | 45 s | 30 s |
+| Money lost if you black out | none | 20% | 35% |
+
+The host picks it in the lobby. It's saved with the campaign and can be changed between sessions.
+
+## How to survive
+
+- **Hunger and thirst** (Hard only) drain over time. Hunt deer and squirrels, skin them with E, cook the meat at a
+  workbench stove, and drink from the creek (E at the water's edge).
+- **Money**: sell furs, hides, meat and monster trophies to Mae at the trading post. Buy guns, ammo and
+  armor from Hank.
+- **Workbenches** in cabins craft torches, spears, a bow, arrows, bandages, flares, and cook meat.
+- **Monsters fear light and fire.** Hold your flashlight beam on their face, carry a torch, throw a
+  flare, or stay near the town's lights and lit signal fires.
+- **Fool the big ones.** They hunt by sight, sound and scent. Turn your light off, crouch, hide in the
+  rhododendron thickets, throw a rock, or wade through the river to break your scent trail.
+- **Buildings are safe.** Monsters never come inside, but they'll press their faces to the glass,
+  scratch at the door and pound on the roof.
+- If you go down, a friend can revive you. If not, you'll wake up back in town, a little poorer.
+
+## Project layout
+
+```
+autoload/       always-loaded systems: settings, player profile, sounds, music, LAN networking
+scenes/         menu.tscn (main menu & lobby) and game.tscn (the world)
+scripts/data/   game_data.gd (all numbers: weapons, items, prices, creatures...), story.gd (dialogue)
+scripts/game/   world building, terrain, buildings, player, creatures, HUD, models
+scripts/menu/   main menu, lobby, character and settings screens
+scripts/dev/    test helpers
+```
+
+Most balancing happens in `scripts/data/game_data.gd`, and all dialogue and chapters live in
+`scripts/data/story.gd`. Visuals are placeholder shapes for now. Milestone 3 brings real models,
+textures and recorded sound, and every sound and model is looked up by name so it can be swapped.
+
+## Testing flags
+
+Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
+
+`--solo` (host and start), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
+save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0`,
+`--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
+`--difficulty=easy|normal|hard`, `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--exit-after=S`, `--seed=N`.

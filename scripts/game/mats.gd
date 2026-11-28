@@ -1,0 +1,341 @@
+class_name Mats
+extends RefCounted
+## Shared materials and little visual effects (fire, sparks, tracers), built in code.
+
+static var _cache := {}
+
+
+static func solid(c: Color, rough: float = 0.9, metal: float = 0.0) -> StandardMaterial3D:
+	var key := "s%s_%.2f_%.2f" % [c.to_html(), rough, metal]
+	if _cache.has(key):
+		return _cache[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	m.metallic = metal
+	_cache[key] = m
+	return m
+
+
+static func glow(c: Color, energy: float = 2.0) -> StandardMaterial3D:
+	var key := "g%s_%.2f" % [c.to_html(), energy]
+	if _cache.has(key):
+		return _cache[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = energy
+	_cache[key] = m
+	return m
+
+
+static func unique_glow(c: Color, energy: float = 2.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = energy
+	return m
+
+
+static func vcolor(rough: float = 0.92) -> StandardMaterial3D:
+	var key := "vc%.2f" % rough
+	if _cache.has(key):
+		return _cache[key]
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = rough
+	_cache[key] = m
+	return m
+
+
+static func glass() -> StandardMaterial3D:
+	if _cache.has("glass"):
+		return _cache["glass"]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.55, 0.65, 0.7, 0.18)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.05
+	m.metallic = 0.3
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_cache["glass"] = m
+	return m
+
+
+## Plank / log texture, applied triplanar so any box looks like a timber wall.
+static func wood(tint: Color = Color(0.36, 0.24, 0.15)) -> StandardMaterial3D:
+	var key := "wood%s" % tint.to_html()
+	if _cache.has(key):
+		return _cache[key]
+	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
+	for y in range(64):
+		var plank := y % 16
+		for x in range(64):
+			var n := randf() * 0.12 + 0.06 * sin(float(x) * 0.35 + float(y / 16) * 2.0)
+			var v := 0.85 + n
+			if plank < 1 or plank > 14:
+				v = 0.35
+			img.set_pixel(x, y, Color(tint.r * v, tint.g * v, tint.b * v))
+	var tex := ImageTexture.create_from_image(img)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.6, 0.6, 0.6)
+	m.roughness = 0.95
+	_cache[key] = m
+	return m
+
+
+static func radial_texture() -> Texture2D:
+	if _cache.has("radial"):
+		return _cache["radial"]
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 64
+	t.height = 64
+	_cache["radial"] = t
+	return t
+
+
+static func particle_mat(additive: bool) -> StandardMaterial3D:
+	var key := "pm%s" % str(additive)
+	if _cache.has(key):
+		return _cache[key]
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if additive:
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = radial_texture()
+	_cache[key] = m
+	return m
+
+
+static func box(parent: Node, size: Vector3, pos: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+
+static func cyl(parent: Node, r_top: float, r_bot: float, h: float, pos: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO, seg: int = 10) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r_top
+	cm.bottom_radius = r_bot
+	cm.height = h
+	cm.radial_segments = seg
+	cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+
+static func ball(parent: Node, r: float, pos: Vector3, mat: Material, scale: Vector3 = Vector3.ONE, seg: int = 12) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = seg
+	sm.rings = maxi(4, seg / 2)
+	mi.mesh = sm
+	mi.material_override = mat
+	mi.position = pos
+	mi.scale = scale
+	parent.add_child(mi)
+	return mi
+
+
+static func capsule(parent: Node, r: float, h: float, pos: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CapsuleMesh.new()
+	cm.radius = r
+	cm.height = maxf(h, r * 2.0)
+	cm.radial_segments = 10
+	cm.rings = 4
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+
+## A campfire / torch / beacon flame with embers and a flickering light.
+static func fire(parent: Node3D, s: float = 1.0, with_light: bool = true) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Fire"
+	parent.add_child(root)
+	var p := CPUParticles3D.new()
+	p.amount = int(28 * clampf(s, 0.5, 3.0))
+	p.lifetime = 0.8
+	var q := QuadMesh.new()
+	q.size = Vector2(0.55, 0.55) * s
+	q.material = particle_mat(true)
+	p.mesh = q
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.25 * s
+	p.direction = Vector3.UP
+	p.spread = 14.0
+	p.gravity = Vector3(0, 2.2 * s, 0)
+	p.initial_velocity_min = 0.4 * s
+	p.initial_velocity_max = 1.2 * s
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.2
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 1))
+	curve.add_point(Vector2(1, 0.15))
+	p.scale_amount_curve = curve
+	var g := Gradient.new()
+	g.set_color(0, Color(1.0, 0.85, 0.45, 1.0))
+	g.add_point(0.4, Color(1.0, 0.42, 0.08, 0.85))
+	g.set_color(g.get_point_count() - 1, Color(0.25, 0.04, 0.0, 0.0))
+	p.color_ramp = g
+	root.add_child(p)
+	var e := CPUParticles3D.new()
+	e.amount = int(10 * clampf(s, 0.5, 3.0))
+	e.lifetime = 2.2
+	var eq := QuadMesh.new()
+	eq.size = Vector2(0.06, 0.06) * s
+	eq.material = particle_mat(true)
+	e.mesh = eq
+	e.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	e.emission_sphere_radius = 0.3 * s
+	e.direction = Vector3.UP
+	e.spread = 30.0
+	e.gravity = Vector3(0.3, 1.0, 0)
+	e.initial_velocity_min = 0.8
+	e.initial_velocity_max = 2.0
+	e.color = Color(1.0, 0.6, 0.2)
+	root.add_child(e)
+	if with_light:
+		var l := OmniLight3D.new()
+		l.name = "Light"
+		l.light_color = Color(1.0, 0.6, 0.28)
+		l.light_energy = 2.2
+		l.omni_range = 9.0 * s
+		l.omni_attenuation = 1.4
+		l.position = Vector3(0, 0.6 * s, 0)
+		l.light_volumetric_fog_energy = 0.6
+		root.add_child(l)
+		root.set_meta("light", l)
+		root.set_meta("base_energy", 2.2)
+	return root
+
+
+static func flicker(fire_root: Node3D, t: float, strength: float = 1.0) -> void:
+	if fire_root == null or not fire_root.has_meta("light"):
+		return
+	var l: OmniLight3D = fire_root.get_meta("light")
+	var base: float = fire_root.get_meta("base_energy")
+	l.light_energy = base * strength * (0.82 + 0.12 * sin(t * 13.0) + 0.08 * sin(t * 29.0 + 1.7))
+
+
+## A short-lived bright line from muzzle to impact.
+static func tracer(scene: Node3D, from: Vector3, to: Vector3) -> void:
+	var len := from.distance_to(to)
+	if len < 0.5:
+		return
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.012, 0.012, len)
+	mi.mesh = bm
+	mi.material_override = glow(Color(1.0, 0.85, 0.55), 3.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scene.add_child(mi)
+	mi.global_position = (from + to) * 0.5
+	mi.look_at_from_position(mi.global_position, to, Vector3.UP if absf((to - from).normalized().y) < 0.99 else Vector3.RIGHT)
+	var tw := mi.create_tween()
+	tw.tween_interval(0.05)
+	tw.tween_callback(mi.queue_free)
+
+
+static func spark(scene: Node3D, pos: Vector3, c: Color = Color(1.0, 0.8, 0.4), n: int = 8) -> void:
+	var e := CPUParticles3D.new()
+	e.one_shot = true
+	e.emitting = true
+	e.amount = n
+	e.lifetime = 0.4
+	e.explosiveness = 1.0
+	var q := QuadMesh.new()
+	q.size = Vector2(0.05, 0.05)
+	q.material = particle_mat(true)
+	e.mesh = q
+	e.direction = Vector3.UP
+	e.spread = 180.0
+	e.initial_velocity_min = 1.5
+	e.initial_velocity_max = 4.0
+	e.gravity = Vector3(0, -9.0, 0)
+	e.color = c
+	scene.add_child(e)
+	e.global_position = pos
+	var tw := e.create_tween()
+	tw.tween_interval(1.0)
+	tw.tween_callback(e.queue_free)
+
+
+static func blood(scene: Node3D, pos: Vector3) -> void:
+	var e := CPUParticles3D.new()
+	e.one_shot = true
+	e.emitting = true
+	e.amount = 14
+	e.lifetime = 0.6
+	e.explosiveness = 1.0
+	var q := QuadMesh.new()
+	q.size = Vector2(0.08, 0.08)
+	q.material = particle_mat(false)
+	e.mesh = q
+	e.direction = Vector3.UP
+	e.spread = 120.0
+	e.initial_velocity_min = 1.0
+	e.initial_velocity_max = 3.0
+	e.gravity = Vector3(0, -9.8, 0)
+	e.color = Color(0.35, 0.02, 0.02)
+	scene.add_child(e)
+	e.global_position = pos
+	var tw := e.create_tween()
+	tw.tween_interval(1.2)
+	tw.tween_callback(e.queue_free)
+
+
+static func dust(scene: Node3D, pos: Vector3, area: Vector3) -> void:
+	var e := CPUParticles3D.new()
+	e.one_shot = true
+	e.emitting = true
+	e.amount = 30
+	e.lifetime = 1.6
+	e.explosiveness = 0.9
+	var q := QuadMesh.new()
+	q.size = Vector2(0.12, 0.12)
+	q.material = particle_mat(false)
+	e.mesh = q
+	e.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	e.emission_box_extents = area
+	e.direction = Vector3.DOWN
+	e.spread = 20.0
+	e.initial_velocity_min = 0.2
+	e.initial_velocity_max = 0.8
+	e.gravity = Vector3(0, -1.5, 0)
+	e.color = Color(0.5, 0.45, 0.38, 0.6)
+	scene.add_child(e)
+	e.global_position = pos
+	var tw := e.create_tween()
+	tw.tween_interval(2.0)
+	tw.tween_callback(e.queue_free)

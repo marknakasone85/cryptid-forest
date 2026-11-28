@@ -1,0 +1,45 @@
+; Engine configuration file.
+; Cryptid Forest - co-op LAN survival horror.
+
+config_version=5
+
+[application]
+
+config/name="Cryptid Forest"
+config/description="Co-op survival horror over the local network. Light the beacons, survive until dawn."
+run/main_scene="res://scenes/menu.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+config/icon="res://icon.svg"
+
+[autoload]
+
+Settings="*res://autoload/settings.gd"
+Profile="*res://autoload/profile.gd"
+Sfx="*res://autoload/sfx.gd"
+Music="*res://autoload/music.gd"
+Net="*res://autoload/net.gd"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[layer_names]
+
+3d_physics/layer_1="world"
+3d_physics/layer_2="players"
+3d_physics/layer_3="monster_barrier"
+3d_physics/layer_4="monsters"
+3d_physics/layer_5="glass"
+3d_physics/layer_6="doors"
+
+[physics]
+
+common/physics_ticks_per_second=60
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+anti_aliasing/quality/msaa_3d=2

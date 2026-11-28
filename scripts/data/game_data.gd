@@ -1,0 +1,218 @@
+class_name GameData
+extends RefCounted
+## Every tunable number in the game: weapons, armor, items, prices, recipes, skills and creatures.
+## Add an entry here and the rest of the game picks it up.
+
+const MAX_PLAYERS := 8
+const GAME_VERSION := "m1.0"
+
+# Collision layers (bit values).
+const L_WORLD := 1
+const L_PLAYER := 2
+const L_BARRIER := 4   # invisible walls only creatures bump into (doorways, town edge)
+const L_CREATURE := 8
+const L_GLASS := 16
+const L_DOOR := 32
+
+const PLAYER_COLORS := [
+	Color(0.91, 0.77, 0.28), Color(0.37, 0.72, 0.9), Color(0.9, 0.4, 0.37), Color(0.48, 0.88, 0.48),
+	Color(0.76, 0.55, 0.91), Color(0.94, 0.63, 0.31), Color(0.38, 0.88, 0.78), Color(0.91, 0.44, 0.69),
+]
+
+# ---------------------------------------------------------------- weapons
+# kind: melee | gun | bow | torch.  Damage is per hit / per pellet.
+# noise: how far (m) monsters hear it.  spread values are radians.
+const WEAPONS := {
+	"knife": {"name": "Hunting Knife", "kind": "melee", "damage": 24.0, "rate": 0.42, "range": 2.0,
+		"noise": 2.0, "price": 0, "desc": "Skins game. Quiet. Always on your belt."},
+	"hatchet": {"name": "Hatchet", "kind": "melee", "damage": 38.0, "rate": 0.7, "range": 2.3,
+		"noise": 3.0, "price": 45, "desc": "Heavy chop. Good against small things that bite."},
+	"spear": {"name": "Hunting Spear", "kind": "melee", "damage": 46.0, "rate": 0.95, "range": 3.0,
+		"noise": 2.0, "price": 0, "desc": "Crafted. Long reach keeps teeth away from you."},
+	"torch": {"name": "Torch", "kind": "torch", "damage": 14.0, "rate": 0.8, "range": 2.2,
+		"noise": 1.0, "price": 0, "burn": 150.0, "desc": "Crafted. Fire. Everything out there hates fire."},
+	"revolver": {"name": ".357 Revolver", "kind": "gun", "ammo": "ammo_357", "damage": 48.0, "pellets": 1,
+		"mag": 6, "rate": 0.32, "reload": 2.3, "reload_each": false, "hip_spread": 0.03, "ads_spread": 0.005,
+		"recoil": 0.05, "ads_fov": 56.0, "range": 80.0, "noise": 75.0, "price": 220,
+		"desc": "Six rounds of .357 Magnum. Kicks hard, hits hard."},
+	"shotgun": {"name": "Pump Shotgun", "kind": "gun", "ammo": "ammo_12ga", "damage": 12.0, "pellets": 9,
+		"mag": 5, "rate": 0.85, "reload": 0.55, "reload_each": true, "hip_spread": 0.065, "ads_spread": 0.045,
+		"recoil": 0.1, "ads_fov": 60.0, "range": 35.0, "noise": 85.0, "price": 380,
+		"desc": "12 gauge, pump action. Loads one shell at a time. Devastating up close."},
+	"rifle": {"name": "Bolt-Action Rifle", "kind": "gun", "ammo": "ammo_3006", "damage": 125.0, "pellets": 1,
+		"mag": 5, "rate": 1.35, "reload": 3.0, "reload_each": false, "hip_spread": 0.05, "ads_spread": 0.0012,
+		"recoil": 0.12, "ads_fov": 22.0, "range": 250.0, "noise": 95.0, "price": 560, "scope": true,
+		"desc": ".30-06 with a 4x scope. Work the bolt after every shot."},
+	"bow": {"name": "Recurve Bow", "kind": "bow", "ammo": "arrows", "damage": 85.0, "pellets": 1,
+		"mag": 1, "rate": 0.4, "reload": 0.0, "hip_spread": 0.02, "ads_spread": 0.004, "recoil": 0.02,
+		"ads_fov": 60.0, "range": 90.0, "noise": 4.0, "price": 0, "draw_time": 0.9,
+		"desc": "Crafted. Silent. Hold to draw, release to loose."},
+}
+const WEAPON_ORDER := ["knife", "hatchet", "spear", "torch", "revolver", "shotgun", "rifle", "bow"]
+
+# ---------------------------------------------------------------- armor
+const ARMORS := {
+	"canvas": {"name": "Canvas Jacket", "reduction": 0.08, "speed": 1.0, "price": 0, "level": 1,
+		"color": Color(0.42, 0.36, 0.22)},
+	"duster": {"name": "Leather Duster", "reduction": 0.2, "speed": 1.0, "price": 160, "level": 1,
+		"color": Color(0.3, 0.18, 0.1)},
+	"kevlar": {"name": "Kevlar Vest", "reduction": 0.35, "speed": 0.95, "price": 480, "level": 3,
+		"color": Color(0.16, 0.18, 0.15)},
+}
+const ARMOR_ORDER := ["canvas", "duster", "kevlar"]
+
+# ---------------------------------------------------------------- items
+# use: what happens when you use it from the inventory.
+const ITEMS := {
+	"ammo_357": {"name": ".357 rounds", "sell": 1},
+	"ammo_12ga": {"name": "12ga shells", "sell": 1},
+	"ammo_3006": {"name": ".30-06 rounds", "sell": 2},
+	"arrows": {"name": "Arrows", "sell": 1},
+	"battery": {"name": "Battery", "sell": 2, "use": "battery"},
+	"medkit": {"name": "First-aid kit", "sell": 15, "use": "heal", "amount": 55.0},
+	"bandage": {"name": "Bandage", "sell": 4, "use": "heal", "amount": 22.0},
+	"flare": {"name": "Road flare", "sell": 5},
+	"beans": {"name": "Canned beans", "sell": 2, "use": "eat", "food": 35.0, "heal": 4.0},
+	"jerky": {"name": "Beef jerky", "sell": 3, "use": "eat", "food": 22.0, "heal": 6.0, "thirst": -8.0},
+	"raw_meat": {"name": "Raw meat", "sell": 5, "use": "eat", "food": 14.0, "heal": -4.0},
+	"cooked_meat": {"name": "Cooked meat", "sell": 9, "use": "eat", "food": 38.0, "heal": 16.0},
+	"water_bottle": {"name": "Bottled water", "sell": 2, "use": "drink", "water": 45.0},
+	"lamp_oil": {"name": "Lamp oil", "sell": 6},
+	"wood": {"name": "Wood", "sell": 1},
+	"cloth": {"name": "Cloth", "sell": 1},
+	"scrap": {"name": "Scrap metal", "sell": 2},
+	"fur_squirrel": {"name": "Squirrel fur", "sell": 8},
+	"hide_deer": {"name": "Deer hide", "sell": 32},
+	"pelt_bobcat": {"name": "Bobcat pelt", "sell": 48},
+	"pelt_bear": {"name": "Bear pelt", "sell": 130},
+	"dwarf_pick": {"name": "Dwarf's pick", "sell": 26},
+	"fairy_dust": {"name": "Fairy dust", "sell": 34},
+	"antler_wendigo": {"name": "Wendigo antler", "sell": 320},
+	"hair_bigfoot": {"name": "Bigfoot hair", "sell": 260},
+	"journal": {"name": "Torn journal", "sell": 0, "quest": true},
+}
+
+# ---------------------------------------------------------------- shops
+# buy: [item, count per purchase, price].  weapons/armor are sold by id.
+const SHOPS := {
+	"trading_post": {"name": "Tolliver's Trading Post", "buys_all": true,
+		"buy": [["beans", 1, 6], ["jerky", 1, 9], ["water_bottle", 1, 4], ["battery", 2, 10], ["bandage", 1, 12],
+			["medkit", 1, 40], ["flare", 2, 18], ["cloth", 2, 6], ["lamp_oil", 1, 14], ["wood", 3, 6]],
+		"weapons": ["hatchet"], "armor": []},
+	"gun_store": {"name": "Pruitt Guns & Tackle", "buys_all": false,
+		"buy": [["ammo_357", 12, 18], ["ammo_12ga", 8, 22], ["ammo_3006", 10, 32], ["arrows", 6, 12], ["scrap", 2, 8]],
+		"weapons": ["revolver", "shotgun", "rifle"], "armor": ["duster", "kevlar"]},
+}
+
+# ---------------------------------------------------------------- crafting (workbench)
+const RECIPES := [
+	{"id": "torch", "name": "Torch", "needs": {"wood": 1, "cloth": 1}, "gives": {"weapon": "torch"}},
+	{"id": "spear", "name": "Hunting spear", "needs": {"wood": 2, "scrap": 1}, "gives": {"weapon": "spear"}},
+	{"id": "bow", "name": "Recurve bow", "needs": {"wood": 3, "hide_deer": 1, "cloth": 1}, "gives": {"weapon": "bow"}},
+	{"id": "arrows", "name": "Arrows x6", "needs": {"wood": 2, "scrap": 1}, "gives": {"arrows": 6}},
+	{"id": "bandage", "name": "Bandages x2", "needs": {"cloth": 2}, "gives": {"bandage": 2}},
+	{"id": "cook", "name": "Cook meat", "needs": {"raw_meat": 1}, "gives": {"cooked_meat": 1}},
+	{"id": "flare", "name": "Flare", "needs": {"lamp_oil": 1, "cloth": 1}, "gives": {"flare": 2}},
+]
+
+# ---------------------------------------------------------------- skills
+const SKILLS := {
+	"tough": {"name": "Toughness", "desc": "+15 max health per rank", "max": 3},
+	"endurance": {"name": "Endurance", "desc": "+25% stamina per rank", "max": 3},
+	"marksman": {"name": "Marksman", "desc": "+12% damage, steadier aim per rank", "max": 3},
+	"hunter": {"name": "Hunter", "desc": "+1 meat and fur from every kill per rank", "max": 3},
+	"medic": {"name": "Medic", "desc": "Heal and revive 25% faster per rank", "max": 3},
+	"woodsman": {"name": "Woodsman", "desc": "Monsters spot you 15% later per rank", "max": 3},
+	"firekeeper": {"name": "Firekeeper", "desc": "Flashlight, torches and flares last 25% longer per rank", "max": 3},
+}
+const SKILL_ORDER := ["tough", "endurance", "marksman", "hunter", "medic", "woodsman", "firekeeper"]
+
+# ---------------------------------------------------------------- creatures
+# group: prey | predator | small_monster | swarm | stalker
+# light_fear: how fast a flashlight beam scares it off (0 = never).
+const CREATURES := {
+	"squirrel": {"name": "Squirrel", "group": "prey", "hp": 8.0, "walk": 1.6, "run": 5.5, "radius": 0.18,
+		"height": 0.3, "xp": 6, "loot": {"fur_squirrel": 1, "raw_meat": 1}, "flee_range": 9.0},
+	"deer": {"name": "White-tailed deer", "group": "prey", "hp": 70.0, "walk": 1.5, "run": 9.5, "radius": 0.45,
+		"height": 1.5, "xp": 18, "loot": {"hide_deer": 1, "raw_meat": 3}, "flee_range": 22.0},
+	"bobcat": {"name": "Bobcat", "group": "predator", "hp": 55.0, "walk": 1.8, "run": 7.6, "radius": 0.35,
+		"height": 0.6, "damage": 9.0, "attack_range": 1.5, "attack_cd": 0.8, "aggro": 11.0, "light_fear": 1.2,
+		"xp": 28, "loot": {"pelt_bobcat": 1, "raw_meat": 1}},
+	"bear": {"name": "Black bear", "group": "predator", "hp": 320.0, "walk": 1.6, "run": 7.2, "radius": 0.75,
+		"height": 1.3, "damage": 34.0, "attack_range": 2.2, "attack_cd": 1.6, "aggro": 13.0, "light_fear": 0.35,
+		"knockback": 8.0, "xp": 90, "loot": {"pelt_bear": 1, "raw_meat": 5}},
+	"dwarf": {"name": "Hollow dwarf", "group": "small_monster", "hp": 48.0, "walk": 2.0, "run": 5.4, "radius": 0.32,
+		"height": 1.05, "damage": 10.0, "attack_range": 1.5, "attack_cd": 1.0, "aggro": 40.0, "light_fear": 1.6,
+		"xp": 30, "loot": {"dwarf_pick": 1}, "night_only": true, "pack": 3},
+	"fairy": {"name": "Wisp fairy", "group": "swarm", "hp": 12.0, "walk": 3.0, "run": 6.8, "radius": 0.2,
+		"height": 0.3, "damage": 4.0, "attack_range": 1.2, "attack_cd": 0.6, "aggro": 30.0, "light_fear": 0.0,
+		"xp": 12, "loot": {"fairy_dust": 1}, "night_only": true, "pack": 5, "flying": true},
+	"wendigo": {"name": "Wendigo", "group": "stalker", "hp": 480.0, "walk": 2.4, "run": 7.3, "radius": 0.45,
+		"height": 2.9, "damage": 40.0, "attack_range": 2.1, "attack_cd": 1.5, "aggro": 0.0, "light_fear": 0.9,
+		"sight": 34.0, "hearing": 1.0, "xp": 220, "loot": {"antler_wendigo": 1}, "night_only": true,
+		"harass": ["window", "window", "door", "roof"]},
+	"bigfoot": {"name": "Bigfoot", "group": "stalker", "hp": 620.0, "walk": 2.2, "run": 6.3, "radius": 0.65,
+		"height": 2.6, "damage": 46.0, "attack_range": 2.3, "attack_cd": 2.0, "aggro": 0.0, "light_fear": 0.45,
+		"sight": 28.0, "hearing": 1.3, "knockback": 10.0, "xp": 240, "loot": {"hair_bigfoot": 1},
+		"night_only": true, "harass": ["roof", "roof", "door", "window"]},
+}
+
+# ---------------------------------------------------------------- difficulty
+# survival: hunger and thirst drain (and can hurt you) only when this is on.
+# monster_damage / monster_hp scale every hostile creature; spawn scales how often night monsters appear.
+const DIFFICULTIES := {
+	"easy": {"name": "Easy", "survival": false, "monster_damage": 0.6, "monster_hp": 0.75, "aggression": 0.8,
+		"spawn": 0.7, "bleed": 90.0, "blackout_loss": 0.0,
+		"desc": "No hunger or thirst. Weaker monsters, lots of time to revive friends, nothing lost if you black out."},
+	"normal": {"name": "Normal", "survival": false, "monster_damage": 1.0, "monster_hp": 1.0, "aggression": 1.0,
+		"spawn": 1.0, "bleed": 45.0, "blackout_loss": 0.2,
+		"desc": "No hunger or thirst. The forest as intended."},
+	"hard": {"name": "Hard", "survival": true, "monster_damage": 1.35, "monster_hp": 1.3, "aggression": 1.25,
+		"spawn": 1.3, "bleed": 30.0, "blackout_loss": 0.35,
+		"desc": "Hunger and thirst are on: hunt, cook, eat and drink to stay alive. Stronger, bolder monsters."},
+}
+const DIFFICULTY_ORDER := ["easy", "normal", "hard"]
+
+
+static func difficulty(id: String) -> Dictionary:
+	return DIFFICULTIES.get(id, DIFFICULTIES["normal"])
+
+
+# ---------------------------------------------------------------- player
+const PLAYER_WALK := 3.6
+const PLAYER_SPRINT := 6.6
+const PLAYER_CROUCH := 1.8
+const START_MONEY := 60
+const START_ITEMS := {"ammo_357": 0, "battery": 1, "bandage": 2, "beans": 1, "water_bottle": 1, "flare": 1}
+const START_WEAPONS := ["knife"]
+
+
+static func rank(summary: Dictionary, skill: String) -> int:
+	var sk: Dictionary = summary.get("skills", {})
+	return int(sk.get(skill, 0))
+
+
+static func max_hp(summary: Dictionary) -> float:
+	return 100.0 + 15.0 * rank(summary, "tough")
+
+
+static func stamina_max(summary: Dictionary) -> float:
+	return 100.0 * (1.0 + 0.25 * rank(summary, "endurance"))
+
+
+static func armor_reduction(summary: Dictionary) -> float:
+	var a: Dictionary = ARMORS.get(str(summary.get("armor", "canvas")), ARMORS["canvas"])
+	return float(a["reduction"])
+
+
+static func armor_speed(summary: Dictionary) -> float:
+	var a: Dictionary = ARMORS.get(str(summary.get("armor", "canvas")), ARMORS["canvas"])
+	return float(a["speed"])
+
+
+static func xp_for_level(level: int) -> int:
+	return 200 + (level - 1) * 150
+
+
+static func stealth_mult(summary: Dictionary) -> float:
+	return 1.0 - 0.15 * rank(summary, "woodsman")

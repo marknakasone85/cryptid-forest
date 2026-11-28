@@ -1,0 +1,1603 @@
+class_name Hud
+extends CanvasLayer
+## In-game HUD and every in-game panel: compass, survival bars, weapon and ammo, team list, fear
+## vignette, story narration, NPC dialogue, shops, workbench crafting, inventory / character sheet
+## and the pause menu. Everything is built in code.
+##
+## The HUD only talks to the game through a small contract (see setup()). Every read of the game or
+## the local player is null-safe, so a missing field shows a default instead of crashing.
+
+const ACCENT := Color(0.95, 0.7, 0.3)
+const TEXT := Color(0.92, 0.9, 0.85)
+const DIM := Color(0.6, 0.58, 0.55)
+const PANEL_BG := Color(0.05, 0.06, 0.07, 0.86)
+const GOOD := Color(0.55, 0.85, 0.45)
+const BAD := Color(0.92, 0.33, 0.28)
+
+const VIGNETTE_SHADER := """
+shader_type canvas_item;
+uniform float threat = 0.0;
+uniform float chase = 0.0;
+uniform float hurt = 0.0;
+uniform float lowhp = 0.0;
+void fragment() {
+	vec2 uv = UV - 0.5;
+	float d = length(uv * vec2(1.0, 0.8)) * 1.6;
+	float edge = smoothstep(0.42, 1.05, d);
+	float pulse = 0.5 + 0.5 * sin(TIME * 7.0);
+	float dark = edge * (0.22 + 0.55 * threat);
+	float red = edge * (chase * (0.3 + 0.25 * pulse) + lowhp * (0.3 + 0.25 * sin(TIME * 4.0))) + hurt * (0.2 + 0.5 * edge);
+	float a = clamp(dark + red, 0.0, 0.92);
+	vec3 col = mix(vec3(0.0), vec3(0.55, 0.0, 0.0), clamp(red / max(dark + red, 0.001), 0.0, 1.0));
+	COLOR = vec4(col, a);
+}
+"""
+
+var game
+var root: Control
+var _open := ""
+var _opened_at := 0
+var _closed_at := -100000
+var _slow := 0.0
+var _team_t := 0.0
+var _obj_sig := ""
+var _dirty := false
+var _shake := 0.0
+var _hurt := 0.0
+var _t := 0.0
+
+# always-on HUD
+var vignette: ColorRect
+var vig_mat: ShaderMaterial
+var flash_rect: ColorRect
+var compass: Control
+var clock_label: Label
+var chapter_label: Label
+var obj_box: VBoxContainer
+var bars_box: VBoxContainer
+var bars := {}
+var weapon_box: VBoxContainer
+var weapon_label: Label
+var ammo_label: Label
+var status_label: Label
+var flare_label: Label
+var hint_label: Label
+var crosshair: Control
+var prompt_label: Label
+var prompt_bar: ProgressBar
+var hidden_label: Label
+var water_label: Label
+var down_label: Label
+var team_box: VBoxContainer
+var msg_box: VBoxContainer
+var _msgs: Array = []
+var title_box: VBoxContainer
+var title_label: Label
+var subtitle_label: Label
+var _title_tween: Tween
+var narr_panel: PanelContainer
+var narr_label: Label
+var _narr_queue: Array = []
+var _narr_time := 0.0
+var _narr_chars := 0.0
+var _narr_active := false
+
+# dialogue
+var dlg_panel: PanelContainer
+var dlg_name: Label
+var dlg_role: Label
+var dlg_text: Label
+var dlg_choices: VBoxContainer
+var dlg_npc := ""
+var dlg_node: Dictionary = {}
+var dlg_node_id := ""
+var _typing := false
+var _type_chars := 0.0
+var _dlg_choices_shown: Array = []
+
+# shop / workbench / inventory / pause
+var shop_panel: PanelContainer
+var shop_title: Label
+var shop_money: Label
+var shop_list: VBoxContainer
+var shop_buy_btn: Button
+var shop_sell_btn: Button
+var shop_tab := "buy"
+var shop_id := ""
+var bench_panel: PanelContainer
+var bench_list: VBoxContainer
+var inv_panel: PanelContainer
+var inv_items: VBoxContainer
+var inv_gear: VBoxContainer
+var inv_char: VBoxContainer
+var pause_panel: PanelContainer
+var _host_only: Array = []
+
+
+# ================================================================ contract
+## Called once by the game. Contract (all reads are optional / null-safe):
+##   game.local_player, game.camera, game.players, game.threat, game.chase, game.day, game.hour,
+##   game.clock_text(), game.chapter_title(), game.objectives(), game.markers(), game.story_ctx(),
+##   game.request_objective(id), game.request_flag(f), game.save_campaign(),
+##   local_player.use_item(id), local_player.refresh_loadout()
+func setup(g) -> void:
+	game = g
+	layer = 10
+	_build()
+	if not Profile.leveled_up.is_connected(show_levelup):
+		Profile.leveled_up.connect(show_levelup)
+	if not Profile.changed.is_connected(_on_profile_changed):
+		Profile.changed.connect(_on_profile_changed)
+
+
+func is_ui_open() -> bool:
+	# A short grace period after closing stops the key that closed a panel (Esc, Tab, E) from also
+	# being read by the player in the same frame.
+	return _open != "" or Time.get_ticks_msec() - _closed_at < 150
+
+
+func close_all() -> void:
+	var was := _open
+	_hide_panels()
+	_open = ""
+	_typing = false
+	_closed_at = Time.get_ticks_msec()
+	if was == "pause":
+		Settings.save()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func message(text: String, color: Color = Color.WHITE, duration: float = 4.0) -> void:
+	if msg_box == null:
+		return
+	var l := _label(text, 18, color)
+	msg_box.add_child(l)
+	_msgs.append({"label": l, "time": duration})
+	while _msgs.size() > 6:
+		var old: Dictionary = _msgs.pop_front()
+		var ol: Label = old["label"]
+		if is_instance_valid(ol):
+			ol.queue_free()
+
+
+func big_title(title: String, subtitle: String = "") -> void:
+	if title_box == null:
+		return
+	title_label.text = title
+	subtitle_label.text = subtitle
+	subtitle_label.visible = subtitle != ""
+	if _title_tween and _title_tween.is_valid():
+		_title_tween.kill()
+	title_box.visible = true
+	title_box.modulate.a = 0.0
+	_title_tween = create_tween()
+	_title_tween.tween_property(title_box, "modulate:a", 1.0, 0.9)
+	_title_tween.tween_interval(2.6)
+	_title_tween.tween_property(title_box, "modulate:a", 0.0, 1.4)
+
+
+func narrate(text: String) -> void:
+	_narr_queue.append(text)
+	if not _narr_active:
+		_next_narration()
+
+
+func hurt_flash(amount: float) -> void:
+	_hurt = clampf(_hurt + amount / 35.0, 0.0, 1.0)
+	_shake = maxf(_shake, clampf(amount / 60.0, 0.05, 0.3))
+
+
+func jumpscare() -> void:
+	if flash_rect == null:
+		return
+	flash_rect.color = Color(1.0, 0.95, 0.9, 0.85)
+	var tw := create_tween()
+	tw.tween_property(flash_rect, "color", Color(0.6, 0.0, 0.0, 0.6), 0.12)
+	tw.tween_property(flash_rect, "color", Color(0.6, 0.0, 0.0, 0.0), 0.3)
+	_shake = 0.45
+
+
+func show_levelup(level: int, unlocks: Array) -> void:
+	var sub := "New skill point. Press TAB to spend it."
+	if not unlocks.is_empty():
+		sub += "   Unlocked: " + ", ".join(PackedStringArray(unlocks))
+	big_title("LEVEL %d" % level, sub)
+	message("Level up! You reached level %d." % level, ACCENT, 5.0)
+	Sfx.play("coin", -2.0, 0.8)
+	_dirty = true
+
+
+func toggle_inventory() -> void:
+	if _open == "inventory":
+		close_all()
+		return
+	if _open != "":
+		return
+	_set_open("inventory")
+	_rebuild_inventory()
+
+
+func toggle_pause() -> void:
+	if _open == "pause":
+		close_all()
+		return
+	_set_open("pause")
+	for b in _host_only:
+		(b as Control).visible = Net.is_host()
+
+
+func open_dialogue(npc_id: String) -> void:
+	var start := Story.entry_for(npc_id, _ctx())
+	if start == "" or not Story.NODES.has(start):
+		var info: Dictionary = Story.NPCS.get(npc_id, {})
+		message("%s has nothing to say right now." % str(info.get("name", npc_id)), DIM, 2.5)
+		return
+	dlg_npc = npc_id
+	_set_open("dialogue")
+	_show_node(start)
+
+
+func open_shop(id: String) -> void:
+	if not GameData.SHOPS.has(id):
+		return
+	shop_id = id
+	shop_tab = "buy"
+	_set_open("shop")
+	_rebuild_shop()
+
+
+func open_workbench() -> void:
+	_set_open("workbench")
+	_rebuild_bench()
+
+
+# ================================================================ helpers
+func _pf(obj, prop: String, def):
+	if obj == null or not is_instance_valid(obj):
+		return def
+	var v = obj.get(prop)
+	return def if v == null else v
+
+
+func _gget(prop: String, def):
+	if game == null or not is_instance_valid(game):
+		return def
+	var v = game.get(prop)
+	return def if v == null else v
+
+
+func _gcall(method: String, def):
+	if game == null or not is_instance_valid(game) or not game.has_method(method):
+		return def
+	var v = game.call(method)
+	return def if v == null else v
+
+
+func _ctx() -> Dictionary:
+	var c = _gcall("story_ctx", {})
+	if typeof(c) != TYPE_DICTIONARY or not c.has("chapter"):
+		return {"chapter": 0, "items": Profile.items, "progress": {}, "flags": {}}
+	return c
+
+
+func _refresh_player() -> void:
+	var p = _gget("local_player", null)
+	if p != null and is_instance_valid(p) and p.has_method("refresh_loadout"):
+		p.refresh_loadout()
+
+
+func _on_profile_changed() -> void:
+	_dirty = true
+
+
+func _label(text: String, size: int = 18, color: Color = TEXT, outline: bool = true) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	if outline:
+		l.add_theme_constant_override("outline_size", 5)
+		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+func _vbox(sep: int = 4) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", sep)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return v
+
+
+func _hbox(sep: int = 8) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", sep)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return h
+
+
+func _panel() -> PanelContainer:
+	var pc := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = PANEL_BG
+	sb.border_color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.45)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.set_content_margin_all(16)
+	pc.add_theme_stylebox_override("panel", sb)
+	return pc
+
+
+func _button(text: String, cb: Callable, enabled: bool = true, min_w: float = 96.0) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.disabled = not enabled
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(min_w, 0)
+	b.pressed.connect(cb)
+	return b
+
+
+func _bar(color: Color, w: float, h: float) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.show_percentage = false
+	b.custom_minimum_size = Vector2(w, h)
+	b.max_value = 100.0
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.55)
+	bg.set_corner_radius_all(2)
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = color
+	fg.set_corner_radius_all(2)
+	b.add_theme_stylebox_override("background", bg)
+	b.add_theme_stylebox_override("fill", fg)
+	b.set_meta("fill", fg)
+	b.set_meta("color", color)
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return b
+
+
+func _place(c: Control, preset: Control.LayoutPreset, l: float, t: float, r: float, b: float) -> void:
+	c.set_anchors_preset(preset)
+	c.offset_left = l
+	c.offset_top = t
+	c.offset_right = r
+	c.offset_bottom = b
+
+
+func _clear(box: Node) -> void:
+	for c in box.get_children():
+		box.remove_child(c)
+		c.queue_free()
+
+
+func _header(parent: Node, text: String) -> void:
+	var l := _label(text, 17, ACCENT, false)
+	parent.add_child(l)
+
+
+func _item_name(id: String) -> String:
+	if GameData.ITEMS.has(id):
+		return str(GameData.ITEMS[id]["name"])
+	return id
+
+
+func _make_theme() -> Theme:
+	var th := Theme.new()
+	th.default_font_size = 18
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.13, 0.13, 0.14, 0.95)
+	normal.border_color = Color(0.32, 0.3, 0.27)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(4)
+	normal.content_margin_left = 12
+	normal.content_margin_right = 12
+	normal.content_margin_top = 5
+	normal.content_margin_bottom = 5
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.2, 0.18, 0.15, 0.97)
+	hover.border_color = ACCENT
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.45, 0.32, 0.14, 0.97)
+	pressed.border_color = ACCENT
+	var disabled := normal.duplicate() as StyleBoxFlat
+	disabled.bg_color = Color(0.08, 0.08, 0.09, 0.9)
+	disabled.border_color = Color(0.2, 0.2, 0.2)
+	th.set_stylebox("normal", "Button", normal)
+	th.set_stylebox("hover", "Button", hover)
+	th.set_stylebox("pressed", "Button", pressed)
+	th.set_stylebox("disabled", "Button", disabled)
+	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	th.set_color("font_color", "Button", TEXT)
+	th.set_color("font_hover_color", "Button", Color(1.0, 0.92, 0.75))
+	th.set_color("font_pressed_color", "Button", Color(1, 1, 1))
+	th.set_color("font_disabled_color", "Button", Color(0.42, 0.4, 0.38))
+	th.set_color("font_color", "Label", TEXT)
+	return th
+
+
+# ================================================================ build
+func _build() -> void:
+	root = Control.new()
+	root.name = "HudRoot"
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = _make_theme()
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	# fear / hurt vignette
+	vignette = ColorRect.new()
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = VIGNETTE_SHADER
+	vig_mat = ShaderMaterial.new()
+	vig_mat.shader = sh
+	vignette.material = vig_mat
+	root.add_child(vignette)
+	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	# compass
+	compass = Control.new()
+	compass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(compass)
+	_place(compass, Control.PRESET_CENTER_TOP, -320, 10, 320, 74)
+	compass.draw.connect(_draw_compass)
+
+	# top-left: clock, chapter, objectives
+	var tl := _vbox(2)
+	root.add_child(tl)
+	_place(tl, Control.PRESET_TOP_LEFT, 22, 14, 560, 240)
+	clock_label = _label("", 26, TEXT)
+	tl.add_child(clock_label)
+	chapter_label = _label("", 17, ACCENT)
+	tl.add_child(chapter_label)
+	obj_box = _vbox(2)
+	tl.add_child(obj_box)
+
+	# messages
+	msg_box = _vbox(3)
+	root.add_child(msg_box)
+	_place(msg_box, Control.PRESET_TOP_LEFT, 22, 250, 620, 470)
+
+	# bottom-left: survival bars
+	bars_box = _vbox(5)
+	bars_box.alignment = BoxContainer.ALIGNMENT_END
+	root.add_child(bars_box)
+	_place(bars_box, Control.PRESET_BOTTOM_LEFT, 22, -190, 380, -22)
+	bars_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_add_bar("health", "HEALTH", Color(0.82, 0.22, 0.2))
+	_add_bar("stamina", "STAMINA", Color(0.86, 0.8, 0.42))
+	_add_bar("hunger", "HUNGER", Color(0.78, 0.52, 0.26))
+	_add_bar("thirst", "THIRST", Color(0.32, 0.62, 0.92))
+	_add_bar("battery", "BATTERY", Color(0.92, 0.92, 0.65))
+
+	# bottom-right: weapon
+	weapon_box = _vbox(1)
+	weapon_box.alignment = BoxContainer.ALIGNMENT_END
+	root.add_child(weapon_box)
+	_place(weapon_box, Control.PRESET_BOTTOM_RIGHT, -420, -170, -24, -20)
+	weapon_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	weapon_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	weapon_label = _label("", 20, TEXT)
+	ammo_label = _label("", 34, TEXT)
+	status_label = _label("", 16, ACCENT)
+	flare_label = _label("", 15, DIM)
+	hint_label = _label("F light   G flare   T rock   H heal   TAB pack", 13, DIM)
+	for l in [weapon_label, ammo_label, status_label, flare_label, hint_label]:
+		(l as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		weapon_box.add_child(l)
+
+	# top-right: team
+	team_box = _vbox(4)
+	root.add_child(team_box)
+	_place(team_box, Control.PRESET_TOP_RIGHT, -290, 16, -22, 320)
+	team_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+
+	# centre
+	crosshair = Control.new()
+	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(crosshair)
+	_place(crosshair, Control.PRESET_CENTER, -4, -4, 4, 4)
+	crosshair.draw.connect(func():
+		crosshair.draw_circle(Vector2(4, 4), 2.2, Color(0, 0, 0, 0.6))
+		crosshair.draw_circle(Vector2(4, 4), 1.4, Color(1, 1, 1, 0.85)))
+	prompt_label = _label("", 19, TEXT)
+	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(prompt_label)
+	_place(prompt_label, Control.PRESET_CENTER, -340, 36, 340, 66)
+	prompt_bar = _bar(ACCENT, 180, 7)
+	root.add_child(prompt_bar)
+	_place(prompt_bar, Control.PRESET_CENTER, -90, 72, 90, 79)
+	hidden_label = _label("HIDDEN IN THE BRUSH", 16, GOOD)
+	hidden_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(hidden_label)
+	_place(hidden_label, Control.PRESET_CENTER_BOTTOM, -220, -118, 220, -94)
+	water_label = _label("IN WATER: your scent trail is broken", 15, Color(0.5, 0.75, 1.0))
+	water_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(water_label)
+	_place(water_label, Control.PRESET_CENTER_BOTTOM, -240, -90, 240, -66)
+	down_label = _label("", 28, BAD)
+	down_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	down_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root.add_child(down_label)
+	_place(down_label, Control.PRESET_CENTER, -420, -150, 420, -60)
+
+	# narration box
+	narr_panel = _panel()
+	narr_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(narr_panel)
+	_place(narr_panel, Control.PRESET_CENTER_TOP, -420, 88, 420, 160)
+	narr_label = _label("", 19, Color(0.95, 0.9, 0.8), false)
+	narr_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	narr_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	narr_label.custom_minimum_size = Vector2(800, 0)
+	narr_panel.add_child(narr_label)
+	narr_panel.visible = false
+
+	# big cinematic title
+	title_box = _vbox(4)
+	root.add_child(title_box)
+	_place(title_box, Control.PRESET_CENTER, -560, -190, 560, -40)
+	title_label = _label("", 64, Color(0.97, 0.93, 0.85))
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_label.add_theme_constant_override("outline_size", 10)
+	subtitle_label = _label("", 24, ACCENT)
+	subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title_box.add_child(title_label)
+	title_box.add_child(subtitle_label)
+	title_box.visible = false
+
+	# jumpscare flash
+	flash_rect = ColorRect.new()
+	flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash_rect.color = Color(0, 0, 0, 0)
+	root.add_child(flash_rect)
+	flash_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_build_dialogue()
+	_build_shop()
+	_build_bench()
+	_build_inventory()
+	_build_pause()
+	_hide_panels()
+
+
+func _add_bar(key: String, title: String, color: Color) -> void:
+	var row := _hbox(8)
+	var l := _label(title, 13, DIM)
+	l.custom_minimum_size = Vector2(76, 0)
+	var b := _bar(color, 210, 9)
+	var v := _label("", 13, TEXT)
+	v.custom_minimum_size = Vector2(60, 0)
+	row.add_child(l)
+	row.add_child(b)
+	row.add_child(v)
+	bars_box.add_child(row)
+	bars[key] = {"bar": b, "val": v, "row": row}
+
+
+func _build_dialogue() -> void:
+	dlg_panel = _panel()
+	dlg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(dlg_panel)
+	_place(dlg_panel, Control.PRESET_CENTER_BOTTOM, -480, -300, 480, -34)
+	dlg_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var v := _vbox(10)
+	dlg_panel.add_child(v)
+	var head := _hbox(14)
+	dlg_name = _label("", 25, ACCENT, false)
+	dlg_role = _label("", 15, DIM, false)
+	dlg_role.size_flags_vertical = Control.SIZE_SHRINK_END
+	head.add_child(dlg_name)
+	head.add_child(dlg_role)
+	v.add_child(head)
+	dlg_text = _label("", 20, TEXT, false)
+	dlg_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dlg_text.custom_minimum_size = Vector2(920, 70)
+	v.add_child(dlg_text)
+	dlg_choices = _vbox(5)
+	v.add_child(dlg_choices)
+	v.add_child(_label("E / Space / click to continue      1-4 to choose      Esc to leave", 13, DIM, false))
+
+
+func _build_shop() -> void:
+	shop_panel = _panel()
+	root.add_child(shop_panel)
+	_place(shop_panel, Control.PRESET_CENTER, -400, -310, 400, 310)
+	shop_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	shop_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := _vbox(10)
+	shop_panel.add_child(v)
+	var head := _hbox(10)
+	shop_title = _label("", 28, ACCENT, false)
+	shop_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shop_money = _label("", 24, GOOD, false)
+	head.add_child(shop_title)
+	head.add_child(shop_money)
+	v.add_child(head)
+	var tabs := _hbox(6)
+	shop_buy_btn = _button("Buy", func():
+		shop_tab = "buy"
+		_dirty = true, true, 120)
+	shop_sell_btn = _button("Sell", func():
+		shop_tab = "sell"
+		_dirty = true, true, 120)
+	tabs.add_child(shop_buy_btn)
+	tabs.add_child(shop_sell_btn)
+	v.add_child(tabs)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(760, 440)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	shop_list = _vbox(6)
+	shop_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(shop_list)
+	var foot := _hbox()
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	foot.add_child(_button("Leave  (Esc)", close_all, true, 140))
+	v.add_child(foot)
+
+
+func _build_bench() -> void:
+	bench_panel = _panel()
+	root.add_child(bench_panel)
+	_place(bench_panel, Control.PRESET_CENTER, -400, -300, 400, 300)
+	bench_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bench_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := _vbox(10)
+	bench_panel.add_child(v)
+	v.add_child(_label("WORKBENCH", 28, ACCENT, false))
+	v.add_child(_label("Craft gear from what you've gathered. Raw meat cooks on the stove here.", 15, DIM, false))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(760, 440)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	bench_list = _vbox(8)
+	bench_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(bench_list)
+	var foot := _hbox()
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	foot.add_child(_button("Close  (Esc)", close_all, true, 140))
+	v.add_child(foot)
+
+
+func _build_inventory() -> void:
+	inv_panel = _panel()
+	root.add_child(inv_panel)
+	_place(inv_panel, Control.PRESET_CENTER, -640, -340, 640, 340)
+	inv_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	inv_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := _vbox(10)
+	inv_panel.add_child(v)
+	var head := _hbox()
+	var t := _label("PACK & CHARACTER", 28, ACCENT, false)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	head.add_child(_button("Close  (Tab)", close_all, true, 140))
+	v.add_child(head)
+	var cols := _hbox(18)
+	v.add_child(cols)
+	var lists: Array = []
+	for i in range(3):
+		var sc := ScrollContainer.new()
+		sc.custom_minimum_size = Vector2(395, 560)
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		cols.add_child(sc)
+		var col := _vbox(6)
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.add_child(col)
+		lists.append(col)
+	inv_items = lists[0]
+	inv_gear = lists[1]
+	inv_char = lists[2]
+
+
+func _build_pause() -> void:
+	pause_panel = _panel()
+	root.add_child(pause_panel)
+	_place(pause_panel, Control.PRESET_CENTER, -270, -250, 270, 250)
+	pause_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	pause_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := _vbox(10)
+	pause_panel.add_child(v)
+	v.add_child(_label("PAUSED", 34, ACCENT, false))
+	v.add_child(_label("The world keeps moving while you're in this menu.", 14, DIM, false))
+	v.add_child(_button("Resume", close_all, true, 480))
+	v.add_child(_slider_row("Mouse sensitivity", 0.0005, 0.006, Settings.mouse_sensitivity, func(x: float):
+		Settings.mouse_sensitivity = x))
+	v.add_child(_slider_row("Volume", 0.0, 1.0, Settings.master_volume, func(x: float):
+		Settings.master_volume = x
+		Settings.apply_audio()))
+	v.add_child(_slider_row("Music", 0.0, 1.0, Settings.music_volume, func(x: float):
+		Settings.music_volume = x
+		Settings.apply_audio()))
+	var lobby := _button("Save & return to lobby", func():
+		Profile.save_profile()
+		if Net.is_host():
+			if game and game.has_method("save_campaign"):
+				game.save_campaign()
+			Net.return_to_lobby(), true, 480)
+	_host_only.append(lobby)
+	v.add_child(lobby)
+	v.add_child(_button("Leave game", func():
+		Profile.save_profile()
+		if Net.is_host() and game and game.has_method("save_campaign"):
+			game.save_campaign()
+		Net.leave(), true, 480))
+	v.add_child(_button("Quit to desktop", func():
+		Profile.save_profile()
+		if Net.is_host() and game and game.has_method("save_campaign"):
+			game.save_campaign()
+		get_tree().quit(), true, 480))
+
+
+func _slider_row(title: String, lo: float, hi: float, value: float, cb: Callable) -> Control:
+	var row := _hbox(10)
+	var l := _label(title, 16, TEXT, false)
+	l.custom_minimum_size = Vector2(170, 0)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = (hi - lo) / 100.0
+	s.value = value
+	s.custom_minimum_size = Vector2(300, 24)
+	s.focus_mode = Control.FOCUS_NONE
+	s.value_changed.connect(cb)
+	row.add_child(l)
+	row.add_child(s)
+	return row
+
+
+# ================================================================ open / close
+func _hide_panels() -> void:
+	for pnl in [dlg_panel, shop_panel, bench_panel, inv_panel, pause_panel]:
+		if pnl:
+			(pnl as Control).visible = false
+
+
+func _set_open(which: String) -> void:
+	_hide_panels()
+	_open = which
+	_opened_at = Time.get_ticks_msec()
+	match which:
+		"dialogue":
+			dlg_panel.visible = true
+		"shop":
+			shop_panel.visible = true
+		"workbench":
+			bench_panel.visible = true
+		"inventory":
+			inv_panel.visible = true
+		"pause":
+			pause_panel.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _rebuild_open_panel() -> void:
+	match _open:
+		"shop":
+			_rebuild_shop()
+		"workbench":
+			_rebuild_bench()
+		"inventory":
+			_rebuild_inventory()
+
+
+func _input(event: InputEvent) -> void:
+	if _open == "":
+		return
+	if not (event is InputEventKey or event is InputEventMouseButton):
+		return
+	if not event.is_pressed() or event.is_echo():
+		return
+	if Time.get_ticks_msec() - _opened_at < 250:
+		return
+	if event.is_action_pressed("pause"):
+		close_all()
+		get_viewport().set_input_as_handled()
+		return
+	match _open:
+		"inventory":
+			if event.is_action_pressed("inventory"):
+				close_all()
+				get_viewport().set_input_as_handled()
+		"shop", "workbench":
+			if event.is_action_pressed("interact") or event.is_action_pressed("inventory"):
+				close_all()
+				get_viewport().set_input_as_handled()
+		"dialogue":
+			if event is InputEventKey:
+				var k: int = (event as InputEventKey).physical_keycode
+				if k >= KEY_1 and k <= KEY_4:
+					var i := k - KEY_1
+					if not _typing and i < _dlg_choices_shown.size():
+						_choose(_dlg_choices_shown[i])
+					get_viewport().set_input_as_handled()
+					return
+				if event.is_action_pressed("interact") or k == KEY_SPACE or k == KEY_ENTER:
+					_advance()
+					get_viewport().set_input_as_handled()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _open != "dialogue":
+		return
+	if event is InputEventMouseButton and event.pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		if Time.get_ticks_msec() - _opened_at < 250:
+			return
+		_advance()
+		get_viewport().set_input_as_handled()
+
+
+# ================================================================ per-frame update
+func _process(delta: float) -> void:
+	_t += delta
+	if game == null or root == null:
+		return
+	var p = _gget("local_player", null)
+	if p != null and not is_instance_valid(p):
+		p = null
+	_update_effects(delta, p)
+	compass.queue_redraw()
+	_update_bars(p)
+	_update_center(p)
+	_update_messages(delta)
+	_update_narration(delta)
+	_update_dialogue(delta)
+	_slow -= delta
+	if _slow <= 0.0:
+		_slow = 0.1
+		_update_slow(p)
+	_team_t -= delta
+	if _team_t <= 0.0:
+		_team_t = 0.5
+		_update_team()
+		_update_objectives()
+	if _dirty:
+		_dirty = false
+		_rebuild_open_panel()
+
+
+func _update_effects(delta: float, p) -> void:
+	var threat: float = float(_gget("threat", 0.0))
+	var chase: float = float(_gget("chase", 0.0))
+	var lowhp := 0.0
+	if p != null:
+		var hp: float = float(_pf(p, "hp", 100.0))
+		var mx: float = maxf(float(_pf(p, "max_hp", 100.0)), 1.0)
+		lowhp = clampf(1.0 - (hp / mx) * 2.5, 0.0, 1.0)
+		if bool(_pf(p, "downed", false)):
+			lowhp = 1.0
+	_hurt = maxf(0.0, _hurt - delta * 1.4)
+	vig_mat.set_shader_parameter("threat", clampf(threat, 0.0, 1.0))
+	vig_mat.set_shader_parameter("chase", clampf(chase, 0.0, 1.0))
+	vig_mat.set_shader_parameter("hurt", _hurt)
+	vig_mat.set_shader_parameter("lowhp", lowhp)
+	if _shake > 0.0:
+		_shake -= delta
+		var k := clampf(_shake / 0.45, 0.0, 1.0)
+		root.position = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * 14.0 * k
+	elif root.position != Vector2.ZERO:
+		root.position = Vector2.ZERO
+
+
+func _update_bars(p) -> void:
+	if p == null:
+		bars_box.visible = false
+		return
+	bars_box.visible = true
+	var hp: float = float(_pf(p, "hp", 0.0))
+	var mhp: float = float(_pf(p, "max_hp", 100.0))
+	_set_bar("health", hp, mhp, "%d" % int(ceilf(hp)))
+	var st: float = float(_pf(p, "stamina", 0.0))
+	var stm: float = float(_pf(p, "stamina_max", 100.0))
+	_set_bar("stamina", st, stm, "%d%%" % int(100.0 * st / maxf(stm, 1.0)))
+	# Hunger and thirst only exist on Hard difficulty.
+	var surv = game.get("survival_on")
+	var survival := surv == null or bool(surv)
+	(bars["hunger"]["row"] as Control).visible = survival
+	(bars["thirst"]["row"] as Control).visible = survival
+	var hu: float = float(_pf(p, "hunger", 100.0))
+	_set_bar("hunger", hu, 100.0, "%d%%" % int(hu))
+	var th: float = float(_pf(p, "thirst", 100.0))
+	_set_bar("thirst", th, 100.0, "%d%%" % int(th))
+	var bat: float = float(_pf(p, "battery", 0.0))
+	var on: bool = bool(_pf(p, "flashlight_on", false))
+	_set_bar("battery", bat, 100.0, "%s %d%%" % ["ON" if on else "OFF", int(bat)])
+
+
+func _set_bar(key: String, v: float, mx: float, text: String) -> void:
+	var e: Dictionary = bars[key]
+	var b: ProgressBar = e["bar"]
+	var m := maxf(mx, 1.0)
+	b.max_value = m
+	b.value = clampf(v, 0.0, m)
+	var fg: StyleBoxFlat = b.get_meta("fill")
+	var c: Color = b.get_meta("color")
+	if v / m < 0.2:
+		fg.bg_color = c.lerp(BAD, 0.5 + 0.5 * sin(_t * 9.0))
+	else:
+		fg.bg_color = c
+	(e["val"] as Label).text = text
+
+
+func _update_center(p) -> void:
+	var ui := _open != ""
+	if p == null:
+		crosshair.visible = false
+		prompt_label.visible = false
+		prompt_bar.visible = false
+		hidden_label.visible = false
+		water_label.visible = false
+		down_label.visible = false
+		return
+	var downed: bool = bool(_pf(p, "downed", false))
+	crosshair.visible = not ui and not downed and not bool(_pf(p, "ads", false))
+	var it: String = str(_pf(p, "interact_text", ""))
+	prompt_label.visible = it != "" and not ui
+	prompt_label.text = it
+	var prog: float = float(_pf(p, "interact_progress", 0.0))
+	prompt_bar.visible = prog > 0.0 and not ui
+	prompt_bar.value = clampf(prog, 0.0, 1.0) * 100.0
+	hidden_label.visible = bool(_pf(p, "hidden", false)) and not ui
+	water_label.visible = bool(_pf(p, "in_water", false)) and not ui
+	down_label.visible = downed
+	if downed:
+		var bleed: float = float(_pf(p, "bleed", 0.0))
+		down_label.text = "YOU'RE DOWN\nBleeding out in %ds. A teammate can revive you." % int(ceilf(bleed))
+
+
+func _update_slow(p) -> void:
+	clock_label.text = str(_gcall("clock_text", ""))
+	chapter_label.text = str(_gcall("chapter_title", ""))
+	if p == null:
+		weapon_box.visible = false
+		return
+	weapon_box.visible = true
+	var wid: String = str(_pf(p, "weapon_id", ""))
+	if wid != "" and GameData.WEAPONS.has(wid):
+		var w: Dictionary = GameData.WEAPONS[wid]
+		var kind: String = str(w["kind"])
+		weapon_label.text = str(w["name"])
+		if kind == "gun" or kind == "bow":
+			ammo_label.text = "%d / %d" % [int(_pf(p, "mag", 0)), int(_pf(p, "reserve", 0))]
+		else:
+			ammo_label.text = ""
+		if bool(_pf(p, "reloading", false)):
+			status_label.text = "RELOADING"
+		elif kind == "torch":
+			var burn: int = int(_pf(p, "torch_burn", 0.0))
+			status_label.text = "Torch burns %d:%02d" % [burn / 60, burn % 60]
+		elif (kind == "gun" or kind == "bow") and int(_pf(p, "mag", 0)) == 0:
+			status_label.text = "EMPTY - press R" if int(_pf(p, "reserve", 0)) > 0 else "OUT OF AMMO"
+		else:
+			status_label.text = ""
+	else:
+		weapon_label.text = "Bare hands"
+		ammo_label.text = ""
+		status_label.text = ""
+	flare_label.text = "Flares: %d" % Profile.count("flare")
+
+
+func _update_team() -> void:
+	_clear(team_box)
+	var players = _gget("players", {})
+	if typeof(players) != TYPE_DICTIONARY or players.size() <= 1:
+		return
+	team_box.add_child(_label("TEAM", 13, DIM))
+	for id in players:
+		var node = players[id]
+		if node == null or not is_instance_valid(node):
+			continue
+		var row := _hbox(8)
+		var c = _pf(node, "color", Color.WHITE)
+		if not (c is Color):
+			c = Color.WHITE
+		var nm := _label(str(_pf(node, "player_name", Net.player_name(int(id)))), 16, c)
+		nm.custom_minimum_size = Vector2(130, 0)
+		row.add_child(nm)
+		if bool(_pf(node, "downed", false)):
+			row.add_child(_label("DOWN", 15, BAD))
+		else:
+			var b := _bar(Color(0.82, 0.22, 0.2), 110, 7)
+			b.max_value = maxf(float(_pf(node, "max_hp", 100.0)), 1.0)
+			b.value = float(_pf(node, "hp", 100.0))
+			row.add_child(b)
+		team_box.add_child(row)
+
+
+func _update_objectives() -> void:
+	var objs = _gcall("objectives", [])
+	if typeof(objs) != TYPE_ARRAY:
+		objs = []
+	var sig := str(objs)
+	if sig == _obj_sig:
+		return
+	_obj_sig = sig
+	_clear(obj_box)
+	for o in objs:
+		if typeof(o) != TYPE_DICTIONARY:
+			continue
+		var done: bool = bool(o.get("done", false))
+		var row := _hbox(8)
+		var box := ColorRect.new()
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.custom_minimum_size = Vector2(10, 10)
+		box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		box.color = GOOD if done else Color(1, 1, 1, 0.25)
+		row.add_child(box)
+		row.add_child(_label(str(o.get("text", "")), 16, DIM if done else TEXT))
+		obj_box.add_child(row)
+
+
+func _update_messages(delta: float) -> void:
+	for i in range(_msgs.size() - 1, -1, -1):
+		var m: Dictionary = _msgs[i]
+		m["time"] = float(m["time"]) - delta
+		var l: Label = m["label"]
+		if not is_instance_valid(l):
+			_msgs.remove_at(i)
+			continue
+		l.modulate.a = clampf(float(m["time"]) / 0.6, 0.0, 1.0)
+		if float(m["time"]) <= 0.0:
+			l.queue_free()
+			_msgs.remove_at(i)
+
+
+func _next_narration() -> void:
+	if _narr_queue.is_empty():
+		_narr_active = false
+		narr_panel.visible = false
+		return
+	var text: String = str(_narr_queue.pop_front())
+	narr_label.text = text
+	narr_label.visible_characters = 0
+	_narr_chars = 0.0
+	_narr_time = text.length() / 38.0 + maxf(4.0, text.length() / 16.0)
+	narr_panel.visible = true
+	narr_panel.modulate.a = 1.0
+	_narr_active = true
+
+
+func _update_narration(delta: float) -> void:
+	if not _narr_active:
+		return
+	_narr_chars += delta * 38.0
+	if _narr_chars >= narr_label.text.length():
+		narr_label.visible_characters = -1
+	else:
+		narr_label.visible_characters = int(_narr_chars)
+	_narr_time -= delta
+	if _narr_time < 0.8:
+		narr_panel.modulate.a = clampf(_narr_time / 0.8, 0.0, 1.0)
+	if _narr_time <= 0.0:
+		_next_narration()
+
+
+# ================================================================ compass
+func _draw_compass() -> void:
+	var c := compass
+	var w := c.size.x
+	var mid := w * 0.5
+	c.draw_rect(Rect2(0, 0, w, 26), Color(0, 0, 0, 0.35))
+	var cam = _gget("camera", null)
+	if cam == null or not is_instance_valid(cam) or not (cam is Node3D):
+		return
+	var basis: Basis = (cam as Node3D).global_basis
+	var fwd: Vector3 = -basis.z
+	var heading := rad_to_deg(atan2(fwd.x, -fwd.z))
+	var ppd := w / 180.0
+	var font := ThemeDB.fallback_font
+	var names := {0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW"}
+	for deg in range(0, 360, 15):
+		var rel := wrapf(float(deg) - heading, -180.0, 180.0)
+		if absf(rel) > 90.0:
+			continue
+		var x := mid + rel * ppd
+		var fade := 1.0 - absf(rel) / 95.0
+		if names.has(deg):
+			var major: bool = deg % 90 == 0
+			var col := (ACCENT if deg == 0 else TEXT) if major else DIM
+			col.a = fade
+			c.draw_string(font, Vector2(x - 20, 18), str(names[deg]), HORIZONTAL_ALIGNMENT_CENTER, 40, 16 if major else 12, col)
+		else:
+			c.draw_line(Vector2(x, 14), Vector2(x, 24), Color(1, 1, 1, 0.35 * fade), 1.0)
+	c.draw_colored_polygon(PackedVector2Array([Vector2(mid - 5, 27), Vector2(mid + 5, 27), Vector2(mid, 21)]), ACCENT)
+	var markers = _gcall("markers", [])
+	if typeof(markers) != TYPE_ARRAY:
+		return
+	var cp: Vector3 = (cam as Node3D).global_position
+	for m in markers:
+		if typeof(m) != TYPE_DICTIONARY or not m.has("pos"):
+			continue
+		var pos: Vector3 = m["pos"]
+		var dx := pos.x - cp.x
+		var dz := pos.z - cp.z
+		var bearing := rad_to_deg(atan2(dx, -dz))
+		var rel := wrapf(bearing - heading, -180.0, 180.0)
+		var off := absf(rel) > 88.0
+		var x := mid + clampf(rel, -88.0, 88.0) * ppd
+		var kind: String = str(m.get("kind", ""))
+		var a := 0.45 if off else 1.0
+		_icon(c, kind, Vector2(x, 38), a)
+		if kind == "objective" or kind == "player_down":
+			var dist := sqrt(dx * dx + dz * dz)
+			c.draw_string(font, Vector2(x - 30, 60), "%d m" % int(dist), HORIZONTAL_ALIGNMENT_CENTER, 60, 12, Color(1, 1, 1, 0.85 * a))
+		if absf(rel) < 7.0 and str(m.get("label", "")) != "" and kind != "objective":
+			c.draw_string(font, Vector2(x - 80, 60), str(m["label"]), HORIZONTAL_ALIGNMENT_CENTER, 160, 12, Color(1, 1, 1, 0.75))
+
+
+func _icon(c: Control, kind: String, p: Vector2, a: float) -> void:
+	match kind:
+		"objective":
+			c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -8), p + Vector2(7, 0), p + Vector2(0, 8), p + Vector2(-7, 0)]),
+				Color(ACCENT.r, ACCENT.g, ACCENT.b, a))
+			c.draw_polyline(PackedVector2Array([p + Vector2(0, -8), p + Vector2(7, 0), p + Vector2(0, 8), p + Vector2(-7, 0), p + Vector2(0, -8)]),
+				Color(0, 0, 0, 0.6 * a), 1.0)
+		"town", "cabin":
+			var col := Color(0.9, 0.88, 0.8, a) if kind == "town" else Color(0.7, 0.62, 0.5, a * 0.9)
+			var s := 1.3 if kind == "town" else 1.0
+			c.draw_colored_polygon(PackedVector2Array([p + Vector2(-6, -1) * s, p + Vector2(0, -7) * s, p + Vector2(6, -1) * s]), col)
+			c.draw_rect(Rect2(p + Vector2(-4.5, -1) * s, Vector2(9, 7) * s), col)
+		"beacon", "beacon_lit":
+			var col := Color(1.0, 0.55, 0.15, a) if kind == "beacon_lit" else Color(0.55, 0.55, 0.55, a)
+			c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -8), p + Vector2(4, -2), p + Vector2(4, 3), p + Vector2(0, 6),
+				p + Vector2(-4, 3), p + Vector2(-4, -2)]), col)
+		"player_down":
+			var col := Color(BAD.r, BAD.g, BAD.b, a)
+			c.draw_rect(Rect2(p + Vector2(-2, -7), Vector2(4, 14)), col)
+			c.draw_rect(Rect2(p + Vector2(-7, -2), Vector2(14, 4)), col)
+		_:
+			c.draw_circle(p, 3.0, Color(1, 1, 1, 0.7 * a))
+
+
+# ================================================================ dialogue
+func _show_node(id: String) -> void:
+	if id == "" or not Story.NODES.has(id):
+		close_all()
+		return
+	var node: Dictionary = Story.NODES[id]
+	dlg_node_id = id
+	dlg_node = node
+	var speaker: String = str(node.get("speaker", dlg_npc))
+	var info: Dictionary = Story.NPCS.get(speaker, {})
+	dlg_name.text = str(info.get("name", speaker))
+	var col = info.get("color", ACCENT)
+	dlg_name.add_theme_color_override("font_color", col if col is Color else ACCENT)
+	dlg_role.text = str(info.get("role", ""))
+	var text: String = str(node.get("text", ""))
+	if bool(node.get("rumors", false)) and Story.RUMORS.has(id):
+		var lines: Array = Story.RUMORS[id]
+		if not lines.is_empty():
+			text = str(lines[randi() % lines.size()])
+	dlg_text.text = text
+	dlg_text.visible_characters = 0
+	_type_chars = 0.0
+	_typing = true
+	_clear(dlg_choices)
+	_dlg_choices_shown = []
+	Sfx.play("ui", -10.0)
+	for a in node.get("do", []):
+		if _do_action(str(a)):
+			return
+
+
+func _update_dialogue(delta: float) -> void:
+	if _open != "dialogue" or not _typing:
+		return
+	_type_chars += delta * 55.0
+	if _type_chars >= dlg_text.text.length():
+		_finish_typing()
+	else:
+		dlg_text.visible_characters = int(_type_chars)
+
+
+func _finish_typing() -> void:
+	_typing = false
+	dlg_text.visible_characters = -1
+	_build_choices()
+
+
+func _build_choices() -> void:
+	_clear(dlg_choices)
+	_dlg_choices_shown = []
+	var ctx := _ctx()
+	for ch in dlg_node.get("choices", []):
+		if typeof(ch) != TYPE_DICTIONARY:
+			continue
+		var cond: String = str(ch.get("if", ""))
+		if cond != "" and not Story.check(cond, ctx):
+			continue
+		_dlg_choices_shown.append(ch)
+	if _dlg_choices_shown.is_empty():
+		var nxt: String = str(dlg_node.get("next", ""))
+		var b := _button("Continue" if nxt != "" else "Goodbye", _advance, true, 200)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		dlg_choices.add_child(b)
+		return
+	for i in range(_dlg_choices_shown.size()):
+		var ch: Dictionary = _dlg_choices_shown[i]
+		var b := _button("%d.   %s" % [i + 1, str(ch.get("text", "..."))], _choose.bind(ch), true, 600)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		dlg_choices.add_child(b)
+
+
+func _advance() -> void:
+	if _open != "dialogue":
+		return
+	if _typing:
+		_finish_typing()
+		return
+	if not _dlg_choices_shown.is_empty():
+		return
+	var nxt: String = str(dlg_node.get("next", ""))
+	if nxt != "":
+		_show_node(nxt)
+	else:
+		close_all()
+
+
+func _choose(ch: Dictionary) -> void:
+	if _open != "dialogue":
+		return
+	Sfx.play("ui", -6.0)
+	for a in ch.get("do", []):
+		if _do_action(str(a)):
+			return
+	var nxt: String = str(ch.get("next", ""))
+	if nxt == "":
+		close_all()
+	else:
+		_show_node(nxt)
+
+
+## Runs one dialogue action. Returns true if it took over the screen (opened a shop).
+func _do_action(a: String) -> bool:
+	var parts := a.split(":")
+	if parts.is_empty():
+		return false
+	match parts[0]:
+		"obj":
+			if parts.size() > 1 and game and game.has_method("request_objective"):
+				game.request_objective(parts[1])
+		"give":
+			if parts.size() >= 3:
+				var item := parts[1]
+				var n := int(parts[2])
+				if Profile.take_item(item, n):
+					Profile.save_profile()
+					message("Gave %s x%d" % [_item_name(item), n], DIM, 3.0)
+					if parts.size() > 3 and game and game.has_method("request_objective"):
+						game.request_objective(parts[3])
+		"shop":
+			if parts.size() > 1:
+				open_shop(parts[1])
+				return true
+		"xp":
+			if parts.size() > 1:
+				Profile.add_xp(int(parts[1]))
+				message("+%d XP" % int(parts[1]), ACCENT, 3.0)
+		"flag":
+			if parts.size() > 1 and game and game.has_method("request_flag"):
+				game.request_flag(parts[1])
+	return false
+
+
+# ================================================================ shop
+func _rebuild_shop() -> void:
+	if not GameData.SHOPS.has(shop_id):
+		return
+	var shop: Dictionary = GameData.SHOPS[shop_id]
+	shop_title.text = str(shop["name"])
+	shop_money.text = "$%d" % Profile.money
+	shop_buy_btn.disabled = shop_tab == "buy"
+	shop_sell_btn.disabled = shop_tab == "sell"
+	_clear(shop_list)
+	if shop_tab == "buy":
+		_header(shop_list, "SUPPLIES")
+		for e in shop["buy"]:
+			var item: String = str(e[0])
+			var cnt: int = int(e[1])
+			var price: int = int(e[2])
+			_row(shop_list, "%s x%d    (have %d)" % [_item_name(item), cnt, Profile.count(item)], "$%d" % price,
+				"Buy", Profile.money >= price, _buy_item.bind(item, cnt, price))
+		var weps: Array = shop.get("weapons", [])
+		if not weps.is_empty():
+			_header(shop_list, "WEAPONS")
+		for wid in weps:
+			var w: Dictionary = GameData.WEAPONS[wid]
+			var price: int = int(w.get("price", 0))
+			var owned: bool = Profile.weapons.has(wid)
+			var r := _row(shop_list, str(w["name"]), "$%d" % price, "Owned" if owned else "Buy",
+				not owned and Profile.money >= price, _buy_weapon.bind(str(wid), price))
+			r.tooltip_text = str(w.get("desc", ""))
+			shop_list.add_child(_label("      " + str(w.get("desc", "")), 13, DIM, false))
+		var arms: Array = shop.get("armor", [])
+		if not arms.is_empty():
+			_header(shop_list, "ARMOR")
+		for aid in arms:
+			var ar: Dictionary = GameData.ARMORS[aid]
+			var price: int = int(ar.get("price", 0))
+			var lvl: int = int(ar.get("level", 1))
+			var title := "%s   (-%d%% damage)" % [str(ar["name"]), int(float(ar["reduction"]) * 100.0)]
+			if Profile.armors.has(aid):
+				var worn: bool = Profile.armor == aid
+				_row(shop_list, title, "", "Worn" if worn else "Wear", not worn, _equip_armor.bind(str(aid)))
+			elif Profile.level < lvl:
+				_row(shop_list, title, "$%d" % price, "Lv %d" % lvl, false, func(): pass)
+			else:
+				_row(shop_list, title, "$%d" % price, "Buy", Profile.money >= price, _buy_armor.bind(str(aid), price))
+	else:
+		var buys_all: bool = bool(shop.get("buys_all", false))
+		var keys: Array = Profile.items.keys()
+		keys.sort()
+		var any := false
+		for k in keys:
+			var id := str(k)
+			var n := Profile.count(id)
+			if n <= 0 or not GameData.ITEMS.has(id):
+				continue
+			var info: Dictionary = GameData.ITEMS[id]
+			var price: int = int(info.get("sell", 0))
+			if price <= 0 or bool(info.get("quest", false)):
+				continue
+			if not buys_all and not (id.begins_with("ammo_") or id == "arrows"):
+				continue
+			any = true
+			var row := _hbox(8)
+			var l := _label("%s x%d" % [_item_name(id), n], 17, TEXT, false)
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var pl := _label("$%d each" % price, 16, DIM, false)
+			pl.custom_minimum_size = Vector2(100, 0)
+			row.add_child(l)
+			row.add_child(pl)
+			row.add_child(_button("Sell 1", _sell.bind(id, 1, price), true, 80))
+			row.add_child(_button("Sell all", _sell.bind(id, n, price), true, 90))
+			shop_list.add_child(row)
+		if not any:
+			shop_list.add_child(_label("You have nothing they want to buy." if buys_all
+				else "Hank only buys back ammunition and arrows.", 16, DIM, false))
+
+
+func _row(parent: Node, title: String, info: String, btn_text: String, enabled: bool, cb: Callable) -> HBoxContainer:
+	var h := _hbox(8)
+	var l := _label(title, 17, TEXT, false)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var i := _label(info, 16, DIM, false)
+	i.custom_minimum_size = Vector2(90, 0)
+	i.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(l)
+	h.add_child(i)
+	h.add_child(_button(btn_text, cb, enabled, 96))
+	parent.add_child(h)
+	return h
+
+
+func _after_purchase(text: String) -> void:
+	Sfx.play("coin")
+	Profile.save_profile()
+	_refresh_player()
+	message(text, ACCENT, 2.5)
+	_dirty = true
+
+
+func _buy_item(item: String, cnt: int, price: int) -> void:
+	if Profile.money < price:
+		return
+	Profile.money -= price
+	Profile.add_item(item, cnt)
+	_after_purchase("Bought %s x%d" % [_item_name(item), cnt])
+
+
+func _buy_weapon(wid: String, price: int) -> void:
+	if Profile.money < price or Profile.weapons.has(wid):
+		return
+	Profile.money -= price
+	Profile.give_weapon(wid)
+	_after_purchase("Bought %s" % str(GameData.WEAPONS[wid]["name"]))
+
+
+func _buy_armor(aid: String, price: int) -> void:
+	if Profile.money < price:
+		return
+	Profile.money -= price
+	Profile.give_armor(aid)
+	Net.update_my_summary()
+	_after_purchase("Bought %s" % str(GameData.ARMORS[aid]["name"]))
+
+
+func _equip_armor(aid: String) -> void:
+	if not Profile.armors.has(aid):
+		return
+	Profile.armor = aid
+	Profile.save_profile()
+	Profile.changed.emit()
+	Net.update_my_summary()
+	_refresh_player()
+	Sfx.play("ui")
+	_dirty = true
+
+
+func _sell(id: String, n: int, price: int) -> void:
+	if not Profile.take_item(id, n):
+		return
+	Profile.money += price * n
+	Sfx.play("coin")
+	Profile.save_profile()
+	_refresh_player()
+	message("Sold %s x%d for $%d" % [_item_name(id), n, price * n], GOOD, 2.5)
+	_dirty = true
+
+
+# ================================================================ workbench
+func _rebuild_bench() -> void:
+	_clear(bench_list)
+	for r in GameData.RECIPES:
+		var needs: Dictionary = r["needs"]
+		var gives: Dictionary = r["gives"]
+		var row := _hbox(10)
+		var left := _vbox(2)
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		left.add_child(_label(str(r["name"]), 18, TEXT, false))
+		var rt := RichTextLabel.new()
+		rt.bbcode_enabled = true
+		rt.fit_content = true
+		rt.scroll_active = false
+		rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rt.custom_minimum_size = Vector2(520, 0)
+		rt.add_theme_font_size_override("normal_font_size", 15)
+		var parts: Array = []
+		for k in needs:
+			var have := Profile.count(str(k))
+			var need: int = int(needs[k])
+			var col := GOOD if have >= need else BAD
+			parts.append("[color=#%s]%s %d/%d[/color]" % [col.to_html(false), _item_name(str(k)), have, need])
+		rt.text = "Needs:  " + "    ".join(PackedStringArray(parts))
+		left.add_child(rt)
+		row.add_child(left)
+		var owned_weapon := false
+		if gives.has("weapon"):
+			var gw := str(gives["weapon"])
+			owned_weapon = gw != "torch" and Profile.weapons.has(gw)
+		if owned_weapon:
+			row.add_child(_button("Owned", func(): pass, false, 110))
+		else:
+			row.add_child(_button("Craft", _craft.bind(r), Profile.has_all(needs), 110))
+		bench_list.add_child(row)
+		var sep := HSeparator.new()
+		sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bench_list.add_child(sep)
+
+
+func _craft(r: Dictionary) -> void:
+	var needs: Dictionary = r["needs"]
+	if not Profile.has_all(needs):
+		return
+	for k in needs:
+		Profile.take_item(str(k), int(needs[k]))
+	var gives: Dictionary = r["gives"]
+	for k in gives:
+		if str(k) == "weapon":
+			Profile.give_weapon(str(gives[k]))
+		else:
+			Profile.add_item(str(k), int(gives[k]))
+	Sfx.play("craft")
+	Profile.save_profile()
+	_refresh_player()
+	message("Crafted %s" % str(r["name"]), GOOD, 2.5)
+	_dirty = true
+
+
+# ================================================================ inventory / character
+func _rebuild_inventory() -> void:
+	_clear(inv_items)
+	_clear(inv_gear)
+	_clear(inv_char)
+	# --- pack
+	_header(inv_items, "PACK")
+	inv_items.add_child(_label("Money:  $%d" % Profile.money, 20, GOOD, false))
+	var keys: Array = Profile.items.keys()
+	keys.sort()
+	var any := false
+	for k in keys:
+		var id := str(k)
+		var n := Profile.count(id)
+		if n <= 0:
+			continue
+		any = true
+		var row := _hbox(6)
+		var l := _label("%s  x%d" % [_item_name(id), n], 16, TEXT, false)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		if GameData.ITEMS.has(id) and GameData.ITEMS[id].has("use"):
+			var verb := "Use"
+			match str(GameData.ITEMS[id]["use"]):
+				"eat":
+					verb = "Eat"
+				"drink":
+					verb = "Drink"
+				"heal":
+					verb = "Heal"
+			row.add_child(_button(verb, _use_item.bind(id), true, 80))
+		inv_items.add_child(row)
+	if not any:
+		inv_items.add_child(_label("Your pack is empty.", 15, DIM, false))
+	# --- gear
+	_header(inv_gear, "WEAPONS   (choose a slot 1-4)")
+	for wid in GameData.WEAPON_ORDER:
+		if not Profile.weapons.has(wid):
+			continue
+		var row := _hbox(4)
+		var l := _label(str(GameData.WEAPONS[wid]["name"]), 16, TEXT, false)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		for i in range(4):
+			var in_slot: bool = i < Profile.slots.size() and str(Profile.slots[i]) == wid
+			var b := _button(str(i + 1), _assign_slot.bind(i, str(wid)), true, 36)
+			if in_slot:
+				b.add_theme_color_override("font_color", ACCENT)
+				b.add_theme_color_override("font_hover_color", ACCENT)
+				b.text = "[%d]" % (i + 1)
+			row.add_child(b)
+		inv_gear.add_child(row)
+	inv_gear.add_child(HSeparator.new())
+	_header(inv_gear, "ARMOR")
+	for aid in GameData.ARMOR_ORDER:
+		if not Profile.armors.has(aid):
+			continue
+		var ar: Dictionary = GameData.ARMORS[aid]
+		var worn: bool = Profile.armor == aid
+		_row(inv_gear, "%s  (-%d%%)" % [str(ar["name"]), int(float(ar["reduction"]) * 100.0)], "",
+			"Worn" if worn else "Wear", not worn, _equip_armor.bind(str(aid)))
+	# --- character
+	_header(inv_char, "CHARACTER")
+	inv_char.add_child(_label(Profile.player_name, 22, TEXT, false))
+	var need := GameData.xp_for_level(Profile.level)
+	inv_char.add_child(_label("Level %d     XP %d / %d" % [Profile.level, Profile.xp, need], 16, TEXT, false))
+	var xb := _bar(ACCENT, 360, 8)
+	xb.max_value = maxf(float(need), 1.0)
+	xb.value = float(Profile.xp)
+	inv_char.add_child(xb)
+	var pts := Profile.skill_points()
+	inv_char.add_child(_label("Skill points to spend: %d" % pts, 17, ACCENT if pts > 0 else DIM, false))
+	for sid in GameData.SKILL_ORDER:
+		var s: Dictionary = GameData.SKILLS[sid]
+		var rank := Profile.skill_rank(str(sid))
+		var mx: int = int(s["max"])
+		var row := _hbox(6)
+		var l := _label("%s   %d/%d" % [str(s["name"]), rank, mx], 16, TEXT, false)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		row.add_child(_button("+", _add_skill.bind(str(sid)), pts > 0 and rank < mx, 40))
+		inv_char.add_child(row)
+		inv_char.add_child(_label("   " + str(s["desc"]), 13, DIM, false))
+	inv_char.add_child(_button("Reset skills", func():
+		Profile.reset_skills()
+		Net.update_my_summary()
+		_refresh_player()
+		_dirty = true, true, 160))
+
+
+func _use_item(id: String) -> void:
+	var p = _gget("local_player", null)
+	if p != null and is_instance_valid(p) and p.has_method("use_item"):
+		p.use_item(id)
+	_dirty = true
+
+
+func _assign_slot(i: int, wid: String) -> void:
+	Profile.set_slot(i, wid)
+	Profile.save_profile()
+	_refresh_player()
+	Sfx.play("ui")
+	_dirty = true
+
+
+func _add_skill(sid: String) -> void:
+	if Profile.add_skill(sid):
+		Net.update_my_summary()
+		_refresh_player()
+		Sfx.play("coin", -4.0, 1.2)
+	_dirty = true

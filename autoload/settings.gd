@@ -1,0 +1,110 @@
+extends Node
+## Controls, options and command-line flags (used for testing).
+## Flags go after "--" on the command line, e.g.  godot --path . -- --host --name=Ada
+
+const SAVE_PATH := "user://settings.cfg"
+
+var mouse_sensitivity := 0.0022
+var volumetric_fog := true
+var master_volume := 0.85
+var music_volume := 0.7
+var quality := 1  # 0 = low, 1 = high
+var args := {}
+
+
+func _ready() -> void:
+	_parse_args()
+	_setup_inputs()
+	_load()
+	apply_audio()
+
+
+func _parse_args() -> void:
+	for a in OS.get_cmdline_user_args():
+		var s: String = a
+		if s.begins_with("--"):
+			s = s.substr(2)
+		var eq := s.find("=")
+		if eq >= 0:
+			args[s.substr(0, eq)] = s.substr(eq + 1)
+		else:
+			args[s] = "true"
+
+
+func has_arg(key: String) -> bool:
+	return args.has(key)
+
+
+func arg(key: String, default_value: String = "") -> String:
+	return str(args.get(key, default_value))
+
+
+func _add_key(action: String, keys: Array) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	for k in keys:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = k
+		InputMap.action_add_event(action, ev)
+
+
+func _add_mouse(action: String, button: MouseButton) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	InputMap.action_add_event(action, ev)
+
+
+func _setup_inputs() -> void:
+	_add_key("move_forward", [KEY_W, KEY_UP])
+	_add_key("move_back", [KEY_S, KEY_DOWN])
+	_add_key("move_left", [KEY_A, KEY_LEFT])
+	_add_key("move_right", [KEY_D, KEY_RIGHT])
+	_add_key("sprint", [KEY_SHIFT])
+	_add_key("crouch", [KEY_C, KEY_CTRL])
+	_add_key("jump", [KEY_SPACE])
+	_add_key("flashlight", [KEY_F])
+	_add_key("interact", [KEY_E])
+	_add_key("reload", [KEY_R])
+	_add_key("throw_flare", [KEY_G])
+	_add_key("throw_rock", [KEY_T])
+	_add_key("inventory", [KEY_TAB, KEY_I])
+	_add_key("slot_1", [KEY_1])
+	_add_key("slot_2", [KEY_2])
+	_add_key("slot_3", [KEY_3])
+	_add_key("slot_4", [KEY_4])
+	_add_key("quick_heal", [KEY_H])
+	_add_key("pause", [KEY_ESCAPE])
+	_add_mouse("fire", MOUSE_BUTTON_LEFT)
+	_add_mouse("aim", MOUSE_BUTTON_RIGHT)
+	_add_mouse("next_weapon", MOUSE_BUTTON_WHEEL_DOWN)
+	_add_mouse("prev_weapon", MOUSE_BUTTON_WHEEL_UP)
+
+
+func _load() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) != OK:
+		return
+	mouse_sensitivity = float(cfg.get_value("input", "mouse_sensitivity", mouse_sensitivity))
+	volumetric_fog = bool(cfg.get_value("video", "volumetric_fog", volumetric_fog))
+	quality = int(cfg.get_value("video", "quality", quality))
+	master_volume = float(cfg.get_value("audio", "master", master_volume))
+	music_volume = float(cfg.get_value("audio", "music", music_volume))
+
+
+func save() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("input", "mouse_sensitivity", mouse_sensitivity)
+	cfg.set_value("video", "volumetric_fog", volumetric_fog)
+	cfg.set_value("video", "quality", quality)
+	cfg.set_value("audio", "master", master_volume)
+	cfg.set_value("audio", "music", music_volume)
+	cfg.save(SAVE_PATH)
+
+
+func apply_audio() -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(master_volume, 0.001)))
+	var mb := AudioServer.get_bus_index("Music")
+	if mb >= 0:
+		AudioServer.set_bus_volume_db(mb, linear_to_db(maxf(music_volume, 0.001)))

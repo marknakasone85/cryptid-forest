@@ -1,0 +1,267 @@
+class_name Terrain
+extends RefCounted
+## Appalachian-style heightmap: a river valley running between long forested ridges that climb into
+## mountains, with hollows, a meandering creek, flattened pads for the town and cabins, and steep
+## walls at the map edge. Deterministic from the seed so every player builds the same world.
+
+const SIZE := 560.0
+const RES := 2.0
+const WATER := 0.0
+const RIVER_W := 7.0
+const VALLEY_ANGLE := 0.6
+
+var n := 0
+var heights := PackedFloat32Array()
+var ridge := FastNoiseLite.new()
+var hills := FastNoiseLite.new()
+var detail := FastNoiseLite.new()
+var pads: Array = []    # [Vector2 center, radius, height, falloff]
+var roads: Array = []   # [Vector2 a, Vector2 b, half width]
+var phase := 0.0
+var _ca := 0.0
+var _sa := 0.0
+
+
+func _init(seed_value: int) -> void:
+	ridge.seed = seed_value
+	ridge.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	ridge.frequency = 0.0055
+	ridge.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	ridge.fractal_octaves = 4
+	hills.seed = seed_value + 11
+	hills.frequency = 0.011
+	hills.fractal_octaves = 3
+	detail.seed = seed_value + 23
+	detail.frequency = 0.07
+	detail.fractal_octaves = 2
+	phase = float(seed_value % 1000) * 0.01
+	_ca = cos(VALLEY_ANGLE)
+	_sa = sin(VALLEY_ANGLE)
+	n = int(SIZE / RES) + 1
+
+
+# u runs across the valley, v along it.
+func to_uv(x: float, z: float) -> Vector2:
+	return Vector2(x * _ca + z * _sa, -x * _sa + z * _ca)
+
+
+func from_uv(u: float, v: float) -> Vector3:
+	return Vector3(u * _ca - v * _sa, 0.0, u * _sa + v * _ca)
+
+
+func river_u(v: float) -> float:
+	return 14.0 * sin(v / 63.0 + phase) + 8.0 * sin(v / 27.0 + 1.3 + phase)
+
+
+func river_dist(x: float, z: float) -> float:
+	var uv := to_uv(x, z)
+	return absf(uv.x - river_u(uv.y))
+
+
+## Point on the river centre line at distance v along the valley.
+func river_point(v: float) -> Vector3:
+	return from_uv(river_u(v), v)
+
+
+func raw_height(x: float, z: float) -> float:
+	var uv := to_uv(x, z)
+	var au := absf(uv.x - river_u(uv.y) * 0.5)
+	var valley := pow(smoothstep(26.0, 245.0, au), 1.25) * 80.0
+	var r := ridge.get_noise_2d(x, z) * 0.5 + 0.5
+	var mountains := r * 28.0 * smoothstep(15.0, 110.0, au)
+	var hl := hills.get_noise_2d(x, z) * 7.0 * smoothstep(5.0, 60.0, au)
+	# side hollows cut down into the ridges
+	var hollow := (1.0 - absf(hills.get_noise_2d(uv.y * 0.6 + 400.0, au * 0.15))) * 14.0 * smoothstep(40.0, 120.0, au)
+	var h := 3.4 + valley + mountains + hl - hollow * 0.6 + detail.get_noise_2d(x, z) * 0.6
+	var edge := maxf(absf(x), absf(z))
+	h += 75.0 * smoothstep(SIZE * 0.5 - 48.0, SIZE * 0.5 - 4.0, edge)
+	return h
+
+
+func height(x: float, z: float) -> float:
+	var h := raw_height(x, z)
+	var p2 := Vector2(x, z)
+	for p in pads:
+		var c: Vector2 = p[0]
+		var dd := p2.distance_to(c)
+		var r: float = p[1]
+		var f: float = p[3]
+		if dd < r + f:
+			h = lerpf(h, float(p[2]), 1.0 - smoothstep(r, r + f, dd))
+	var rd := river_dist(x, z)
+	h = lerpf(h, WATER - 1.15, 1.0 - smoothstep(RIVER_W * 0.5, RIVER_W * 1.8, rd))
+	return h
+
+
+func add_pad(center: Vector3, radius: float, falloff: float = 10.0, at_height: float = -999.0) -> float:
+	var hh := at_height
+	if hh < -900.0:
+		hh = maxf(raw_height(center.x, center.z), 3.0)
+	pads.append([Vector2(center.x, center.z), radius, hh, falloff])
+	return hh
+
+
+func add_road(a: Vector3, b: Vector3, half_width: float) -> void:
+	roads.append([Vector2(a.x, a.z), Vector2(b.x, b.z), half_width])
+
+
+func road_mask(x: float, z: float) -> float:
+	var p := Vector2(x, z)
+	var m := 0.0
+	for r in roads:
+		var a: Vector2 = r[0]
+		var b: Vector2 = r[1]
+		var ab := b - a
+		var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0)
+		var dd := p.distance_to(a + ab * t)
+		m = maxf(m, 1.0 - smoothstep(float(r[2]) * 0.7, float(r[2]), dd))
+	return m
+
+
+func compute() -> void:
+	heights.resize(n * n)
+	var half := SIZE * 0.5
+	for j in range(n):
+		for i in range(n):
+			heights[j * n + i] = height(-half + i * RES, -half + j * RES)
+
+
+## Bilinear sample of the built grid, so props sit exactly on the visible ground.
+func sample(x: float, z: float) -> float:
+	var half := SIZE * 0.5
+	var fx := clampf((x + half) / RES, 0.0, n - 1.001)
+	var fz := clampf((z + half) / RES, 0.0, n - 1.001)
+	var i := int(fx)
+	var j := int(fz)
+	var tx := fx - i
+	var tz := fz - j
+	var h00 := heights[j * n + i]
+	var h10 := heights[j * n + i + 1]
+	var h01 := heights[(j + 1) * n + i]
+	var h11 := heights[(j + 1) * n + i + 1]
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+
+func normal_at(x: float, z: float) -> Vector3:
+	var e := RES
+	return Vector3(sample(x - e, z) - sample(x + e, z), 2.0 * e, sample(x, z - e) - sample(x, z + e)).normalized()
+
+
+func in_bounds(x: float, z: float, margin: float = 50.0) -> bool:
+	return absf(x) < SIZE * 0.5 - margin and absf(z) < SIZE * 0.5 - margin
+
+
+func build_mesh() -> ArrayMesh:
+	var count := n * n
+	var verts := PackedVector3Array()
+	verts.resize(count)
+	var norms := PackedVector3Array()
+	norms.resize(count)
+	var cols := PackedColorArray()
+	cols.resize(count)
+	var uvs := PackedVector2Array()
+	uvs.resize(count)
+	var half := SIZE * 0.5
+	for j in range(n):
+		for i in range(n):
+			var idx := j * n + i
+			var x := -half + i * RES
+			var z := -half + j * RES
+			verts[idx] = Vector3(x, heights[idx], z)
+			uvs[idx] = Vector2(x, z) * 0.25
+			cols[idx] = Color(road_mask(x, z), 0.0, 0.0)
+			var hl := heights[j * n + maxi(i - 1, 0)]
+			var hr := heights[j * n + mini(i + 1, n - 1)]
+			var hd := heights[maxi(j - 1, 0) * n + i]
+			var hu := heights[mini(j + 1, n - 1) * n + i]
+			norms[idx] = Vector3(hl - hr, 2.0 * RES, hd - hu).normalized()
+	var idxs := PackedInt32Array()
+	idxs.resize((n - 1) * (n - 1) * 6)
+	var k := 0
+	for j in range(n - 1):
+		for i in range(n - 1):
+			var a := j * n + i
+			var b := a + 1
+			var c := a + n
+			var dd := c + 1
+			idxs[k] = a
+			idxs[k + 1] = b
+			idxs[k + 2] = c
+			idxs[k + 3] = b
+			idxs[k + 4] = dd
+			idxs[k + 5] = c
+			k += 6
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idxs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+static func ground_shader() -> Shader:
+	var s := Shader.new()
+	s.code = """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 grass_a : source_color = vec3(0.11, 0.14, 0.06);
+uniform vec3 grass_b : source_color = vec3(0.19, 0.17, 0.08);
+uniform vec3 litter : source_color = vec3(0.22, 0.13, 0.06);
+uniform vec3 rock : source_color = vec3(0.27, 0.26, 0.24);
+uniform vec3 gravel : source_color = vec3(0.3, 0.27, 0.22);
+uniform vec3 mud : source_color = vec3(0.1, 0.08, 0.06);
+uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
+varying vec3 wpos;
+varying vec3 wnorm;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+void fragment() {
+	float n1 = texture(detail, wpos.xz * 0.021).r;
+	float n2 = texture(detail, wpos.xz * 0.19).r;
+	float n3 = texture(detail, wpos.xz * 0.9).r;
+	float slope = 1.0 - wnorm.y;
+	vec3 col = mix(grass_a, grass_b, n1);
+	col = mix(col, litter, smoothstep(0.45, 0.7, n2) * 0.75);
+	col = mix(col, rock, smoothstep(0.22, 0.4, slope + (n1 - 0.5) * 0.2));
+	col = mix(col, mud, 1.0 - smoothstep(0.25, 1.6, wpos.y));
+	col = mix(col, gravel * (0.8 + 0.4 * n3), COLOR.r);
+	col *= 0.7 + 0.6 * n3;
+	ALBEDO = col;
+	ROUGHNESS = 0.96;
+}
+"""
+	return s
+
+
+static func water_shader() -> Shader:
+	var s := Shader.new()
+	s.code = """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 deep : source_color = vec3(0.015, 0.04, 0.05);
+uniform vec3 shallow : source_color = vec3(0.06, 0.11, 0.1);
+uniform sampler2D ripple : filter_linear_mipmap, repeat_enable;
+uniform sampler2D ripple_n : hint_normal, filter_linear_mipmap, repeat_enable;
+varying vec3 wpos;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec2 uv1 = wpos.xz * 0.07 + vec2(TIME * 0.02, TIME * 0.06);
+	vec2 uv2 = wpos.xz * 0.12 - vec2(TIME * 0.05, TIME * 0.015);
+	float n = texture(ripple, uv1).r * 0.5 + texture(ripple, uv2).r * 0.5;
+	ALBEDO = mix(deep, shallow, n);
+	NORMAL_MAP = mix(texture(ripple_n, uv1).rgb, texture(ripple_n, uv2).rgb, 0.5);
+	NORMAL_MAP_DEPTH = 0.7;
+	ROUGHNESS = 0.06;
+	SPECULAR = 0.7;
+	ALPHA = 0.88;
+}
+"""
+	return s

@@ -1,0 +1,1157 @@
+class_name Player
+extends CharacterBody3D
+## A survivor seen in first person. The local copy reads input, owns its own health, survival stats
+## and inventory, and streams its state to everyone. Other copies are puppets driven by that stream.
+
+const EYE_H := 1.62
+const CROUCH_EYE := 1.0
+const DOWNED_EYE := 0.45
+const GRAVITY := 20.0
+const BODY_LAYER := 2
+const SYNC_RATE := 0.05
+const FLAG_LIGHT := 1
+const FLAG_CROUCH := 2
+const FLAG_SPRINT := 4
+const FLAG_ADS := 8
+const FLAG_HIDDEN := 16
+const FLAG_WATER := 32
+const FLAG_TORCH := 64
+const FLAG_INSIDE := 128
+
+var peer_id := 1
+var game: Game
+var player_name := "Survivor"
+var color := Color.WHITE
+var summary := {}
+var is_local := false
+
+# status (owned by the local client, mirrored to everyone)
+var hp := 100.0
+var max_hp := 100.0
+var downed := false
+var bleed := 0.0
+var hunger := 90.0
+var thirst := 90.0
+var stamina := 100.0
+var stamina_max := 100.0
+var battery := 100.0
+var flashlight_on := false
+var crouching := false
+var sprinting := false
+var ads := false
+var hidden := false
+var in_water := false
+var in_building := false
+var torch_lit := false
+var weapon_id := "knife"
+var slot := 0
+var mag := 0
+var reserve := 0
+var reloading := false
+var torch_burn := 0.0
+var interact_text := ""
+var interact_progress := 0.0
+
+# look
+var yaw := 0.0
+var pitch := 0.0
+
+# puppet state
+var net_pos := Vector3.ZERO
+var net_yaw := 0.0
+var net_pitch := 0.0
+var net_weapon := ""
+var _prev_pos := Vector3.ZERO
+var _speed := 0.0
+
+# nodes
+var head: Node3D
+var camera: Camera3D
+var flashlight: SpotLight3D
+var vm_root: Node3D
+var vm: Dictionary = {}
+var rig: Dictionary = {}
+var body_root: Node3D
+var held: Node3D
+var name_tag: Label3D
+
+# internals
+var move_vel := Vector3.ZERO
+var knock := Vector3.ZERO
+var fire_cd := 0.0
+var cycle_t := 0.0
+var reload_t := 0.0
+var draw_t := 0.0
+var swing_t := 1.0
+var recoil_vis := 0.0
+var recoil_return := 0.0
+var look_delta := Vector2.ZERO
+var sway := Vector2.ZERO
+var bob_t := 0.0
+var shake := 0.0
+var step_acc := 0.0
+var sync_t := 0.0
+var status_t := 0.0
+var scan_t := 0.0
+var env_t := 0.0
+var cur_eye := EYE_H
+var hold_t := 0.0
+var target := {}
+var fall_speed := 0.0
+var stamina_lock := 0.0
+var rock_cd := 0.0
+var flicker_t := 0.0
+var _anim_phase := 0.0
+var _armor_shown := ""
+var rng := RandomNumberGenerator.new()
+
+
+func setup(id: int, g: Game) -> void:
+	peer_id = id
+	game = g
+	name = str(id)
+	set_multiplayer_authority(id)
+	is_local = id == Net.my_id()
+	summary = Net.players.get(id, Profile.summary())
+	player_name = str(summary.get("name", "Survivor"))
+	color = Net.player_color(id)
+
+
+func _ready() -> void:
+	add_to_group("players")
+	rng.randomize()
+	collision_layer = GameData.L_PLAYER
+	collision_mask = GameData.L_WORLD | GameData.L_GLASS | GameData.L_DOOR
+	floor_max_angle = deg_to_rad(50.0)
+	floor_snap_length = 0.6
+	var cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.8
+	cs.shape = cap
+	cs.position = Vector3(0, 0.9, 0)
+	add_child(cs)
+	head = Node3D.new()
+	head.position = Vector3(0, EYE_H, 0)
+	add_child(head)
+	body_root = Node3D.new()
+	add_child(body_root)
+	_build_body()
+	flashlight = SpotLight3D.new()
+	flashlight.light_color = Color(1.0, 0.94, 0.82)
+	flashlight.light_energy = 4.5
+	flashlight.spot_range = 34.0
+	flashlight.spot_angle = 23.0
+	flashlight.spot_angle_attenuation = 1.1
+	flashlight.spot_attenuation = 0.9
+	flashlight.light_volumetric_fog_energy = 0.8
+	flashlight.visible = false
+	if is_local:
+		camera = Camera3D.new()
+		camera.fov = 75.0
+		camera.near = 0.04
+		camera.far = 600.0
+		camera.cull_mask = 0xFFFFF & ~BODY_LAYER
+		head.add_child(camera)
+		camera.current = true
+		vm_root = Node3D.new()
+		camera.add_child(vm_root)
+		flashlight.shadow_enabled = Settings.quality >= 1
+		flashlight.position = Vector3(0.18, -0.15, -0.1)
+		camera.add_child(flashlight)
+		_load_survival()
+		refresh_loadout()
+	else:
+		flashlight.position = Vector3(0.15, -0.12, -0.25)
+		head.add_child(flashlight)
+		name_tag = Label3D.new()
+		name_tag.text = player_name
+		name_tag.font_size = 48
+		name_tag.pixel_size = 0.006
+		name_tag.outline_size = 10
+		name_tag.modulate = color
+		name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		name_tag.position = Vector3(0, 2.15, 0)
+		name_tag.visibility_range_end = 45.0
+		add_child(name_tag)
+	net_pos = global_position
+	_prev_pos = global_position
+
+
+func _build_body() -> void:
+	for c in body_root.get_children():
+		c.queue_free()
+	var armor := str(summary.get("armor", "canvas"))
+	_armor_shown = armor
+	var jacket: Color = GameData.ARMORS.get(armor, GameData.ARMORS["canvas"])["color"]
+	var skin := Color(0.78, 0.6, 0.48).darkened(float(int(summary.get("color", peer_id)) % 4) * 0.12)
+	rig = Models.human(jacket, Color(0.17, 0.2, 0.28), skin, color, "")
+	body_root.add_child(rig["root"])
+	if is_local:
+		_set_layers(body_root, BODY_LAYER)
+
+
+func _set_layers(n: Node, layer: int) -> void:
+	if n is VisualInstance3D:
+		(n as VisualInstance3D).layers = layer
+	for c in n.get_children():
+		_set_layers(c, layer)
+
+
+func _no_shadows(n: Node) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for c in n.get_children():
+		_no_shadows(c)
+
+
+func apply_summary(s: Dictionary) -> void:
+	summary = s
+	player_name = str(s.get("name", player_name))
+	if name_tag:
+		name_tag.text = player_name
+	if str(s.get("armor", "canvas")) != _armor_shown:
+		_build_body()
+
+
+# ------------------------------------------------------------ queries used by the AI
+func eye_pos() -> Vector3:
+	return global_position + Vector3(0, head.position.y, 0)
+
+
+func look_dir() -> Vector3:
+	return Basis.from_euler(Vector3(pitch, yaw, 0.0)) * Vector3.FORWARD
+
+
+func light_on() -> bool:
+	return flashlight_on and not downed
+
+
+func alive() -> bool:
+	return not downed
+
+
+# ------------------------------------------------------------ loadout & items
+func refresh_loadout() -> void:
+	if not is_local:
+		return
+	summary = Profile.summary()
+	max_hp = GameData.max_hp(summary)
+	stamina_max = GameData.stamina_max(summary)
+	hp = minf(hp, max_hp)
+	if not Profile.weapons.has(weapon_id) or not Profile.slots.has(weapon_id):
+		weapon_id = ""
+		for i in range(4):
+			if str(Profile.slots[i]) != "":
+				equip_slot(i)
+				break
+	else:
+		# Same weapon still equipped: refresh counts without rebuilding it (keeps a reload or aim going).
+		slot = maxi(0, Profile.slots.find(weapon_id))
+		if vm.is_empty():
+			var cur := weapon_id
+			weapon_id = ""
+			_set_weapon(cur)
+		else:
+			_update_ammo()
+	Net.update_my_summary()
+
+
+func equip_slot(i: int) -> void:
+	var id := str(Profile.slots[i])
+	if id == "" or not Profile.weapons.has(id):
+		return
+	slot = i
+	_set_weapon(id)
+
+
+func _cycle_weapon(dir: int) -> void:
+	for k in range(1, 5):
+		var i := posmod(slot + dir * k, 4)
+		if str(Profile.slots[i]) != "":
+			equip_slot(i)
+			return
+
+
+func _set_weapon(id: String) -> void:
+	if weapon_id == id and not vm.is_empty():
+		return
+	weapon_id = id
+	ads = false
+	reloading = false
+	draw_t = 0.0
+	swing_t = 1.0
+	if vm.has("root"):
+		(vm["root"] as Node3D).queue_free()
+	vm = Models.weapon_view(id)
+	vm_root.add_child(vm["root"])
+	_no_shadows(vm["root"])
+	_update_ammo()
+	torch_burn = Profile.torch_burn
+	Sfx.play("click", -12.0, 0.8)
+
+
+func _update_ammo() -> void:
+	var w: Dictionary = GameData.WEAPONS.get(weapon_id, {})
+	mag = int(Profile.mags.get(weapon_id, 0))
+	reserve = Profile.count(str(w.get("ammo", ""))) if w.has("ammo") else 0
+
+
+func use_item(id: String) -> void:
+	var info: Dictionary = GameData.ITEMS.get(id, {})
+	var medic := 1.0 + 0.25 * Profile.skill_rank("medic")
+	match str(info.get("use", "")):
+		"battery":
+			if Profile.take_item(id):
+				battery = 100.0
+				Sfx.play("click")
+				game.hud.message("Fresh batteries in the flashlight.")
+		"heal":
+			if hp >= max_hp - 0.5:
+				game.hud.message("You're not hurt.")
+				return
+			if Profile.take_item(id):
+				hp = minf(max_hp, hp + float(info["amount"]) * medic)
+				Sfx.play("pickup", -6.0, 0.8)
+				game.hud.message("Patched up with a %s." % str(info["name"]).to_lower())
+		"eat":
+			if Profile.take_item(id):
+				hunger = minf(100.0, hunger + float(info.get("food", 0.0)))
+				thirst = clampf(thirst + float(info.get("thirst", 0.0)), 0.0, 100.0)
+				hp = clampf(hp + float(info.get("heal", 0.0)), 1.0, max_hp)
+				Sfx.play("eat")
+				if id == "raw_meat":
+					game.hud.message("Raw meat. Your stomach turns. Cook it at a workbench next time.", Color(0.9, 0.6, 0.5))
+		"drink":
+			if Profile.take_item(id):
+				thirst = minf(100.0, thirst + float(info.get("water", 0.0)))
+				Sfx.play("drink")
+	_send_status()
+	Profile.save_profile()
+
+
+func _quick_heal() -> void:
+	if Profile.count("bandage") > 0:
+		use_item("bandage")
+	elif Profile.count("medkit") > 0:
+		use_item("medkit")
+	else:
+		game.hud.message("No bandages or first-aid kits.")
+
+
+func _load_survival() -> void:
+	var s: Dictionary = Profile.get_meta("survival", {}) if Profile.has_meta("survival") else {}
+	hunger = float(s.get("hunger", 90.0))
+	thirst = float(s.get("thirst", 90.0))
+	battery = float(s.get("battery", 100.0))
+
+
+func save_survival() -> void:
+	Profile.set_meta("survival", {"hunger": hunger, "thirst": thirst, "battery": battery})
+
+
+# ------------------------------------------------------------ frame updates
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_local:
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var mm := event as InputEventMouseMotion
+		var sens := Settings.mouse_sensitivity * (camera.fov / 75.0)
+		yaw -= mm.relative.x * sens
+		pitch = clampf(pitch - mm.relative.y * sens, -1.45, 1.45)
+		look_delta += mm.relative
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and game.hud and not game.hud.is_ui_open():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _physics_process(delta: float) -> void:
+	if is_local:
+		_local_physics(delta)
+	else:
+		_remote_physics(delta)
+
+
+func _process(delta: float) -> void:
+	if is_local:
+		_local_view(delta)
+
+
+func _can_act() -> bool:
+	return game.started and not downed and not (game.hud and game.hud.is_ui_open())
+
+
+func _local_physics(delta: float) -> void:
+	var act := _can_act()
+	fire_cd -= delta
+	cycle_t -= delta
+	rock_cd -= delta
+	stamina_lock -= delta
+	# menus (while a panel is open the HUD handles Esc / Tab itself)
+	if game.started and not game.hud.is_ui_open():
+		if Input.is_action_just_pressed("pause"):
+			game.hud.toggle_pause()
+		elif not downed and Input.is_action_just_pressed("inventory"):
+			game.hud.toggle_inventory()
+	# environment checks a few times a second
+	env_t -= delta
+	if env_t <= 0.0:
+		env_t = 0.2
+		in_water = game.world.is_water(global_position)
+		in_building = game.world.building_at(global_position + Vector3.UP * 0.5) != null
+		hidden = crouching and game.world.in_bush(global_position)
+	# movement
+	crouching = act and Input.is_action_pressed("crouch")
+	var input := Vector2.ZERO
+	if act:
+		input = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var moving := input.length() > 0.1
+	sprinting = act and moving and Input.is_action_pressed("sprint") and input.y < 0.2 and stamina > 1.0 \
+		and not crouching and not ads and stamina_lock <= 0.0
+	var spd := GameData.PLAYER_WALK
+	if sprinting:
+		spd = GameData.PLAYER_SPRINT
+	elif crouching:
+		spd = GameData.PLAYER_CROUCH
+	if ads:
+		spd *= 0.6
+	spd *= GameData.armor_speed(summary)
+	if in_water:
+		spd *= 0.55
+	if hunger < 8.0 or thirst < 8.0:
+		spd *= 0.8
+	rotation.y = yaw
+	var wish := global_basis * Vector3(input.x, 0.0, input.y)
+	wish.y = 0.0
+	if wish.length() > 1.0:
+		wish = wish.normalized()
+	var accel := 11.0 if is_on_floor() else 2.5
+	move_vel = move_vel.lerp(wish * spd, 1.0 - exp(-accel * delta))
+	knock = knock.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * delta))
+	velocity.x = move_vel.x + knock.x
+	velocity.z = move_vel.z + knock.z
+	if is_on_floor():
+		if fall_speed > 12.5:
+			_hurt_self((fall_speed - 12.5) * 9.0)
+		fall_speed = 0.0
+		if act and Input.is_action_just_pressed("jump") and stamina > 8.0:
+			velocity.y = 5.2
+			stamina -= 8.0
+	else:
+		velocity.y -= GRAVITY * delta
+		fall_speed = maxf(fall_speed, -velocity.y)
+	if in_water:
+		velocity.y = maxf(velocity.y, -2.5)
+		fall_speed = 0.0
+	move_and_slide()
+	# survival
+	_survival(delta)
+	# actions
+	if act:
+		_weapons(delta)
+		if Input.is_action_just_pressed("flashlight"):
+			_toggle_flashlight()
+		if Input.is_action_just_pressed("throw_flare"):
+			_throw_flare()
+		if Input.is_action_just_pressed("throw_rock"):
+			_throw_rock()
+		if Input.is_action_just_pressed("quick_heal"):
+			_quick_heal()
+		for i in range(4):
+			if Input.is_action_just_pressed("slot_%d" % (i + 1)):
+				equip_slot(i)
+		if Input.is_action_just_pressed("next_weapon"):
+			_cycle_weapon(1)
+		elif Input.is_action_just_pressed("prev_weapon"):
+			_cycle_weapon(-1)
+	else:
+		ads = false
+		draw_t = 0.0
+	_interaction(delta, act)
+	_footsteps(delta)
+	# network
+	sync_t -= delta
+	if sync_t <= 0.0 and game.started:
+		sync_t = SYNC_RATE
+		_state.rpc(global_position, yaw, pitch, _flags(), weapon_id)
+	status_t -= delta
+	if status_t <= 0.0:
+		_send_status()
+
+
+func _survival(delta: float) -> void:
+	var exertion := 1.5 if sprinting else 1.0
+	if game.survival_on:
+		hunger = maxf(0.0, hunger - delta * 100.0 / 1500.0 * exertion)
+		thirst = maxf(0.0, thirst - delta * 100.0 / 960.0 * exertion)
+	else:
+		# Easy and Normal: no hunger or thirst. Food still heals.
+		hunger = 100.0
+		thirst = 100.0
+	if not downed:
+		if hunger <= 0.0 or thirst <= 0.0:
+			_hurt_self(0.6 * delta)
+		elif hunger > 45.0 and thirst > 45.0:
+			hp = minf(max_hp, hp + delta * (1.3 if in_building else 0.12))
+	if sprinting:
+		stamina -= 22.0 * delta
+		if stamina <= 0.0:
+			stamina = 0.0
+			stamina_lock = 1.5
+	else:
+		stamina = minf(stamina_max, stamina + 16.0 * delta * (0.5 if hunger < 20.0 else 1.0))
+	if flashlight_on:
+		battery -= delta * 100.0 / 240.0 / (1.0 + 0.25 * Profile.skill_rank("firekeeper"))
+		if battery <= 0.0:
+			battery = 0.0
+			flashlight_on = false
+			game.hud.message("Flashlight battery is dead. Press F with spare batteries to swap.", Color(1, 0.7, 0.4))
+	torch_lit = weapon_id == "torch" and not downed
+	if torch_lit:
+		Profile.torch_burn -= delta
+		torch_burn = Profile.torch_burn
+		if torch_burn <= 0.0:
+			Profile.remove_weapon("torch")
+			game.hud.message("Your torch sputters out.")
+			refresh_loadout()
+	if downed:
+		bleed -= delta
+		if bleed <= 0.0:
+			_black_out()
+
+
+func _toggle_flashlight() -> void:
+	if battery <= 1.0:
+		if Profile.count("battery") > 0:
+			use_item("battery")
+			flashlight_on = true
+		else:
+			game.hud.message("No batteries left. Mae sells them.", Color(1, 0.7, 0.4))
+			Sfx.play("click", -6.0, 0.6)
+		return
+	flashlight_on = not flashlight_on
+	Sfx.play("click", -6.0)
+
+
+func _flags() -> int:
+	var f := 0
+	if light_on():
+		f |= FLAG_LIGHT
+	if crouching:
+		f |= FLAG_CROUCH
+	if sprinting:
+		f |= FLAG_SPRINT
+	if ads:
+		f |= FLAG_ADS
+	if hidden:
+		f |= FLAG_HIDDEN
+	if in_water:
+		f |= FLAG_WATER
+	if torch_lit:
+		f |= FLAG_TORCH
+	if in_building:
+		f |= FLAG_INSIDE
+	return f
+
+
+# ------------------------------------------------------------ weapons
+func _weapons(delta: float) -> void:
+	var w: Dictionary = GameData.WEAPONS.get(weapon_id, {})
+	if w.is_empty():
+		return
+	var kind := str(w["kind"])
+	ads = Input.is_action_pressed("aim") and (kind == "gun" or kind == "bow") and not sprinting and not reloading
+	match kind:
+		"gun":
+			if reloading:
+				reload_t -= delta
+				if reload_t <= 0.0:
+					_reload_step(w)
+				if Input.is_action_just_pressed("fire") and bool(w.get("reload_each", false)) and mag > 0:
+					reloading = false
+			elif Input.is_action_just_pressed("fire") and fire_cd <= 0.0 and cycle_t <= 0.0:
+				if mag > 0:
+					_shoot(w)
+				else:
+					Sfx.play("empty", -4.0)
+					fire_cd = 0.25
+					if reserve > 0:
+						_start_reload(w)
+			if Input.is_action_just_pressed("reload") and not reloading and mag < int(w["mag"]) and reserve > 0:
+				_start_reload(w)
+		"bow":
+			reserve = Profile.count("arrows")
+			if Input.is_action_pressed("fire") and reserve > 0 and fire_cd <= 0.0:
+				draw_t = minf(draw_t + delta, float(w["draw_time"]) * 1.4)
+			elif draw_t > 0.0:
+				if draw_t >= 0.25:
+					_shoot(w, clampf(draw_t / float(w["draw_time"]), 0.3, 1.0))
+				draw_t = 0.0
+		_:
+			if Input.is_action_just_pressed("fire") and fire_cd <= 0.0:
+				_melee(w)
+
+
+func _start_reload(w: Dictionary) -> void:
+	reloading = true
+	ads = false
+	if bool(w.get("reload_each", false)):
+		reload_t = float(w["reload"])
+		Sfx.play("shell", -3.0)
+	else:
+		reload_t = float(w["reload"])
+		Sfx.play("reload", -2.0)
+
+
+func _reload_step(w: Dictionary) -> void:
+	var ammo := str(w["ammo"])
+	var size := int(w["mag"])
+	if bool(w.get("reload_each", false)):
+		if mag < size and Profile.take_item(ammo, 1):
+			mag += 1
+		_update_reserve(w)
+		if mag < size and reserve > 0:
+			reload_t = float(w["reload"])
+			Sfx.play("shell", -3.0, rng.randf_range(0.95, 1.05))
+		else:
+			reloading = false
+			Sfx.play("pump", -3.0)
+			cycle_t = 0.3
+	else:
+		var take := mini(size - mag, Profile.count(ammo))
+		if take > 0:
+			Profile.take_item(ammo, take)
+			mag += take
+		_update_reserve(w)
+		reloading = false
+	Profile.mags[weapon_id] = mag
+
+
+func _update_reserve(w: Dictionary) -> void:
+	reserve = Profile.count(str(w.get("ammo", "")))
+
+
+func _shoot(w: Dictionary, power: float = 1.0) -> void:
+	var kind := str(w["kind"])
+	if kind == "gun":
+		mag -= 1
+		Profile.mags[weapon_id] = mag
+	else:
+		Profile.take_item("arrows", 1)
+		reserve = Profile.count("arrows")
+	fire_cd = float(w["rate"])
+	if weapon_id == "shotgun":
+		cycle_t = 0.6
+		get_tree().create_timer(0.28).timeout.connect(func() -> void: Sfx.play("pump", -4.0))
+	elif weapon_id == "rifle":
+		cycle_t = 1.05
+		get_tree().create_timer(0.35).timeout.connect(func() -> void: Sfx.play("bolt", -4.0))
+	var marks := Profile.skill_rank("marksman")
+	var spread := float(w["ads_spread"] if ads else w["hip_spread"])
+	if move_vel.length() > 2.0:
+		spread *= 1.7
+	if not is_on_floor():
+		spread *= 2.0
+	spread *= 1.0 - 0.1 * marks
+	var origin := camera.global_position
+	var b := camera.global_basis
+	var dmg := float(w["damage"]) * (1.0 + 0.12 * marks) * power
+	var hits := {}
+	var ends: Array = []
+	var space := get_world_3d().direct_space_state
+	var range_m := float(w["range"]) * (0.5 + 0.5 * power)
+	for i in range(int(w["pellets"])):
+		var dir := (-b.z + b.x * rng.randf_range(-spread, spread) + b.y * rng.randf_range(-spread, spread)).normalized()
+		var to := origin + dir * range_m
+		var q := PhysicsRayQueryParameters3D.create(origin, to, GameData.L_WORLD | GameData.L_CREATURE | GameData.L_DOOR)
+		q.exclude = [get_rid()]
+		var hit := space.intersect_ray(q)
+		var end := to
+		if not hit.is_empty():
+			end = hit["position"]
+			var col: Object = hit["collider"]
+			if col is Creature:
+				var c := col as Creature
+				var falloff := 1.0
+				if weapon_id == "shotgun":
+					falloff = clampf(1.3 - origin.distance_to(end) / 25.0, 0.25, 1.0)
+				hits[c.cid] = float(hits.get(c.cid, 0.0)) + dmg * falloff
+				Mats.blood(game, end)
+			elif i < 3:
+				Mats.spark(game, end, Color(1.0, 0.8, 0.5), 5)
+		ends.append(end)
+	for cid in hits:
+		game.request_hit(int(cid), float(hits[cid]), false)
+	var kick := float(w["recoil"]) * (0.6 if ads else 1.0) * (1.0 - 0.15 * marks)
+	pitch = clampf(pitch + kick, -1.45, 1.45)
+	yaw += rng.randf_range(-0.35, 0.35) * kick
+	recoil_return += kick * 0.55
+	recoil_vis = 1.0
+	shake = minf(1.0, shake + kick * 1.5)
+	var muzzle: Vector3 = (vm["muzzle"] as Node3D).global_position
+	if kind == "gun":
+		Sfx.play("gun_" + weapon_id, -1.0, rng.randf_range(0.96, 1.04))
+		_muzzle_flash(muzzle)
+	else:
+		Sfx.play("bow", -2.0)
+	for i in range(mini(ends.size(), 3)):
+		Mats.tracer(game, muzzle, ends[i])
+	game.make_noise(global_position, float(w["noise"]))
+	_shot_fx.rpc(muzzle, ends.slice(0, 3), weapon_id)
+
+
+func _muzzle_flash(at: Vector3) -> void:
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.75, 0.4)
+	l.light_energy = 7.0
+	l.omni_range = 9.0
+	game.add_child(l)
+	l.global_position = at
+	get_tree().create_timer(0.05).timeout.connect(l.queue_free)
+
+
+func _melee(w: Dictionary) -> void:
+	fire_cd = float(w["rate"])
+	swing_t = 0.0
+	Sfx.play("swing", -4.0, rng.randf_range(0.9, 1.1))
+	_melee_fx.rpc()
+	var dmg := float(w["damage"]) * (1.0 + 0.12 * Profile.skill_rank("marksman"))
+	var is_fire := weapon_id == "torch"
+	var reach := float(w["range"])
+	get_tree().create_timer(0.12).timeout.connect(func() -> void:
+		if not is_instance_valid(self) or camera == null:
+			return
+		var space := get_world_3d().direct_space_state
+		var origin := camera.global_position
+		for ang: float in [0.0, -0.2, 0.2]:
+			var dir := (camera.global_basis * Vector3(sin(ang), 0.0, -cos(ang))).normalized()
+			var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * reach, GameData.L_WORLD | GameData.L_CREATURE)
+			q.exclude = [get_rid()]
+			var hit := space.intersect_ray(q)
+			if not hit.is_empty() and hit["collider"] is Creature:
+				var c: Creature = hit["collider"]
+				game.request_hit(c.cid, dmg, is_fire)
+				Sfx.play("hit", -2.0, rng.randf_range(0.9, 1.1))
+				Mats.blood(game, hit["position"])
+				shake = minf(1.0, shake + 0.15)
+				return
+	)
+	game.make_noise(global_position, float(w["noise"]))
+
+
+## Simulates a thrown arc against the world so every player sees the same landing spot.
+func _throw_path(speed: float) -> PackedVector3Array:
+	var p := camera.global_position + (-camera.global_basis.z) * 0.5
+	var v := (-camera.global_basis.z) * speed + Vector3(0, 2.5, 0) + velocity * 0.5
+	var pts := PackedVector3Array([p])
+	var space := get_world_3d().direct_space_state
+	for i in range(80):
+		var np := p + v * 0.05
+		v.y -= 9.8 * 0.05
+		var q := PhysicsRayQueryParameters3D.create(p, np, GameData.L_WORLD | GameData.L_DOOR | GameData.L_GLASS)
+		q.exclude = [get_rid()]
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			pts.append(hit["position"] + hit["normal"] * 0.06)
+			return pts
+		p = np
+		pts.append(p)
+	return pts
+
+
+func _throw_flare() -> void:
+	if not Profile.take_item("flare", 1):
+		game.hud.message("No flares. Mae sells them, or craft them.")
+		return
+	Sfx.play("swing", -6.0, 0.8)
+	game.request_flare(_throw_path(13.0))
+
+
+func _throw_rock() -> void:
+	if rock_cd > 0.0:
+		return
+	rock_cd = 1.2
+	Sfx.play("swing", -8.0, 1.2)
+	game.request_rock(_throw_path(17.0))
+
+
+# ------------------------------------------------------------ interaction
+func _interaction(delta: float, act: bool) -> void:
+	scan_t -= delta
+	if scan_t <= 0.0:
+		scan_t = 0.1
+		_scan()
+	if target.is_empty() or not act:
+		hold_t = 0.0
+		interact_progress = 0.0
+		if downed:
+			interact_text = ""
+		return
+	if target.has("hold"):
+		if Input.is_action_pressed("interact"):
+			hold_t += delta
+			interact_progress = clampf(hold_t / float(target["hold"]), 0.0, 1.0)
+			if hold_t >= float(target["hold"]):
+				hold_t = 0.0
+				interact_progress = 0.0
+				_do_interact()
+				scan_t = 0.0
+		else:
+			hold_t = 0.0
+			interact_progress = 0.0
+	elif Input.is_action_just_pressed("interact"):
+		_do_interact()
+		scan_t = 0.0
+
+
+func _set_target(t: Dictionary, text: String) -> void:
+	if target.get("key", "") != t.get("key", ""):
+		hold_t = 0.0
+	target = t
+	interact_text = text
+
+
+func _scan() -> void:
+	target = {}
+	interact_text = ""
+	if downed or not game.started:
+		return
+	var pos := global_position
+	var medic := 1.0 - 0.2 * Profile.skill_rank("medic")
+	for id in game.players:
+		var p: Player = game.players[id]
+		if p != self and p.downed and p.global_position.distance_to(pos) < 2.4:
+			_set_target({"key": "rev%d" % id, "kind": "revive", "id": id, "hold": 4.0 * medic}, "Hold E  Revive %s" % p.player_name)
+			return
+	for nid in game.world.npcs:
+		var n: Npc = game.world.npcs[nid]
+		if n.global_position.distance_to(pos) < 2.8:
+			_set_target({"key": "npc" + nid, "kind": "npc", "id": nid}, "E  Talk to %s" % Story.NPCS[nid]["name"])
+			return
+	for cid in game.creatures:
+		var c: Creature = game.creatures[cid]
+		if c.state == Creature.DEAD and not c.harvested and c.global_position.distance_to(pos) < 2.8:
+			_set_target({"key": "c%d" % cid, "kind": "harvest", "id": cid, "hold": 2.2}, "Hold E  Skin and butcher the %s" % str(c.cfg["name"]).to_lower())
+			return
+	for s in game.world.spots:
+		if s["available"] and (s["pos"] as Vector3).distance_to(pos) < 2.3:
+			var texts := {"wood": "Hold E  Gather firewood", "crate": "Hold E  Search the supply crate",
+				"scrap": "Hold E  Scavenge the junk pile", "journal": "Hold E  Search the hikers' camp"}
+			_set_target({"key": "s%d" % s["id"], "kind": "spot", "id": s["id"], "hold": 1.4}, texts.get(s["kind"], "Hold E  Search"))
+			return
+	for i in range(game.world.beacons.size()):
+		var b: Dictionary = game.world.beacons[i]
+		if not b["lit"] and (b["pos"] as Vector3).distance_to(pos) < 3.6:
+			if Profile.count("lamp_oil") > 0:
+				var fk := 1.0 - 0.2 * Profile.skill_rank("firekeeper")
+				_set_target({"key": "b%d" % i, "kind": "beacon", "id": i, "hold": 3.0 * fk}, "Hold E  Douse with lamp oil and light the signal fire")
+			else:
+				_set_target({"key": "bx", "kind": "none"}, "A signal fire pile. It needs lamp oil to catch (Mae's).")
+			return
+	var inside := game.world.building_at(pos + Vector3.UP * 0.5)
+	if inside and inside.has_workbench and inside.workbench_world().distance_to(pos + Vector3.UP) < 2.2:
+		_set_target({"key": "wb", "kind": "workbench"}, "E  Use the workbench")
+		return
+	for bd in game.world.buildings:
+		var bl: Building = bd
+		if bl.near_door(pos + Vector3.UP, 2.0):
+			_set_target({"key": "d%d" % bl.bid, "kind": "door", "id": bl.bid}, "E  %s the door" % ("Close" if bl.door_open else "Open"))
+			return
+	if game.survival_on and game.world.near_water(pos):
+		_set_target({"key": "water", "kind": "drink", "hold": 1.0}, "Hold E  Drink from the creek")
+
+
+func _do_interact() -> void:
+	match str(target.get("kind", "")):
+		"revive": game.request_revive(int(target["id"]))
+		"npc":
+			game.hud.open_dialogue(str(target["id"]))
+		"harvest": game.request_harvest(int(target["id"]))
+		"spot": game.request_spot(int(target["id"]))
+		"beacon":
+			if Profile.take_item("lamp_oil", 1):
+				game.request_beacon(int(target["id"]))
+		"workbench": game.hud.open_workbench()
+		"door": game.request_door(int(target["id"]))
+		"drink":
+			thirst = minf(100.0, thirst + 30.0)
+			Sfx.play("drink")
+			_send_status()
+
+
+# ------------------------------------------------------------ damage & status
+func take_damage(amount: float, from_pos: Vector3, knockback: float) -> void:
+	if downed or not is_local:
+		return
+	var dmg := amount * (1.0 - GameData.armor_reduction(summary))
+	hp -= dmg
+	shake = minf(1.0, shake + 0.35 + dmg / 60.0)
+	game.hud.hurt_flash(clampf(dmg / 35.0, 0.2, 1.0))
+	Sfx.play("hurt", -2.0, rng.randf_range(0.9, 1.1))
+	var away := global_position - from_pos
+	away.y = 0.0
+	if knockback > 0.0 and away.length() > 0.01:
+		knock = away.normalized() * knockback
+		velocity.y = 3.0
+	if hp <= 0.0:
+		_go_down()
+	_send_status()
+
+
+func _hurt_self(amount: float) -> void:
+	if downed:
+		return
+	hp -= amount
+	if hp <= 0.0:
+		_go_down()
+
+
+func _go_down() -> void:
+	hp = 0.0
+	downed = true
+	bleed = float(game.diff["bleed"])
+	ads = false
+	reloading = false
+	game.hud.message("You're down! A teammate can revive you.", Color(1, 0.35, 0.3), 6.0)
+	_send_status()
+	# _status is call_remote, so the host never runs it for its own player: announce the host here.
+	if multiplayer.is_server() and game.players.size() > 1:
+		game.announce("%s is down! Revive them!" % player_name, Color(1, 0.4, 0.35))
+
+
+func revive() -> void:
+	if not downed:
+		return
+	downed = false
+	hp = max_hp * 0.35
+	game.hud.message("Back on your feet.", Color(0.6, 1.0, 0.6))
+	_send_status()
+
+
+func _black_out() -> void:
+	var lost := int(Profile.money * float(game.diff["blackout_loss"]))
+	Profile.money -= lost
+	downed = false
+	hp = max_hp * 0.5
+	hunger = maxf(hunger, 40.0)
+	thirst = maxf(thirst, 40.0)
+	global_position = game.world.town_spawn + Vector3(rng.randf_range(-2, 2), 0.5, rng.randf_range(-2, 2))
+	velocity = Vector3.ZERO
+	game.hud.big_title("You blacked out", "Somebody dragged you back to Hollow Creek." + (" You lost $%d." % lost if lost > 0 else ""))
+	Profile.save_profile()
+	_send_status()
+
+
+func _send_status() -> void:
+	status_t = 1.0
+	if game.started:
+		_status.rpc(hp, max_hp, downed, bleed)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _status(h: float, mh: float, d: bool, b: float) -> void:
+	var was_down := downed
+	hp = h
+	max_hp = mh
+	downed = d
+	bleed = b
+	if d and not was_down and multiplayer.is_server():
+		game.announce("%s is down! Revive them!" % player_name, Color(1, 0.4, 0.35))
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _state(pos: Vector3, y: float, p: float, flags: int, wid: String) -> void:
+	net_pos = pos
+	net_yaw = y
+	net_pitch = p
+	flashlight_on = flags & FLAG_LIGHT != 0
+	crouching = flags & FLAG_CROUCH != 0
+	sprinting = flags & FLAG_SPRINT != 0
+	ads = flags & FLAG_ADS != 0
+	hidden = flags & FLAG_HIDDEN != 0
+	in_water = flags & FLAG_WATER != 0
+	torch_lit = flags & FLAG_TORCH != 0
+	in_building = flags & FLAG_INSIDE != 0
+	if wid != net_weapon:
+		net_weapon = wid
+		_set_held(wid)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _shot_fx(muzzle: Vector3, ends: Array, wid: String) -> void:
+	if wid == "bow":
+		Sfx.play_at("bow", muzzle, -2.0, 1.0, 30.0)
+	else:
+		Sfx.play_at("gun_" + wid, muzzle, 2.0, rng.randf_range(0.96, 1.04), 300.0)
+		_muzzle_flash(muzzle)
+	for e in ends:
+		Mats.tracer(game, muzzle, e)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _melee_fx() -> void:
+	swing_t = 0.0
+	Sfx.play_at("swing", global_position + Vector3.UP, -4.0, 1.0, 20.0)
+
+
+func _set_held(wid: String) -> void:
+	if held:
+		held.queue_free()
+		held = null
+	if wid == "":
+		return
+	var v := Models.weapon_view(wid)
+	held = v["root"]
+	body_root.add_child(held)
+	held.position = Vector3(0.22, 1.28, -0.32)
+	held.scale = Vector3.ONE * 1.1
+
+
+# ------------------------------------------------------------ puppets
+func _remote_physics(delta: float) -> void:
+	var k := 1.0 - exp(-14.0 * delta)
+	if global_position.distance_to(net_pos) > 6.0:
+		global_position = net_pos
+	else:
+		global_position = global_position.lerp(net_pos, k)
+	yaw = lerp_angle(yaw, net_yaw, k)
+	rotation.y = yaw
+	pitch = lerpf(pitch, net_pitch, k)
+	head.rotation.x = pitch
+	var flat := global_position - _prev_pos
+	flat.y = 0.0
+	_speed = lerpf(_speed, flat.length() / maxf(delta, 0.001), 0.2)
+	_prev_pos = global_position
+	flashlight.visible = flashlight_on
+	head.position.y = lerpf(head.position.y, (CROUCH_EYE if crouching else EYE_H) if not downed else DOWNED_EYE, k)
+	_anim_phase += _speed * delta * 2.4
+	if downed:
+		body_root.rotation.x = lerpf(body_root.rotation.x, PI * 0.5, k)
+		body_root.position.y = 0.25
+	else:
+		body_root.rotation.x = lerpf(body_root.rotation.x, 0.0, k)
+		body_root.position.y = 0.0
+		Models.animate_human(rig, _anim_phase, _speed, 1.0 if crouching else 0.0, Time.get_ticks_msec() * 0.001)
+		var arms: Array = rig["arms"]
+		var aim := -1.3 - pitch * 0.8 if net_weapon != "" else 0.0
+		(arms[1] as Node3D).rotation.x = aim
+		if swing_t < 1.0:
+			swing_t += delta / 0.3
+			(arms[1] as Node3D).rotation.x = -2.4 + swing_t * 2.0
+		if held:
+			held.rotation.x = pitch * 0.8
+	if name_tag:
+		name_tag.text = ("DOWN  " if downed else "") + player_name
+		name_tag.modulate = Color(1, 0.3, 0.3) if downed else color
+	_footsteps(delta)
+
+
+func _footsteps(delta: float) -> void:
+	var spd := _speed if not is_local else Vector2(velocity.x, velocity.z).length()
+	if spd < 0.5 or downed:
+		return
+	if is_local and not is_on_floor():
+		return
+	step_acc += spd * delta
+	var stride := 2.6 if spd > 5.0 else 1.9
+	if step_acc >= stride:
+		step_acc = 0.0
+		var vol := -14.0 if crouching else (-6.0 if spd > 5.0 else -10.0)
+		var pitch_s := rng.randf_range(0.85, 1.15) * (0.6 if in_water else 1.0)
+		if is_local:
+			Sfx.play("step", vol, pitch_s)
+		else:
+			Sfx.play_at("step", global_position, vol + 6.0, pitch_s, 25.0)
+
+
+# ------------------------------------------------------------ first-person view
+func _local_view(delta: float) -> void:
+	if recoil_return > 0.0:
+		var r := minf(recoil_return, delta * 0.6)
+		pitch -= r
+		recoil_return -= r
+	head.rotation.x = pitch
+	var eye := EYE_H
+	if downed:
+		eye = DOWNED_EYE
+	elif crouching:
+		eye = CROUCH_EYE
+	cur_eye = lerpf(cur_eye, eye, 1.0 - exp(-10.0 * delta))
+	var hspeed := Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and hspeed > 0.5:
+		bob_t += delta * hspeed * 1.6
+	var bob_amt := 0.0 if ads else clampf(hspeed / 6.0, 0.0, 1.0)
+	head.position.y = cur_eye + sin(bob_t * 2.0) * 0.035 * bob_amt
+	head.position.x = cos(bob_t) * 0.025 * bob_amt
+	var w: Dictionary = GameData.WEAPONS.get(weapon_id, {})
+	var fov := 75.0
+	if ads:
+		fov = float(w.get("ads_fov", 60.0))
+	elif sprinting:
+		fov = 81.0
+	camera.fov = lerpf(camera.fov, fov, 1.0 - exp(-12.0 * delta))
+	shake = maxf(0.0, shake - delta * 1.8)
+	camera.h_offset = rng.randf_range(-1.0, 1.0) * shake * 0.04
+	camera.v_offset = rng.randf_range(-1.0, 1.0) * shake * 0.04
+	if downed:
+		camera.rotation.z = lerpf(camera.rotation.z, 0.35, delta * 2.0)
+	else:
+		camera.rotation.z = lerpf(camera.rotation.z, 0.0, delta * 6.0)
+	# flashlight flicker when the battery is low
+	flashlight.visible = flashlight_on
+	if flashlight_on:
+		var e := 4.5
+		if battery < 20.0:
+			flicker_t -= delta
+			if flicker_t <= 0.0:
+				flicker_t = rng.randf_range(0.05, 0.6)
+			e *= 0.35 if flicker_t < 0.08 else (0.5 + battery / 40.0)
+		flashlight.light_energy = e
+	_viewmodel(delta, w, hspeed)
+
+
+func _viewmodel(delta: float, w: Dictionary, hspeed: float) -> void:
+	if vm.is_empty():
+		return
+	var kind := str(w.get("kind", "melee"))
+	var pos := Vector3(0.24, -0.26, -0.42)
+	var rot := Vector3.ZERO
+	match kind:
+		"gun": pos = Vector3(0.16, -0.17, -0.36)
+		"bow":
+			pos = Vector3(-0.02, -0.1, -0.42)
+			rot = Vector3(0, 0, -0.25)
+		"torch": pos = Vector3(0.27, -0.33, -0.5)
+	if ads:
+		var z := -0.2 if weapon_id == "rifle" else -0.3
+		pos = Vector3(0.0, -float(vm["sight_y"]), z)
+		rot = Vector3.ZERO
+	if sprinting:
+		pos += Vector3(-0.05, -0.06, 0.06)
+		rot += Vector3(-0.4, 0.6, 0.2)
+	if reloading:
+		pos += Vector3(0.0, -0.12, 0.05)
+		rot += Vector3(-0.6, 0.2, 0.3)
+	if downed:
+		pos += Vector3(0.0, -0.4, 0.0)
+	if kind == "bow" and vm["root"].has_node("Arrow"):
+		var k := clampf(draw_t / float(w.get("draw_time", 1.0)), 0.0, 1.0)
+		(vm["root"].get_node("Arrow") as Node3D).position.z = k * 0.25
+		(vm["root"].get_node("Arrow") as Node3D).visible = Profile.count("arrows") > 0
+		(vm["root"].get_node("String") as Node3D).position.z = 0.09 + k * 0.25
+	if swing_t < 1.0:
+		swing_t += delta / 0.3
+		var s := sin(clampf(swing_t, 0.0, 1.0) * PI)
+		rot += Vector3(-1.1 * s, 0.7 * s, -0.5 * s)
+		pos += Vector3(-0.16 * s, 0.06 * s, -0.14 * s)
+	recoil_vis = lerpf(recoil_vis, 0.0, 1.0 - exp(-11.0 * delta))
+	pos.z += recoil_vis * 0.07
+	rot.x += recoil_vis * 0.22
+	sway = sway.lerp(look_delta * -0.0007, 1.0 - exp(-10.0 * delta))
+	look_delta = Vector2.ZERO
+	var bob := 0.0 if ads else clampf(hspeed / 6.0, 0.0, 1.0)
+	pos += Vector3(sway.x + cos(bob_t) * 0.012 * bob, -sway.y + absf(sin(bob_t)) * 0.012 * bob, 0.0)
+	vm_root.position = vm_root.position.lerp(pos, 1.0 - exp(-16.0 * delta))
+	vm_root.rotation = vm_root.rotation.lerp(rot, 1.0 - exp(-14.0 * delta))
+	if weapon_id == "torch" and vm["root"].has_meta("fire"):
+		Mats.flicker(vm["root"].get_meta("fire"), Time.get_ticks_msec() * 0.001, clampf(torch_burn / 30.0, 0.4, 1.0))
