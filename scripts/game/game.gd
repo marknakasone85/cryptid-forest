@@ -113,10 +113,13 @@ func _ready() -> void:
 	_heart = Sfx.loop_2d("heartbeat", -80.0)
 	_update_env(true)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	# test helpers use timers that keep running while a solo game is paused
 	if Settings.has_arg("screenshot"):
-		_t_shot = float(Settings.arg("shot-delay", "10"))
+		get_tree().create_timer(float(Settings.arg("shot-delay", "10")), true).timeout.connect(_take_shot)
 	if Settings.has_arg("exit-after"):
-		_t_exit = float(Settings.arg("exit-after"))
+		get_tree().create_timer(float(Settings.arg("exit-after")), true).timeout.connect(get_tree().quit)
+	if Settings.has_arg("open-pause"):
+		get_tree().create_timer(float(Settings.arg("open-pause")), true).timeout.connect(func() -> void: hud.toggle_pause())
 	if Settings.has_arg("probe"):
 		var probe := Node.new()
 		probe.set_script(load("res://scripts/dev/probe.gd"))
@@ -1199,18 +1202,14 @@ func _debug_spawns() -> void:
 		local_player.equip_slot(1)
 
 
+func _take_shot() -> void:
+	var img := get_viewport().get_texture().get_image()
+	var path := Settings.arg("screenshot")
+	img.save_png(path)
+	print("Saved screenshot to ", path)
+
+
 func _debug_tick(delta: float) -> void:
-	if _t_shot > 0.0:
-		_t_shot -= delta
-		if _t_shot <= 0.0:
-			var img := get_viewport().get_texture().get_image()
-			var path := Settings.arg("screenshot")
-			img.save_png(path)
-			print("Saved screenshot to ", path)
-	if _t_exit > 0.0:
-		_t_exit -= delta
-		if _t_exit <= 0.0:
-			get_tree().quit()
 	if Settings.has_arg("bot") and local_player and started:
 		local_player.yaw += delta * 0.3
 		local_player.move_vel = local_player.global_basis * Vector3(0, 0, -2.5)

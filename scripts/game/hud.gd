@@ -111,6 +111,7 @@ var inv_items: VBoxContainer
 var inv_gear: VBoxContainer
 var inv_char: VBoxContainer
 var pause_panel: PanelContainer
+var _pause_note: Label
 var _host_only: Array = []
 
 
@@ -123,6 +124,7 @@ var _host_only: Array = []
 func setup(g) -> void:
 	game = g
 	layer = 10
+	process_mode = Node.PROCESS_MODE_ALWAYS   # menus keep working while a solo game is paused
 	_build()
 	if not Profile.leveled_up.is_connected(show_levelup):
 		Profile.leveled_up.connect(show_levelup)
@@ -142,6 +144,7 @@ func close_all() -> void:
 	_open = ""
 	_typing = false
 	_closed_at = Time.get_ticks_msec()
+	get_tree().paused = false
 	if was == "pause":
 		Settings.save()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -224,6 +227,11 @@ func toggle_pause() -> void:
 	_set_open("pause")
 	for b in _host_only:
 		(b as Control).visible = Net.is_host()
+	# Playing alone: really pause. With friends the world has to keep going for them.
+	var solo: bool = Net.players.size() <= 1
+	get_tree().paused = solo
+	if _pause_note:
+		_pause_note.text = "Game paused." if solo else "Other players are still in the woods. The world keeps moving while you're in this menu."
 
 
 func open_dialogue(npc_id: String) -> void:
@@ -697,13 +705,31 @@ func _build_inventory() -> void:
 func _build_pause() -> void:
 	pause_panel = _panel()
 	root.add_child(pause_panel)
-	_place(pause_panel, Control.PRESET_CENTER, -270, -250, 270, 250)
+	_place(pause_panel, Control.PRESET_CENTER, -500, -270, 500, 270)
 	pause_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	pause_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var cols := _hbox(36)
+	pause_panel.add_child(cols)
 	var v := _vbox(10)
-	pause_panel.add_child(v)
+	cols.add_child(v)
+	var keys := _vbox(4)
+	cols.add_child(keys)
+	keys.add_child(_label("CONTROLS", 22, ACCENT, false))
+	for line in [["W A S D", "Move"], ["Mouse", "Look"], ["Shift", "Sprint"], ["C", "Crouch / sneak (hide in bushes)"],
+			["Space", "Jump"], ["Left click", "Shoot / swing (hold for bow)"], ["Right click", "Aim down sights"],
+			["R", "Reload"], ["1-4, wheel", "Switch weapon"], ["F", "Flashlight"], ["E", "Talk, open, search, skin, drink, revive"],
+			["G", "Throw flare"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["Tab", "Pack, gear and skills"], ["Esc", "This menu"]]:
+		var row := _hbox(10)
+		var k := _label(str(line[0]), 15, ACCENT, false)
+		k.custom_minimum_size = Vector2(110, 0)
+		row.add_child(k)
+		row.add_child(_label(str(line[1]), 15, TEXT, false))
+		keys.add_child(row)
 	v.add_child(_label("PAUSED", 34, ACCENT, false))
-	v.add_child(_label("The world keeps moving while you're in this menu.", 14, DIM, false))
+	_pause_note = _label("", 14, DIM, false)
+	_pause_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_pause_note.custom_minimum_size = Vector2(480, 0)
+	v.add_child(_pause_note)
 	v.add_child(_button("Resume", close_all, true, 480))
 	v.add_child(_slider_row("Mouse sensitivity", 0.0005, 0.006, Settings.mouse_sensitivity, func(x: float):
 		Settings.mouse_sensitivity = x))

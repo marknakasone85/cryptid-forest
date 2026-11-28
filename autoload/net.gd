@@ -10,7 +10,7 @@ signal player_left(id: int)
 const GAME_PORT := 24565
 const DISCOVERY_PORT := 24566
 const TAG := "cryptid-forest"
-const CAMPAIGN_PATH := "user://campaign.json"
+var campaign_path := "user://campaign.json"   # test runs with --profile=X use campaign_X.json
 
 var players := {}          # peer id -> {name, level, armor, skills, color}
 var in_game := false
@@ -28,6 +28,8 @@ var _kick_after := {}
 
 
 func _ready() -> void:
+	if Settings.arg("profile") != "":
+		campaign_path = "user://campaign_%s.json" % Settings.arg("profile").validate_filename()
 	status.connect(func(t: String) -> void: last_status = t)
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
@@ -218,8 +220,8 @@ func _set_roster(r: Dictionary) -> void:
 
 # ------------------------------------------------------------ campaign
 func load_campaign() -> Dictionary:
-	if FileAccess.file_exists(CAMPAIGN_PATH):
-		var f := FileAccess.open(CAMPAIGN_PATH, FileAccess.READ)
+	if FileAccess.file_exists(campaign_path):
+		var f := FileAccess.open(campaign_path, FileAccess.READ)
 		var d = JSON.parse_string(f.get_as_text()) if f else null
 		if typeof(d) == TYPE_DICTIONARY and d.has("seed"):
 			return d
@@ -259,7 +261,7 @@ func _set_difficulty(id: String) -> void:
 
 func save_campaign(data: Dictionary) -> void:
 	campaign = data
-	var f := FileAccess.open(CAMPAIGN_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(campaign_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data, "\t"))
 
