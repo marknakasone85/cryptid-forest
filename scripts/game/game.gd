@@ -54,6 +54,9 @@ var _t_ambient := 8.0
 var _t_shot := -1.0
 var _t_exit := -1.0
 var _scare_cd := 0.0
+var fire: FireSystem
+var _whisper_cd := {}         # peer id -> seconds until the trees may call their name again
+var _t_whisper := 5.0
 var _fog_warned := false
 var _wind: AudioStreamPlayer
 var _crickets: AudioStreamPlayer
@@ -89,6 +92,9 @@ func _ready() -> void:
 	world.name = "World"
 	add_child(world)
 	world.build(campaign_seed)
+	fire = FireSystem.new()
+	add_child(fire)
+	fire.setup(self)
 	var lit: Array = c.get("beacons", [])
 	for i in range(mini(lit.size(), world.beacons.size())):
 		if bool(lit[i]):
@@ -205,7 +211,8 @@ func _mark_loaded(id: int) -> void:
 		return
 	var state := {"day": day, "hour": hour, "chapter": chapter, "progress": progress, "flags": flags,
 		"beacons": _beacon_states(), "spots": world.spots.map(func(s): return s["available"]),
-		"doors": world.buildings.map(func(b): return b.door_open)}
+		"doors": world.buildings.map(func(b): return b.door_open),
+		"fire": _fire_states(), "now": now}
 	_world_state.rpc_id(id, state)
 	for cid in creatures:
 		var cr: Creature = creatures[cid]
@@ -232,6 +239,8 @@ func _world_state(s: Dictionary) -> void:
 	for i in range(dr.size()):
 		if bool(dr[i]):
 			(world.buildings[i] as Building).set_door(true)
+	for e in s.get("fire", []):
+		fire.apply_cell(int(e[0]), int(e[1]), float(e[2]) - float(s.get("now", now)) + now)
 	_begin()
 
 
@@ -323,6 +332,10 @@ func _physics_process(delta: float) -> void:
 	for id in flares.keys():
 		if now > float(flares[id]["until"]):
 			_flare_out.rpc(id)
+	_t_whisper -= delta
+	if _t_whisper <= 0.0:
+		_t_whisper = 3.0
+		_whisper_tick()
 
 
 func _advance_time(delta: float) -> void:
@@ -631,6 +644,7 @@ func line_of_sight(a: Vector3, b: Vector3) -> bool:
 ## How many flashlight beams are on this creature's face right now, and from where.
 func light_on(c: Creature) -> Dictionary:
 	var count := 0
+	var who := 0
 	var from := Vector3.ZERO
 	var chest := c.global_position + Vector3(0, float(c.cfg["height"]) * 0.65, 0)
 	for id in players:
@@ -648,7 +662,8 @@ func light_on(c: Creature) -> Dictionary:
 			continue
 		count += 1
 		from = eye
-	return {"count": count, "from": from}
+		who = int(id)
+	return {"count": count, "from": from, "pid": who}
 
 
 ## Fires that monsters won't come near: the town barrel, lit signal fires, flares and torches.
@@ -671,8 +686,12 @@ func fire_zone_at(pos: Vector3, margin: float) -> Dictionary:
 				return {"pos": fp, "r": 9.0}
 	for pid in players:
 		var pl: Player = players[pid]
-		if pl.torch_lit and p2.distance_to(Vector2(pl.global_position.x, pl.global_position.z)) < 4.5 + margin:
+		if (pl.torch_lit or pl.on_fire) and p2.distance_to(Vector2(pl.global_position.x, pl.global_position.z)) < 4.5 + margin:
 			return {"pos": pl.global_position, "r": 4.5}
+	if fire:
+		var bf := fire.burning_at(pos, margin + 1.5)
+		if not bf.is_empty():
+			return bf
 	return {}
 
 
@@ -868,9 +887,10 @@ func on_creature_died(c: Creature, attacker: int) -> void:
 
 
 func on_peek(bid: int, c: Creature) -> void:
+	var b: Building = world.buildings[bid]
+	b.scare(4.0)
 	if local_player == null or _scare_cd > 0.0:
 		return
-	var b: Building = world.buildings[bid]
 	if b.contains(local_player.global_position + Vector3.UP * 0.5) and c.global_position.distance_to(local_player.global_position) < 7.0:
 		_scare_cd = 25.0
 		Sfx.play("jumpscare", -5.0)
@@ -879,23 +899,24 @@ func on_peek(bid: int, c: Creature) -> void:
 
 func on_roof_thump(bid: int) -> void:
 	var b: Building = world.buildings[bid]
+	b.scare(2.0)
 	if local_player and b.contains(local_player.global_position + Vector3.UP * 0.5):
 		local_player.shake = minf(1.0, local_player.shake + 0.35)
 		Mats.dust(self, b.to_global(Vector3(0, b.h - 0.15, 0)), Vector3(b.w * 0.4, 0.05, b.d * 0.4))
 
 
 # ------------------------------------------------------------ requests from players
-func request_hit(cid: int, dmg: float, fire: bool) -> void:
-	_hit.rpc_id(1, cid, dmg, fire)
+func request_hit(cid: int, dmg: float, is_fire: bool, dir: Vector3 = Vector3.ZERO) -> void:
+	_hit.rpc_id(1, cid, dmg, is_fire, dir)
 
 
 @rpc("any_peer", "call_local", "reliable")
-func _hit(cid: int, dmg: float, fire: bool) -> void:
+func _hit(cid: int, dmg: float, is_fire: bool, dir: Vector3) -> void:
 	if not multiplayer.is_server():
 		return
 	var c: Creature = creatures.get(cid)
 	if c and c.state != Creature.DEAD:
-		c.take_hit(dmg, _sender(), fire)
+		c.take_hit(dmg, _sender(), is_fire, dir)
 
 
 func damage_player(pid: int, dmg: float, from: Vector3, knockback: float) -> void:
@@ -995,7 +1016,7 @@ func _spot_req(id: int) -> void:
 			loot = {"scrap": randi_range(1, 2), "cloth": randi_range(0, 1)}
 		"crate":
 			var table := [["ammo_357", 6], ["ammo_12ga", 4], ["battery", 1], ["bandage", 1], ["beans", 1],
-				["cloth", 2], ["scrap", 1], ["lamp_oil", 1], ["water_bottle", 1], ["arrows", 3], ["jerky", 1]]
+				["cloth", 2], ["scrap", 1], ["lamp_oil", 1], ["water_bottle", 1], ["arrows", 3], ["jerky", 1], ["molotov", 1]]
 			for i in range(randi_range(2, 3)):
 				var e: Array = table[randi() % table.size()]
 				loot[e[0]] = int(loot.get(e[0], 0)) + int(e[1])
@@ -1127,6 +1148,10 @@ func _flare(id: int, path: PackedVector3Array, burn: float) -> void:
 	for i in range(1, path.size()):
 		tw.tween_property(node, "global_position", path[i], 0.05)
 	flares[id] = {"pos": path[path.size() - 1], "lands": now + travel, "until": now + travel + burn, "node": node}
+	var land := path[path.size() - 1]
+	tw.tween_callback(func() -> void:
+		if multiplayer.is_server() and randf() < 0.6:
+			fire.ignite_area(land, 1.4, 0, false, false))
 	Sfx.play_at("ignite", path[0], -4.0, 1.6, 40.0)
 
 
@@ -1167,6 +1192,161 @@ func _rock(path: PackedVector3Array) -> void:
 	tw.tween_callback(node.queue_free)
 
 
+# ------------------------------------------------------------ fire
+func _fire_states() -> Array:
+	var out: Array = []
+	for i in range(fire.cells.size()):
+		var c: Dictionary = fire.cells[i]
+		if int(c["state"]) != 0:
+			out.append([i, int(c["state"]), float(c["until"])])
+	return out
+
+
+@rpc("authority", "call_local", "reliable")
+func _fire_cell(id: int, state: int, until: float) -> void:
+	fire.apply_cell(id, state, until)
+
+
+@rpc("authority", "call_local", "reliable")
+func _ground_fire(p: Vector3, r: float, dur: float) -> void:
+	fire.add_ground_visual(p, r, dur)
+
+
+## Host: set a player on fire (their own computer runs the burning).
+func burn_player(pid: int, secs: float) -> void:
+	if players.has(pid):
+		_burn.rpc_id(pid, secs)
+
+
+@rpc("authority", "call_local", "reliable")
+func _burn(secs: float) -> void:
+	if local_player:
+		local_player.ignite(secs)
+
+
+func request_molotov(path: PackedVector3Array) -> void:
+	_molotov_req.rpc_id(1, path)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _molotov_req(path: PackedVector3Array) -> void:
+	if multiplayer.is_server() and path.size() >= 2:
+		_molotov.rpc(path, _sender())
+
+
+@rpc("authority", "call_local", "reliable")
+func _molotov(path: PackedVector3Array, by: int) -> void:
+	var node := Node3D.new()
+	add_child(node)
+	node.global_position = path[0]
+	Mats.cyl(node, 0.035, 0.045, 0.22, Vector3.ZERO, Mats.solid(Color(0.25, 0.45, 0.25, 1.0), 0.1, 0.2), Vector3(0.6, 0, 0.4), 8)
+	var wick := Mats.fire(node, 0.25, true)
+	wick.position = Vector3(0, 0.14, 0)
+	var tw := node.create_tween()
+	for i in range(1, path.size()):
+		tw.tween_property(node, "global_position", path[i], 0.05)
+	var end := path[path.size() - 1]
+	tw.tween_callback(func() -> void:
+		Sfx.play_at("snap", end, 6.0, 1.8, 50.0)
+		Sfx.play_at("ignite", end, 8.0, 0.8, 90.0)
+		Mats.fireball(self, end)
+		if multiplayer.is_server():
+			fire.ignite_area(end, 3.6, by)
+			fire.add_ground_fire(end, 3.4, 14.0)
+			for cid in creatures:
+				(creatures[cid] as Creature).hear_noise(end, 35.0)
+		node.queue_free())
+
+
+func request_ignite(at: Vector3) -> void:
+	_ignite_req.rpc_id(1, at)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _ignite_req(at: Vector3) -> void:
+	if multiplayer.is_server():
+		var p: Player = players.get(_sender())
+		if p and p.global_position.distance_to(at) < 4.0:
+			fire.ignite_area(at, 0.8, _sender(), false, false)
+
+
+# ------------------------------------------------------------ fear
+const WHISPERS := [
+	"...%s...",
+	"%s... over here...",
+	"%s, help me... please...",
+	"Come out, %s. I won't hurt you.",
+	"I can see you, %s.",
+	"%s... why did you leave me out here?",
+]
+
+
+## Host: at night the trees sometimes call a player by name. If a friend is playing, the voice may be
+## the friend's: the hungry one listens, and learns.
+func _whisper_tick() -> void:
+	if daylight > 0.25:
+		return
+	for pid in players:
+		var p: Player = players[pid]
+		var cd := float(_whisper_cd.get(pid, 0.0 if Settings.has_arg("whisper-test") else randf_range(20.0, 60.0))) - 3.0
+		_whisper_cd[pid] = cd
+		if cd > 0.0 or not p.alive() or p.in_building or world.in_town(p.global_position, 10.0):
+			continue
+		var stalker: Creature = null
+		for cid in creatures:
+			var c: Creature = creatures[cid]
+			if c.group == "stalker" and c.state != Creature.DEAD and c.global_position.distance_to(p.global_position) < 90.0:
+				stalker = c
+				break
+		if stalker == null and randf() > 0.3:
+			continue
+		_whisper_cd[pid] = randf_range(50.0, 110.0)
+		# the voice comes from out in the dark: from the stalker if it's lurking at a distance,
+		# otherwise from the trees behind you
+		var behind := p.look_dir()
+		behind.y = 0.0
+		var src := p.global_position - behind.normalized() * 28.0
+		if stalker and stalker.global_position.distance_to(p.global_position) > 15.0 \
+				and stalker.state != Creature.CHASE and stalker.state != Creature.ATTACK:
+			src = stalker.global_position
+		var friend := 0
+		if players.size() > 1 and randf() < 0.5:
+			var others: Array = players.keys().filter(func(k): return k != pid)
+			friend = int(others[randi() % others.size()])
+		_whisper.rpc_id(pid, src, randi() % WHISPERS.size(), friend)
+
+
+@rpc("authority", "call_local", "reliable")
+func _whisper(src: Vector3, line: int, friend: int) -> void:
+	if local_player == null:
+		return
+	var me := local_player.player_name
+	Sfx.play_at("breath", src + Vector3.UP * 1.5, 6.0, 0.55, 60.0)
+	if Settings.has_arg("probe"):
+		print("WHISPER line=", line, " friend=", friend, " dist=", snappedf(src.distance_to(local_player.global_position), 0.1))
+	if friend != 0 and players.has(friend):
+		var fname := (players[friend] as Player).player_name
+		hud.message("It sounds like %s, out in the trees:  \"%s! Over here, quick!\"" % [fname, me], Color(0.85, 0.3, 0.3), 6.0)
+	else:
+		hud.message("A voice from the trees:  \"%s\"" % (WHISPERS[line % WHISPERS.size()] % me), Color(0.85, 0.3, 0.3), 6.0)
+
+
+## A stalker breaks cover and charges at close range.
+func on_lunge(target: int) -> void:
+	if local_player and target == local_player.peer_id and _scare_cd <= 0.0:
+		_scare_cd = 40.0
+		Sfx.play("jumpscare", -3.0)
+		hud.jumpscare()
+		local_player.shake = minf(1.0, local_player.shake + 0.6)
+
+
+## Your flashlight just landed on something that was watching you.
+func on_revealed(pid: int) -> void:
+	if local_player and pid == local_player.peer_id:
+		Sfx.play("sting", -2.0)
+		local_player.shake = minf(1.0, local_player.shake + 0.3)
+
+
 # ------------------------------------------------------------ test helpers (command-line flags)
 func _debug_spawns() -> void:
 	if Settings.has_arg("spawn") and local_player:
@@ -1188,6 +1368,37 @@ func _debug_spawns() -> void:
 				c.frozen = true
 				c.yaw = atan2(-fwd.x, -fwd.z)
 				c.rotation.y = c.yaw
+	if Settings.has_arg("molotov-test") and local_player:
+		# after a few seconds, lob a molotov at the nearest monster
+		get_tree().create_timer(float(Settings.arg("molotov-test")), true).timeout.connect(func() -> void:
+			var best: Creature = null
+			for cid in creatures:
+				var c: Creature = creatures[cid]
+				if c.group != "prey" and (best == null or c.global_position.distance_to(local_player.global_position) < best.global_position.distance_to(local_player.global_position)):
+					best = c
+			if best:
+				var a := local_player.eye_pos()
+				var b := best.global_position + Vector3.UP * 0.5
+				var pts := PackedVector3Array()
+				for i in range(13):
+					var k := i / 12.0
+					pts.append(a.lerp(b, k) + Vector3(0, 3.0 * k * (1.0 - k), 0))
+				request_molotov(pts))
+	if Settings.has_arg("hit-test") and local_player:
+		# simulated gunshots at the nearest creature, once a second
+		var tmr := Timer.new()
+		tmr.wait_time = 1.0
+		tmr.autostart = true
+		add_child(tmr)
+		tmr.timeout.connect(func() -> void:
+			var best: Creature = null
+			for cid in creatures:
+				var c: Creature = creatures[cid]
+				if c.state != Creature.DEAD and (best == null or c.global_position.distance_to(local_player.global_position) < best.global_position.distance_to(local_player.global_position)):
+					best = c
+			if best:
+				var dir := (best.global_position - local_player.global_position).normalized()
+				best.take_hit(float(Settings.arg("hit-test")), local_player.peer_id, false, dir))
 	if Settings.has_arg("flashlight") and local_player:
 		local_player.flashlight_on = true
 	if Settings.has_arg("rich"):

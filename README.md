@@ -43,6 +43,7 @@ Each player's character (level, skills, money, gear, inventory) is saved on thei
 | F | Flashlight (swaps in a fresh battery when it's dead) |
 | E | Interact: talk, open doors, search, skin a kill, drink from the creek, revive a friend |
 | G | Throw a road flare (fire: monsters keep away) |
+| V | Throw a molotov (sets monsters and dry brush alight) |
 | T | Throw a rock (a noise that draws monsters away from you) |
 | H | Quick heal (bandage or first-aid kit) |
 | Tab / I | Pack: inventory, gear, skills |
@@ -66,6 +67,11 @@ The host picks it in the lobby. It's saved with the campaign and can be changed 
 - **Money**: sell furs, hides, meat and monster trophies to Mae at the trading post. Buy guns, ammo and
   armor from Hank.
 - **Workbenches** in cabins craft torches, spears, a bow, arrows, bandages, flares, and cook meat.
+- **Fire is your best weapon, and it doesn't take sides.** Craft molotovs (lamp oil + cloth) and throw
+  them with V, or hold E with a torch to set a thicket alight. Burning monsters run screaming (the
+  wendigo's heart of ice makes fire hurt it twice as much). Dry brush spreads the flames, which keeps
+  monsters back but burns you too. Jump in the creek to put yourself out.
+- **At night the trees may call your name**, sometimes in a friend's voice. It isn't them.
 - **Monsters fear light and fire.** Hold your flashlight beam on their face, carry a torch, throw a
   flare, or stay near the town's lights and lit signal fires.
 - **Fool the big ones.** They hunt by sight, sound and scent. Turn your light off, crouch, hide in the

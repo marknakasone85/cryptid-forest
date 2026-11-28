@@ -17,6 +17,7 @@ const FLAG_HIDDEN := 16
 const FLAG_WATER := 32
 const FLAG_TORCH := 64
 const FLAG_INSIDE := 128
+const FLAG_BURN := 256
 
 var peer_id := 1
 var game: Game
@@ -43,6 +44,10 @@ var hidden := false
 var in_water := false
 var in_building := false
 var torch_lit := false
+var on_fire := false
+var burn_t := 0.0
+var _burn_fx: Node3D
+var _burn_flash := 0.0
 var weapon_id := "knife"
 var slot := 0
 var mag := 0
@@ -455,6 +460,8 @@ func _local_physics(delta: float) -> void:
 			_throw_flare()
 		if Input.is_action_just_pressed("throw_rock"):
 			_throw_rock()
+		if Input.is_action_just_pressed("throw_molotov"):
+			_throw_molotov()
 		if Input.is_action_just_pressed("quick_heal"):
 			_quick_heal()
 		for i in range(4):
@@ -514,6 +521,19 @@ func _survival(delta: float) -> void:
 			Profile.remove_weapon("torch")
 			game.hud.message("Your torch sputters out.")
 			refresh_loadout()
+	if burn_t > 0.0:
+		burn_t -= delta
+		_hurt_self(GameData.BURN_DPS_PLAYER * delta * (1.0 - GameData.armor_reduction(summary) * 0.5))
+		_burn_flash -= delta
+		if _burn_flash <= 0.0:
+			_burn_flash = 0.5
+			game.hud.hurt_flash(0.25)
+			shake = minf(1.0, shake + 0.1)
+		if in_water:
+			burn_t = 0.0
+			Sfx.play("hiss", -2.0, 0.6)
+			game.hud.message("The creek puts the flames out.", Color(0.6, 0.85, 1.0))
+	on_fire = burn_t > 0.0
 	if downed:
 		bleed -= delta
 		if bleed <= 0.0:
@@ -551,6 +571,8 @@ func _flags() -> int:
 		f |= FLAG_TORCH
 	if in_building:
 		f |= FLAG_INSIDE
+	if on_fire:
+		f |= FLAG_BURN
 	return f
 
 
@@ -676,12 +698,15 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 				if weapon_id == "shotgun":
 					falloff = clampf(1.3 - origin.distance_to(end) / 25.0, 0.25, 1.0)
 				hits[c.cid] = float(hits.get(c.cid, 0.0)) + dmg * falloff
-				Mats.blood(game, end)
+				if i < 3:
+					Mats.gore(game, end, dir, 0.9)
 			elif i < 3:
 				Mats.spark(game, end, Color(1.0, 0.8, 0.5), 5)
 		ends.append(end)
 	for cid in hits:
-		game.request_hit(int(cid), float(hits[cid]), false)
+		game.request_hit(int(cid), float(hits[cid]), false, -b.z)
+	if not hits.is_empty():
+		Sfx.play("hit", -9.0, rng.randf_range(1.1, 1.3))
 	var kick := float(w["recoil"]) * (0.6 if ads else 1.0) * (1.0 - 0.15 * marks)
 	pitch = clampf(pitch + kick, -1.45, 1.45)
 	yaw += rng.randf_range(-0.35, 0.35) * kick
@@ -730,9 +755,9 @@ func _melee(w: Dictionary) -> void:
 			var hit := space.intersect_ray(q)
 			if not hit.is_empty() and hit["collider"] is Creature:
 				var c: Creature = hit["collider"]
-				game.request_hit(c.cid, dmg, is_fire)
+				game.request_hit(c.cid, dmg, is_fire, dir)
 				Sfx.play("hit", -2.0, rng.randf_range(0.9, 1.1))
-				Mats.blood(game, hit["position"])
+				Mats.gore(game, hit["position"], dir, 0.8)
 				shake = minf(1.0, shake + 0.15)
 				return
 	)
@@ -765,6 +790,15 @@ func _throw_flare() -> void:
 		return
 	Sfx.play("swing", -6.0, 0.8)
 	game.request_flare(_throw_path(13.0))
+
+
+func _throw_molotov() -> void:
+	if not Profile.take_item("molotov", 1):
+		game.hud.message("No molotovs. Craft them at a workbench: lamp oil + cloth.")
+		return
+	Sfx.play("ignite", -10.0, 1.6)
+	Sfx.play("swing", -4.0, 0.7)
+	game.request_molotov(_throw_path(14.0))
 
 
 func _throw_rock() -> void:
@@ -848,6 +882,11 @@ func _scan() -> void:
 			else:
 				_set_target({"key": "bx", "kind": "none"}, "A signal fire pile. It needs lamp oil to catch (Mae's).")
 			return
+	if weapon_id == "torch":
+		var fuel := game.fire.fuel_near(pos, 1.6)
+		if fuel >= 0:
+			_set_target({"key": "burn%d" % fuel, "kind": "ignite", "id": fuel, "hold": 0.8}, "Hold E  Set the brush alight")
+			return
 	var inside := game.world.building_at(pos + Vector3.UP * 0.5)
 	if inside and inside.has_workbench and inside.workbench_world().distance_to(pos + Vector3.UP) < 2.2:
 		_set_target({"key": "wb", "kind": "workbench"}, "E  Use the workbench")
@@ -872,6 +911,8 @@ func _do_interact() -> void:
 			if Profile.take_item("lamp_oil", 1):
 				game.request_beacon(int(target["id"]))
 		"workbench": game.hud.open_workbench()
+		"ignite":
+			game.request_ignite(game.fire.cells[int(target["id"])]["pos"])
 		"door": game.request_door(int(target["id"]))
 		"drink":
 			thirst = minf(100.0, thirst + 30.0)
@@ -880,6 +921,29 @@ func _do_interact() -> void:
 
 
 # ------------------------------------------------------------ damage & status
+## Called by the host when you're standing in flames (or a burning bear swiped you).
+func ignite(secs: float) -> void:
+	if downed or not is_local:
+		return
+	if burn_t <= 0.0:
+		Sfx.play("ignite", -2.0, 1.3)
+		Sfx.play("hurt", 0.0, 1.2)
+		game.hud.message("You're on fire! Get to the creek or wait it out.", Color(1.0, 0.45, 0.2), 4.0)
+	burn_t = maxf(burn_t, secs)
+
+
+func _update_burn_fx(parent: Node3D, at: Vector3, size: float) -> void:
+	var want := on_fire and not downed
+	if want and _burn_fx == null:
+		_burn_fx = Mats.fire(parent, size, true)
+		_burn_fx.position = at
+	elif not want and _burn_fx:
+		_burn_fx.queue_free()
+		_burn_fx = null
+	if _burn_fx:
+		Mats.flicker(_burn_fx, Time.get_ticks_msec() * 0.001)
+
+
 func take_damage(amount: float, from_pos: Vector3, knockback: float) -> void:
 	if downed or not is_local:
 		return
@@ -887,6 +951,7 @@ func take_damage(amount: float, from_pos: Vector3, knockback: float) -> void:
 	hp -= dmg
 	shake = minf(1.0, shake + 0.35 + dmg / 60.0)
 	game.hud.hurt_flash(clampf(dmg / 35.0, 0.2, 1.0))
+	Mats.gore(game, global_position + Vector3.UP, (global_position - from_pos).normalized(), clampf(dmg / 30.0, 0.6, 1.5))
 	Sfx.play("hurt", -2.0, rng.randf_range(0.9, 1.1))
 	var away := global_position - from_pos
 	away.y = 0.0
@@ -972,6 +1037,7 @@ func _state(pos: Vector3, y: float, p: float, flags: int, wid: String) -> void:
 	in_water = flags & FLAG_WATER != 0
 	torch_lit = flags & FLAG_TORCH != 0
 	in_building = flags & FLAG_INSIDE != 0
+	on_fire = flags & FLAG_BURN != 0
 	if wid != net_weapon:
 		net_weapon = wid
 		_set_held(wid)
@@ -1023,6 +1089,7 @@ func _remote_physics(delta: float) -> void:
 	_speed = lerpf(_speed, flat.length() / maxf(delta, 0.001), 0.2)
 	_prev_pos = global_position
 	flashlight.visible = flashlight_on
+	_update_burn_fx(body_root, Vector3(0, 1.0, 0), 1.0)
 	head.position.y = lerpf(head.position.y, (CROUCH_EYE if crouching else EYE_H) if not downed else DOWNED_EYE, k)
 	_anim_phase += _speed * delta * 2.4
 	if downed:
@@ -1098,6 +1165,7 @@ func _local_view(delta: float) -> void:
 	else:
 		camera.rotation.z = lerpf(camera.rotation.z, 0.0, delta * 6.0)
 	# flashlight flicker when the battery is low
+	_update_burn_fx(camera, Vector3(0.0, -0.75, -0.6), 0.7)
 	flashlight.visible = flashlight_on
 	if flashlight_on:
 		var e := 4.5
