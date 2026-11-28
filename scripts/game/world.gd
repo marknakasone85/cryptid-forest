@@ -85,6 +85,14 @@ func _plan_layout() -> void:
 		_pad_list.append([c, 10.0])
 
 
+## Gentle enough ground that you can walk up and stand there (no woodpiles on cliffs).
+func _standable(x: float, z: float) -> bool:
+	for o: Vector2 in [Vector2.ZERO, Vector2(2.5, 0), Vector2(-2.5, 0), Vector2(0, 2.5), Vector2(0, -2.5)]:
+		if terrain.normal_at(x + o.x, z + o.y).y < 0.85:
+			return false
+	return true
+
+
 func _clear(x: float, z: float, extra: float = 0.0) -> bool:
 	var p := Vector2(x, z)
 	for pd in _pad_list:
@@ -802,7 +810,7 @@ func _scatter_spots() -> void:
 		tries += 1
 		var x := rng.randf_range(-half, half)
 		var z := rng.randf_range(-half, half)
-		if not _clear(x, z, 1.0) or in_town(Vector3(x, 0, z), 10.0):
+		if not _clear(x, z, 1.0) or in_town(Vector3(x, 0, z), 10.0) or not _standable(x, z):
 			continue
 		_add_spot("wood", Vector3(x, terrain.sample(x, z), z))
 		n += 1

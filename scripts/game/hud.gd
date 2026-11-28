@@ -520,9 +520,9 @@ func _build() -> void:
 	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(prompt_label)
 	_place(prompt_label, Control.PRESET_CENTER, -340, 36, 340, 66)
-	prompt_bar = _bar(ACCENT, 180, 7)
+	prompt_bar = _bar(ACCENT, 260, 14)
 	root.add_child(prompt_bar)
-	_place(prompt_bar, Control.PRESET_CENTER, -90, 72, 90, 79)
+	_place(prompt_bar, Control.PRESET_CENTER, -130, 72, 130, 86)
 	hidden_label = _label("HIDDEN IN THE BRUSH", 16, GOOD)
 	hidden_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(hidden_label)

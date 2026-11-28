@@ -114,6 +114,13 @@ goals regardless of answers; click-anywhere dialogue; a truly easy Easy mode (st
 no lamp oil or deer hide needed, monsters slower to spot you and quicker to flee light); chapter select to
 replay any reached chapter without touching the main save. Strategy stays in Normal and Hard.
 
+### Update 1.3 — "Tap to search" (done)
+Searching, butchering, lighting signal fires, reviving and drinking were broken: the interaction scan
+reset the hold timer ten times a second, so the bar never filled. Now you tap E once and the bar fills by
+itself while you stay close (walking away cancels). Times are shorter (search 0.9 s, butcher 1.5 s, signal
+fire 2 s, revive 3 s), Easy is 40% quicker, search reach is 3 m, and woodpiles are never placed on
+slopes too steep to stand on. `--search-test` walks up to one of each and taps E once.
+
 ### Milestone 2 — "Deeper Woods"
 More regions (high ridges, mines, hollows), stages 2–3 (weeks), wandering traders, traps, campfire
 cooking, sickness from untreated water, rain and storms. New creatures, in the researched priority

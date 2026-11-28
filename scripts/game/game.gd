@@ -264,6 +264,8 @@ func _begin() -> void:
 		hud.message("Replaying this chapter. Your main campaign is safe.", Color(0.7, 0.9, 1.0), 8.0)
 	if multiplayer.is_server():
 		_debug_spawns()
+	if Settings.has_arg("search-test") and local_player:
+		_search_test()  # runs on joiners too
 
 
 func snapshot() -> Dictionary:
@@ -1532,6 +1534,60 @@ func _debug_spawns() -> void:
 		Profile.add_item("lamp_oil", 3)
 		local_player.refresh_loadout()
 		local_player.equip_slot(1)
+
+
+## Walks up to one of each searchable thing (and a signal fire), taps E once, lets go,
+## and checks it finished, like a kid who doesn't know to hold the key.
+func _search_test() -> void:
+	var targets := []
+	var seen := {}
+	for s in world.spots:
+		if not seen.has(s["kind"]):
+			seen[s["kind"]] = true
+			targets.append(["spot", s])
+	if not world.beacons.is_empty():
+		targets.append(["beacon", world.beacons[0]])
+		if diff_id != "easy" and Profile.count("lamp_oil") == 0:
+			Profile.add_item("lamp_oil", 1)
+	var t := 3.0
+	for e in targets:
+		var d: Dictionary = e[1]
+		var at: Vector3 = d["pos"]
+		get_tree().create_timer(t, true).timeout.connect(func() -> void:
+			local_player.global_position = at + Vector3(1.0, 0.6, 0.0)
+			local_player.velocity = Vector3.ZERO)
+		get_tree().create_timer(t + 0.6, true).timeout.connect(func() -> void:
+			print("SEARCHTEST at %s: prompt='%s' (%.1f m away)" % [e[0], local_player.interact_text, local_player.global_position.distance_to(at)])
+			Input.action_press("interact"))
+		get_tree().create_timer(t + 0.65, true).timeout.connect(func() -> void:
+			Input.action_release("interact"))
+		get_tree().create_timer(t + 1.2, true).timeout.connect(func() -> void:
+			print("SEARCHTEST   filling after letting go: %d%% (%.1f m away, prompt='%s', water=%s)" % [int(local_player.interact_progress * 100.0),
+				local_player.global_position.distance_to(at), local_player.interact_text, world.is_water(at)]))
+		get_tree().create_timer(t + 3.2, true).timeout.connect(func() -> void:
+			var done: bool = (not d["available"]) if e[0] == "spot" else bool(d["lit"])
+			var label: String = str(d["kind"]) if e[0] == "spot" else "signal fire"
+			print("SEARCHTEST %s %s" % ["PASS" if done else "FAIL", label]))
+		t += 4.0
+	if not multiplayer.is_server():
+		return
+	# butcher a deer: drop one dead at your feet, tap E once
+	get_tree().create_timer(t, true).timeout.connect(func() -> void:
+		var deer := spawn_creature("deer", local_player.global_position + local_player.look_dir() * 1.5)
+		deer.take_hit(9999.0, local_player.peer_id, false, local_player.look_dir())
+		get_tree().create_timer(1.0, true).timeout.connect(func() -> void:
+			print("SEARCHTEST at deer: prompt='%s'" % local_player.interact_text)
+			Input.action_press("interact")
+			get_tree().create_timer(0.05, true).timeout.connect(func() -> void: Input.action_release("interact")))
+		var cid := deer.cid
+		var items_before := Profile.items.duplicate()
+		get_tree().create_timer(4.0, true).timeout.connect(func() -> void:
+			var done := not creatures.has(cid) or (creatures[cid] as Creature).harvested
+			print("SEARCHTEST %s deer (pack before %s, after %s)" % ["PASS" if done else "FAIL", items_before, Profile.items])))
+	var woods := 0
+	for sp in world.spots:
+		woods += 1 if sp["kind"] == "wood" else 0
+	print("SEARCHTEST woodpiles on the map: %d" % woods)
 
 
 func _take_shot() -> void:

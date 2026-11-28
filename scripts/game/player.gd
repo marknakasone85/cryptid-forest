@@ -101,6 +101,8 @@ var scan_t := 0.0
 var env_t := 0.0
 var cur_eye := EYE_H
 var hold_t := 0.0
+var hold_on := false
+var _hold_key := ""
 var target := {}
 var fall_speed := 0.0
 var stamina_lock := 0.0
@@ -816,31 +818,45 @@ func _interaction(delta: float, act: bool) -> void:
 		scan_t = 0.1
 		_scan()
 	if target.is_empty() or not act:
-		hold_t = 0.0
-		interact_progress = 0.0
+		_cancel_hold()
 		if downed:
 			interact_text = ""
 		return
+	var key := str(target.get("key", ""))
+	if key != _hold_key:
+		_cancel_hold()
 	if target.has("hold"):
+		# Tap E once and the bar fills by itself while you stay close. Walking away cancels it.
 		if Input.is_action_pressed("interact"):
+			hold_on = true
+			_hold_key = key
+		if hold_on:
 			hold_t += delta
 			interact_progress = clampf(hold_t / float(target["hold"]), 0.0, 1.0)
 			if hold_t >= float(target["hold"]):
-				hold_t = 0.0
-				interact_progress = 0.0
+				_cancel_hold()
 				_do_interact()
 				scan_t = 0.0
-		else:
-			hold_t = 0.0
-			interact_progress = 0.0
 	elif Input.is_action_just_pressed("interact"):
 		_do_interact()
 		scan_t = 0.0
 
 
+func _cancel_hold() -> void:
+	hold_on = false
+	_hold_key = ""
+	hold_t = 0.0
+	interact_progress = 0.0
+
+
+## How long a "press E" action takes. Easy mode is quicker.
+func _hold(secs: float) -> float:
+	return secs * (0.6 if game.diff_id == "easy" else 1.0)
+
+
 func _set_target(t: Dictionary, text: String) -> void:
-	if target.get("key", "") != t.get("key", ""):
-		hold_t = 0.0
+	# The scan clears the target ten times a second, so never reset the progress here:
+	# _interaction compares keys and only cancels when you've moved to something else.
 	target = t
 	interact_text = text
 
@@ -855,7 +871,7 @@ func _scan() -> void:
 	for id in game.players:
 		var p: Player = game.players[id]
 		if p != self and p.downed and p.global_position.distance_to(pos) < 2.4:
-			_set_target({"key": "rev%d" % id, "kind": "revive", "id": id, "hold": 4.0 * medic}, "Hold E  Revive %s" % p.player_name)
+			_set_target({"key": "rev%d" % id, "kind": "revive", "id": id, "hold": _hold(3.0 * medic)}, "Press E  Revive %s" % p.player_name)
 			return
 	for nid in game.world.npcs:
 		var n: Npc = game.world.npcs[nid]
@@ -865,27 +881,27 @@ func _scan() -> void:
 	for cid in game.creatures:
 		var c: Creature = game.creatures[cid]
 		if c.state == Creature.DEAD and not c.harvested and c.global_position.distance_to(pos) < 2.8:
-			_set_target({"key": "c%d" % cid, "kind": "harvest", "id": cid, "hold": 2.2}, "Hold E  Skin and butcher the %s" % str(c.cfg["name"]).to_lower())
+			_set_target({"key": "c%d" % cid, "kind": "harvest", "id": cid, "hold": _hold(1.5)}, "Press E  Skin and butcher the %s" % str(c.cfg["name"]).to_lower())
 			return
 	for s in game.world.spots:
-		if s["available"] and (s["pos"] as Vector3).distance_to(pos) < 2.3:
-			var texts := {"wood": "Hold E  Gather firewood", "crate": "Hold E  Search the supply crate",
-				"scrap": "Hold E  Scavenge the junk pile", "journal": "Hold E  Search the hikers' camp"}
-			_set_target({"key": "s%d" % s["id"], "kind": "spot", "id": s["id"], "hold": 1.4}, texts.get(s["kind"], "Hold E  Search"))
+		if s["available"] and (s["pos"] as Vector3).distance_to(pos) < 3.0:
+			var texts := {"wood": "Press E  Gather firewood", "crate": "Press E  Search the supply crate",
+				"scrap": "Press E  Scavenge the junk pile", "journal": "Press E  Search the hikers' camp"}
+			_set_target({"key": "s%d" % s["id"], "kind": "spot", "id": s["id"], "hold": _hold(0.9)}, texts.get(s["kind"], "Press E  Search"))
 			return
 	for i in range(game.world.beacons.size()):
 		var b: Dictionary = game.world.beacons[i]
 		if not b["lit"] and (b["pos"] as Vector3).distance_to(pos) < 3.6:
 			if Profile.count("lamp_oil") > 0 or game.diff_id == "easy":
 				var fk := 1.0 - 0.2 * Profile.skill_rank("firekeeper")
-				_set_target({"key": "b%d" % i, "kind": "beacon", "id": i, "hold": 3.0 * fk}, "Hold E  Douse with lamp oil and light the signal fire")
+				_set_target({"key": "b%d" % i, "kind": "beacon", "id": i, "hold": _hold(2.0 * fk)}, "Press E  Light the signal fire")
 			else:
 				_set_target({"key": "bx", "kind": "none"}, "A signal fire pile. It needs lamp oil to catch (Mae's).")
 			return
 	if weapon_id == "torch":
 		var fuel := game.fire.fuel_near(pos, 1.6)
 		if fuel >= 0:
-			_set_target({"key": "burn%d" % fuel, "kind": "ignite", "id": fuel, "hold": 0.8}, "Hold E  Set the brush alight")
+			_set_target({"key": "burn%d" % fuel, "kind": "ignite", "id": fuel, "hold": _hold(0.5)}, "Press E  Set the brush alight")
 			return
 	var inside := game.world.building_at(pos + Vector3.UP * 0.5)
 	if inside and inside.has_workbench and inside.workbench_world().distance_to(pos + Vector3.UP) < 2.2:
@@ -897,7 +913,7 @@ func _scan() -> void:
 			_set_target({"key": "d%d" % bl.bid, "kind": "door", "id": bl.bid}, "E  %s the door" % ("Close" if bl.door_open else "Open"))
 			return
 	if game.survival_on and game.world.near_water(pos):
-		_set_target({"key": "water", "kind": "drink", "hold": 1.0}, "Hold E  Drink from the creek")
+		_set_target({"key": "water", "kind": "drink", "hold": _hold(0.6)}, "Press E  Drink from the creek")
 
 
 func _do_interact() -> void:

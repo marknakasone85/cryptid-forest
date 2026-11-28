@@ -9,6 +9,7 @@ signal player_left(id: int)
 
 const GAME_PORT := 24565
 const DISCOVERY_PORT := 24566
+
 const TAG := "cryptid-forest"
 var campaign_path := "user://campaign.json"   # test runs with --profile=X use campaign_X.json
 
@@ -53,12 +54,17 @@ func my_id() -> int:
 
 
 # ------------------------------------------------------------ host / join / leave
+## --port=N runs a test copy beside a real game that is already hosting on this Mac.
+func game_port() -> int:
+	return int(Settings.arg("port", str(GAME_PORT)))
+
+
 func host_game() -> String:
 	leave(false)
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(GAME_PORT, GameData.MAX_PLAYERS - 1)
+	var err := peer.create_server(game_port(), GameData.MAX_PLAYERS - 1)
 	if err != OK:
-		return "Couldn't host: port %d is busy. Is another game already hosting on this computer?" % GAME_PORT
+		return "Couldn't host: port %d is busy. Is another game already hosting on this computer?" % game_port()
 	multiplayer.multiplayer_peer = peer
 	_session = str(randi())
 	players = {1: _entry(Profile.summary(), 0)}
@@ -75,7 +81,7 @@ func join_game(ip: String) -> String:
 	if ip == "":
 		return "Type the host's address first (it's shown in their lobby)."
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_client(ip, GAME_PORT)
+	var err := peer.create_client(ip, game_port())
 	if err != OK:
 		return "Couldn't start connecting to %s." % ip
 	multiplayer.multiplayer_peer = peer

@@ -47,7 +47,7 @@ Each player's character (level, skills, money, gear, inventory) is saved on thei
 | R | Reload |
 | 1-4, mouse wheel | Weapon slots |
 | F | Flashlight (swaps in a fresh battery when it's dead) |
-| E | Interact: talk, open doors, search, skin a kill, drink from the creek, revive a friend |
+| E | Interact: talk, open doors, search, skin a kill, drink from the creek, revive a friend. Tap it once: the bar fills by itself while you stay close |
 | G | Throw a road flare (fire: monsters keep away) |
 | V | Throw a molotov (sets monsters and dry brush alight) |
 | T | Throw a rock (a noise that draws monsters away from you) |
@@ -89,7 +89,7 @@ the main campaign.
   armor from Hank.
 - **Workbenches** in cabins craft torches, spears, a bow, arrows, bandages, flares, and cook meat.
 - **Fire is your best weapon, and it doesn't take sides.** Craft molotovs (lamp oil + cloth) and throw
-  them with V, or hold E with a torch to set a thicket alight. Burning monsters run screaming (the
+  them with V, or press E with a torch to set a thicket alight. Burning monsters run screaming (the
   wendigo's heart of ice makes fire hurt it twice as much). Dry brush spreads the flames, which keeps
   monsters back but burns you too. Jump in the creek to put yourself out.
 - **At night the trees may call your name**, sometimes in a friend's voice. It isn't them.
@@ -123,7 +123,7 @@ Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
 `--solo` (host and start), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
 save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0`,
 `--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
-`--difficulty=easy|normal|hard`, `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--exit-after=S`, `--seed=N`.
+`--difficulty=easy|normal|hard`, `--search-test` (taps E once at each kind of search spot and prints PASS/FAIL), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--exit-after=S`, `--seed=N`.
 
 ## License
 
