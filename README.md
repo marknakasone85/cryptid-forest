@@ -7,6 +7,12 @@ See [DESIGN.md](DESIGN.md) for the full vision and the milestone roadmap.
 
 ## Play
 
+**Easiest, on any Mac:** download `CryptidForest-mac.zip` from the
+[Releases page](https://github.com/marknakasone85/cryptid-forest/releases) and follow [INSTALL.md](INSTALL.md).
+No Godot needed.
+
+**From this folder:**
+
 - **Double-click `Play Cryptid Forest.command`** (first time: right-click > Open, because macOS asks
   about scripts downloaded or created on this Mac), or
 - run `godot --path .` in this folder, or
