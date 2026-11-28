@@ -295,17 +295,17 @@ static func blood(scene: Node3D, pos: Vector3) -> void:
 	var e := CPUParticles3D.new()
 	e.one_shot = true
 	e.emitting = true
-	e.amount = 14
-	e.lifetime = 0.6
+	e.amount = 26
+	e.lifetime = 0.7
 	e.explosiveness = 1.0
 	var q := QuadMesh.new()
-	q.size = Vector2(0.08, 0.08)
+	q.size = Vector2(0.11, 0.11)
 	q.material = particle_mat(false)
 	e.mesh = q
 	e.direction = Vector3.UP
 	e.spread = 120.0
-	e.initial_velocity_min = 1.0
-	e.initial_velocity_max = 3.0
+	e.initial_velocity_min = 1.5
+	e.initial_velocity_max = 4.5
 	e.gravity = Vector3(0, -9.8, 0)
 	e.color = Color(0.35, 0.02, 0.02)
 	scene.add_child(e)
@@ -339,3 +339,134 @@ static func dust(scene: Node3D, pos: Vector3, area: Vector3) -> void:
 	var tw := e.create_tween()
 	tw.tween_interval(2.0)
 	tw.tween_callback(e.queue_free)
+
+
+# ---------------------------------------------------------------- lasting splatters (blood, scorch marks)
+static var _decals: Array = []
+const MAX_DECALS := 90
+
+
+static func splat_texture() -> Texture2D:
+	if _cache.has("splat"):
+		return _cache["splat"]
+	var n := 128
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(1, 1, 1, 0))
+	var blobs: Array = [[Vector2(64, 64), 26.0]]
+	for i in range(16):
+		var a := randf() * TAU
+		var d := randf_range(8.0, 44.0)
+		blobs.append([Vector2(64, 64) + Vector2(cos(a), sin(a)) * d, randf_range(3.0, 14.0)])
+	for i in range(26):
+		var a := randf() * TAU
+		var d := randf_range(30.0, 60.0)
+		blobs.append([Vector2(64, 64) + Vector2(cos(a), sin(a)) * d, randf_range(1.2, 3.5)])
+	for y in range(n):
+		for x in range(n):
+			var p := Vector2(x, y)
+			var v := 0.0
+			for b in blobs:
+				var c: Vector2 = b[0]
+				var r: float = b[1]
+				v = maxf(v, 1.0 - smoothstep(r * 0.55, r, p.distance_to(c)))
+			if v > 0.0:
+				var shade := 0.7 + 0.3 * v
+				img.set_pixel(x, y, Color(shade, shade, shade, minf(1.0, v * 1.3)))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_cache["splat"] = tex
+	return tex
+
+
+## Paints a splatter onto whatever surface is at `pos`, facing `normal`. Old ones fade away.
+static func decal(scene: Node3D, pos: Vector3, normal: Vector3, size: float, color: Color, life: float = 150.0) -> void:
+	var d := Decal.new()
+	d.texture_albedo = splat_texture()
+	d.size = Vector3(size, 0.7, size)
+	d.modulate = color
+	d.albedo_mix = 1.0
+	d.upper_fade = 0.2
+	d.lower_fade = 0.3
+	d.cull_mask = 1
+	scene.add_child(d)
+	var up := normal.normalized()
+	if up.length() < 0.5:
+		up = Vector3.UP
+	var ref := Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+	var side := up.cross(ref).normalized()
+	var fwd := side.cross(up).normalized()
+	d.global_transform = Transform3D(Basis(side, up, fwd).rotated(up, randf() * TAU), pos + up * 0.05)
+	_decals.append(d)
+	while _decals.size() > MAX_DECALS:
+		var old: Decal = _decals.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
+	var tw := d.create_tween()
+	tw.tween_interval(life)
+	tw.tween_property(d, "modulate:a", 0.0, 20.0)
+	tw.tween_callback(d.queue_free)
+
+
+## Blood on the ground (and on anything behind the hit when `spray_dir` is given).
+static func gore(scene: Node3D, at: Vector3, spray_dir: Vector3 = Vector3.ZERO, amount: float = 1.0) -> void:
+	var space := scene.get_world_3d().direct_space_state
+	var red := Color(0.22, 0.008, 0.008, 0.92)
+	var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.5, at + Vector3.DOWN * 4.0, GameData.L_WORLD)
+	var hit := space.intersect_ray(q)
+	if not hit.is_empty():
+		decal(scene, hit["position"], hit["normal"], randf_range(0.7, 1.3) * amount, red)
+	if spray_dir != Vector3.ZERO:
+		var q2 := PhysicsRayQueryParameters3D.create(at, at + spray_dir.normalized() * 4.5, GameData.L_WORLD | GameData.L_DOOR)
+		var hit2 := space.intersect_ray(q2)
+		if not hit2.is_empty():
+			decal(scene, hit2["position"], hit2["normal"], randf_range(0.6, 1.2) * amount, red)
+	blood(scene, at)
+	if amount > 1.2:
+		blood(scene, at + Vector3.UP * 0.3)
+
+
+static func scorch(scene: Node3D, at: Vector3, size: float) -> void:
+	var space := scene.get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.0, at + Vector3.DOWN * 3.0, GameData.L_WORLD)
+	var hit := space.intersect_ray(q)
+	if not hit.is_empty():
+		decal(scene, hit["position"], hit["normal"], size, Color(0.02, 0.018, 0.015, 0.92), 400.0)
+
+
+static func fireball(scene: Node3D, at: Vector3) -> void:
+	var e := CPUParticles3D.new()
+	e.one_shot = true
+	e.emitting = true
+	e.amount = 60
+	e.lifetime = 0.9
+	e.explosiveness = 0.95
+	var q := QuadMesh.new()
+	q.size = Vector2(0.7, 0.7)
+	q.material = particle_mat(true)
+	e.mesh = q
+	e.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	e.emission_sphere_radius = 0.6
+	e.direction = Vector3.UP
+	e.spread = 70.0
+	e.initial_velocity_min = 2.0
+	e.initial_velocity_max = 6.0
+	e.gravity = Vector3(0, 3.0, 0)
+	var g := Gradient.new()
+	g.set_color(0, Color(1.0, 0.9, 0.5, 1.0))
+	g.add_point(0.3, Color(1.0, 0.45, 0.1, 0.9))
+	g.set_color(g.get_point_count() - 1, Color(0.15, 0.1, 0.08, 0.0))
+	e.color_ramp = g
+	scene.add_child(e)
+	e.global_position = at
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.55, 0.2)
+	l.light_energy = 8.0
+	l.omni_range = 14.0
+	scene.add_child(l)
+	l.global_position = at + Vector3.UP
+	var tw := l.create_tween()
+	tw.tween_property(l, "light_energy", 0.0, 0.8)
+	tw.tween_callback(l.queue_free)
+	var tw2 := e.create_tween()
+	tw2.tween_interval(1.5)
+	tw2.tween_callback(e.queue_free)

@@ -257,10 +257,22 @@ func _furnish() -> void:
 		_solid(Vector3(0.7, 0.5, 0.5), supply_local + Vector3(0, 0.25, 0), Mats.wood(Color(0.45, 0.33, 0.2)))
 
 
+var _scare := 0.0
+
+
+## Something is at the window or on the roof: the lamp stutters and nearly dies.
+func scare(secs: float) -> void:
+	_scare = maxf(_scare, secs)
+
+
 func _process(delta: float) -> void:
 	_t += delta
 	if light:
-		light.light_energy = light_energy * (0.9 + 0.06 * sin(_t * 7.0) + 0.04 * sin(_t * 17.3))
+		var e := light_energy * (0.9 + 0.06 * sin(_t * 7.0) + 0.04 * sin(_t * 17.3))
+		if _scare > 0.0:
+			_scare -= delta
+			e *= 0.05 if fmod(_t * 9.0 + sin(_t * 31.0), 1.0) < 0.55 else 0.6
+		light.light_energy = e
 
 
 # ------------------------------------------------------------ queries

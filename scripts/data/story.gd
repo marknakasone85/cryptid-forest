@@ -226,6 +226,8 @@ const RUMORS := {
 	],
 	"hank_tips": [
 		"Aim down the sights with the right mouse button. Hip-firing is for movies. Breathe out, then squeeze.",
+		"Lamp oil and a rag in a bottle. Light it, throw it (V), then back off. Fire doesn't care whose side you're on.",
+		"Dry laurel goes up like paper. Set the brush alight between you and them, but mind the wind.",
 		"Shotgun loads one shell at a time. Don't wait till it's empty. Top it off when it's quiet.",
 		"The rifle has a scope. Work the bolt after every shot, so count your rounds.",
 		"Things out there hear a gunshot from a long way off. Sometimes the knife is smarter.",

@@ -12,7 +12,9 @@ var buildings: Array = []
 var beacons: Array = []          # {pos, node, fire, lit}
 var locations := {}              # name -> Vector3
 var town_center := Vector3.ZERO
-var bush_grid := {}              # Vector2i -> Array[[Vector2, radius]]
+var bush_grid := {}              # Vector2i -> Array[[Vector2, radius]]  (radius 0 once burnt)
+var bush_cells: Array = []       # fuel for brush fires: {pos, r, chunk, idx, entry}
+var bush_mmis := {}              # chunk key -> MultiMeshInstance3D of thickets (to char them)
 var spots: Array = []            # interactable world spots {id, kind, pos, node, available}
 var npcs := {}                   # npc id -> Npc
 var env: Environment
@@ -617,11 +619,14 @@ func _forest() -> void:
 			var ch: Dictionary = chunks[key]
 			var y := terrain.sample(x, z)
 			var g := Color(rng.randf_range(0.05, 0.08), rng.randf_range(0.12, 0.17), rng.randf_range(0.06, 0.09))
+			var idxs: Array = []
 			for k in range(rng.randi_range(2, 4)):
 				var off := Vector3(rng.randf_range(-1.1, 1.1), 0, rng.randf_range(-1.1, 1.1))
 				var s := rng.randf_range(0.8, 1.3)
+				idxs.append(ch["bush"].size())
 				ch["bush"].append([Transform3D(Basis().scaled(Vector3(s, s * 0.75, s)), Vector3(x, y + s * 0.45, z) + off), g])
-			_add_bush(Vector2(x, z), 1.9)
+			var entry := _add_bush(Vector2(x, z), 1.9)
+			bush_cells.append({"pos": Vector3(x, y, z), "r": 1.9, "chunk": key, "idx": idxs, "entry": entry})
 	for i in range(2200):
 		var x := rng.randf_range(-half, half)
 		var z := rng.randf_range(-half, half)
@@ -729,6 +734,8 @@ func _forest() -> void:
 			mmi.visibility_range_end = ranges[kind]
 			mmi.visibility_range_end_margin = 20.0
 			add_child(mmi)
+			if kind == "bush":
+				bush_mmis[key] = mmi
 
 
 func _pick(weights: Array) -> int:
@@ -740,11 +747,23 @@ func _pick(weights: Array) -> int:
 	return weights.size() - 1
 
 
-func _add_bush(p: Vector2, r: float) -> void:
+func _add_bush(p: Vector2, r: float) -> Array:
 	var key := Vector2i(int(floorf(p.x / 10.0)), int(floorf(p.y / 10.0)))
 	if not bush_grid.has(key):
 		bush_grid[key] = []
-	bush_grid[key].append([p, r])
+	var entry := [p, r]
+	bush_grid[key].append(entry)
+	return entry
+
+
+## A thicket burned down: it turns to charcoal and can no longer hide anyone.
+func char_bush(i: int) -> void:
+	var b: Dictionary = bush_cells[i]
+	(b["entry"] as Array)[1] = 0.0
+	var mmi: MultiMeshInstance3D = bush_mmis.get(b["chunk"])
+	if mmi:
+		for idx in b["idx"]:
+			mmi.multimesh.set_instance_color(int(idx), Color(0.035, 0.03, 0.028))
 
 
 # ------------------------------------------------------------ interactable spots

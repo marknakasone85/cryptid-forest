@@ -72,6 +72,7 @@ const ITEMS := {
 	"medkit": {"name": "First-aid kit", "sell": 15, "use": "heal", "amount": 55.0},
 	"bandage": {"name": "Bandage", "sell": 4, "use": "heal", "amount": 22.0},
 	"flare": {"name": "Road flare", "sell": 5},
+	"molotov": {"name": "Molotov cocktail", "sell": 6},
 	"beans": {"name": "Canned beans", "sell": 2, "use": "eat", "food": 35.0, "heal": 4.0},
 	"jerky": {"name": "Beef jerky", "sell": 3, "use": "eat", "food": 22.0, "heal": 6.0, "thirst": -8.0},
 	"raw_meat": {"name": "Raw meat", "sell": 5, "use": "eat", "food": 14.0, "heal": -4.0},
@@ -113,6 +114,7 @@ const RECIPES := [
 	{"id": "bandage", "name": "Bandages x2", "needs": {"cloth": 2}, "gives": {"bandage": 2}},
 	{"id": "cook", "name": "Cook meat", "needs": {"raw_meat": 1}, "gives": {"cooked_meat": 1}},
 	{"id": "flare", "name": "Flare", "needs": {"lamp_oil": 1, "cloth": 1}, "gives": {"flare": 2}},
+	{"id": "molotov", "name": "Molotov cocktail", "needs": {"lamp_oil": 1, "cloth": 1}, "gives": {"molotov": 1}},
 ]
 
 # ---------------------------------------------------------------- skills
@@ -180,10 +182,12 @@ static func difficulty(id: String) -> Dictionary:
 
 # ---------------------------------------------------------------- player
 const PLAYER_WALK := 3.6
+const BURN_DPS_CREATURE := 16.0   # the wendigo takes double (heart of ice)
+const BURN_DPS_PLAYER := 7.0
 const PLAYER_SPRINT := 6.6
 const PLAYER_CROUCH := 1.8
 const START_MONEY := 60
-const START_ITEMS := {"ammo_357": 0, "battery": 1, "bandage": 2, "beans": 1, "water_bottle": 1, "flare": 1}
+const START_ITEMS := {"ammo_357": 0, "battery": 1, "bandage": 2, "beans": 1, "water_bottle": 1, "flare": 1, "molotov": 1}
 const START_WEAPONS := ["knife"]
 
 

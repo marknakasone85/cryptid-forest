@@ -491,7 +491,7 @@ func _build() -> void:
 	ammo_label = _label("", 34, TEXT)
 	status_label = _label("", 16, ACCENT)
 	flare_label = _label("", 15, DIM)
-	hint_label = _label("F light   G flare   T rock   H heal   TAB pack", 13, DIM)
+	hint_label = _label("F light   G flare   V molotov   T rock   H heal   TAB pack", 13, DIM)
 	for l in [weapon_label, ammo_label, status_label, flare_label, hint_label]:
 		(l as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		weapon_box.add_child(l)
@@ -718,7 +718,7 @@ func _build_pause() -> void:
 	for line in [["W A S D", "Move"], ["Mouse", "Look"], ["Shift", "Sprint"], ["C", "Crouch / sneak (hide in bushes)"],
 			["Space", "Jump"], ["Left click", "Shoot / swing (hold for bow)"], ["Right click", "Aim down sights"],
 			["R", "Reload"], ["1-4, wheel", "Switch weapon"], ["F", "Flashlight"], ["E", "Talk, open, search, skin, drink, revive"],
-			["G", "Throw flare"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["Tab", "Pack, gear and skills"], ["Esc", "This menu"]]:
+			["G", "Throw flare"], ["V", "Throw molotov"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["Tab", "Pack, gear and skills"], ["Esc", "This menu"]]:
 		var row := _hbox(10)
 		var k := _label(str(line[0]), 15, ACCENT, false)
 		k.custom_minimum_size = Vector2(110, 0)
@@ -1004,7 +1004,7 @@ func _update_slow(p) -> void:
 		weapon_label.text = "Bare hands"
 		ammo_label.text = ""
 		status_label.text = ""
-	flare_label.text = "Flares: %d" % Profile.count("flare")
+	flare_label.text = "Flares: %d   Molotovs: %d" % [Profile.count("flare"), Profile.count("molotov")]
 
 
 func _update_team() -> void:

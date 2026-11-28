@@ -53,6 +53,15 @@ var relocate_cd := 20.0
 var peek_head_y := 0.0
 var leaving := false
 var frozen := false
+var burn_t := 0.0             # seconds left on fire (host)
+var burn_by := 0              # who set it alight, for the kill credit
+var burning := false          # on fire (everyone sees this)
+var stagger_t := 0.0
+var _burn_tick := 0.0
+var _reveal_cd := 0.0
+var _creak_t := 6.0
+var _was_lit := false
+var _burn_fx: Node3D
 
 # visuals
 var model: Node3D
@@ -127,6 +136,12 @@ func _ai(delta: float) -> void:
 		pose_t -= delta
 		if pose_t <= 0.0:
 			pose = POSE_NONE
+	stagger_t -= delta
+	_reveal_cd -= delta
+	if burn_t > 0.0:
+		_burn(delta)
+		if state == DEAD:
+			return
 	# daylight burns the night creatures off: keep running from people until out of sight and despawned
 	if bool(cfg.get("night_only", false)) and game.daylight > 0.55 and state != FLEE:
 		if not leaving:
@@ -134,6 +149,8 @@ func _ai(delta: float) -> void:
 			game.despawn_later(self)
 		_start_flee(_nearest_player_pos(), 30.0)
 	var hostile := group != "prey"
+	if not hostile and state != FLEE and game.fire.burning_at(global_position, 8.0).size() > 0:
+		_start_flee(game.fire.burning_at(global_position, 8.0)["pos"], 6.0)
 	if hostile and state != LEAP and state != FLEE:
 		var fz := game.fire_zone_at(global_position, 1.0)
 		if not fz.is_empty():
@@ -151,6 +168,10 @@ func _ai(delta: float) -> void:
 	if fear > 0.0 and state != FLEE and state != LEAP:
 		var lo := game.light_on(self)
 		lit = int(lo["count"]) > 0
+		if lit and not _was_lit and group == "stalker" and _reveal_cd <= 0.0:
+			_reveal_cd = 25.0
+			_event("revealed", int(lo["pid"]))
+		_was_lit = lit
 		if lit:
 			exposure += delta * fear * int(lo["count"])
 			if exposure >= 1.0:
@@ -402,6 +423,8 @@ func _think_stalker() -> void:
 			elif st > state_len or tp.global_position.distance_to(global_position) < 9.0:
 				_set_state(CHASE, 20.0)
 				_event("howl" if type == "wendigo" else "roar")
+				if tp.global_position.distance_to(global_position) < 14.0:
+					_event("lunge", tp.peer_id)
 		CHASE:
 			if tp == null or not tp.alive():
 				_set_state(WANDER, 5.0)
@@ -491,6 +514,11 @@ func _act(delta: float) -> void:
 		STALK:
 			if tp:
 				want_speed = float(cfg["walk"]) * 1.3
+				# unseen, it snaps twigs and creaks branches out in the dark
+				_creak_t -= delta
+				if _creak_t <= 0.0 and group == "stalker":
+					_creak_t = randf_range(4.0, 9.0)
+					_event("creak")
 				var side := Vector3(cos(cid * 1.7 + t * 0.15), 0, sin(cid * 1.7 + t * 0.15))
 				var dist := 16.0 if group == "stalker" else 10.0
 				goal = tp.global_position + (side - tp.look_dir() * 0.8).normalized() * dist
@@ -688,6 +716,8 @@ func _move(delta: float) -> void:
 		_face(delta, Vector3.ZERO)
 		return
 	var spd := want_speed * (0.35 if lit else 1.0)
+	if stagger_t > 0.0:
+		spd = 0.0
 	var dest := goal
 	if unstick_t > 0.0:
 		unstick_t -= delta
@@ -756,14 +786,22 @@ func _face(delta: float, hv: Vector3) -> void:
 
 
 # ------------------------------------------------------------ damage & death
-func take_hit(dmg: float, attacker: int, fire: bool) -> void:
+func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO) -> void:
 	if state == DEAD:
 		return
 	hp -= dmg
-	_event("hurt")
+	_event("hurt", dir)
+	if dir != Vector3.ZERO and state != LEAP:
+		# heavy hits knock things back and make them stagger; small things fly
+		var shove := clampf(dmg / maxf(max_hp, 1.0) * 30.0, 0.6, 7.0)
+		var push := Vector3(dir.x, 0.0, dir.z).normalized() * shove
+		velocity += push + Vector3(0, minf(shove * 0.3, 2.5), 0)
+		stagger_t = clampf(dmg / 60.0, 0.15, 0.6)
 	if hp <= 0.0:
 		_die(attacker)
 		return
+	if fire:
+		ignite(4.0, attacker)
 	target_id = attacker
 	awareness[attacker] = 1.5
 	var ap: Player = game.players.get(attacker)
@@ -826,6 +864,7 @@ func apply_net(pos: Vector3, y: float, s: int, flags: int) -> void:
 		pose = POSE_DEAD
 	state = s
 	lit = flags & 1 != 0
+	burning = flags & 16 != 0
 	var p := (flags >> 1) & 7
 	if state != DEAD:
 		pose = p
@@ -833,7 +872,49 @@ func apply_net(pos: Vector3, y: float, s: int, flags: int) -> void:
 
 
 func net_flags() -> int:
-	return (1 if lit else 0) | (pose << 1)
+	return (1 if lit else 0) | (pose << 1) | (16 if burn_t > 0.0 else 0)
+
+
+## Set alight. The wendigo's heart is ice: fire hurts it twice as much and it burns longer.
+func ignite(secs: float, by: int) -> void:
+	if state == DEAD or not multiplayer.is_server():
+		return
+	var was := burn_t > 0.0
+	burn_t = maxf(burn_t, secs * (1.5 if type == "wendigo" else 1.0))
+	if by != 0:
+		burn_by = by
+	if not was:
+		_event("ignite")
+		_start_flee(global_position + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)), burn_t)
+
+
+func _burn(delta: float) -> void:
+	burn_t -= delta
+	var dps := GameData.BURN_DPS_CREATURE * (2.0 if type == "wendigo" else 1.0)
+	hp -= dps * delta
+	if hp <= 0.0:
+		_die(burn_by)
+		return
+	if game.world.is_water(global_position):
+		burn_t = 0.0
+	_burn_tick -= delta
+	if _burn_tick <= 0.0:
+		_burn_tick = 0.7
+		# runs screaming in random directions, lighting the brush it passes through
+		pose = POSE_COWER
+		pose_t = 0.8
+		if randf() < 0.6:
+			_event("burnscream")
+		game.fire.ignite_area(global_position, 1.4, burn_by, false, true)
+		if state == FLEE:
+			goal = global_position + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized() * 14.0
+			st = 0.0
+			state_len = maxf(burn_t, 1.0)
+		elif state != LEAP:
+			_start_flee(global_position, maxf(burn_t, 1.0))
+	if burn_t <= 0.0:
+		burn_t = 0.0
+		_event("extinguish")
 
 
 func _puppet(delta: float) -> void:
@@ -909,12 +990,41 @@ func on_event(ev: String, data: Variant) -> void:
 			if voice_cd <= 0.0:
 				voice_cd = 0.6
 				Sfx.play_at("growl" if group != "prey" else "snort", pos, -2.0, randf_range(1.1, 1.4), 40.0)
+			if type != "fairy":
+				var spray: Vector3 = data if data is Vector3 else Vector3.ZERO
+				Mats.gore(game, pos, spray, clampf(float(cfg["height"]) * 0.6, 0.5, 1.5))
 		"die":
 			pose = POSE_DEAD
 			Sfx.play_at("death", pos, 2.0, {"wendigo": 0.7, "bigfoot": 0.55, "bear": 0.5, "squirrel": 2.2, "fairy": 2.5}.get(type, 1.1), 80.0)
+			if type != "fairy":
+				Mats.gore(game, pos, Vector3.ZERO, clampf(float(cfg["height"]), 0.8, 2.6))
+				Mats.decal(game, global_position + Vector3.UP * 0.2, Vector3.UP, clampf(float(cfg["height"]) * 1.2, 1.0, 3.2), Color(0.26, 0.01, 0.01, 0.95), 240.0)
+		"ignite":
+			Sfx.play_at("ignite", pos, 4.0, 0.9, 60.0)
+			Sfx.play_at("shriek", pos, 6.0, {"wendigo": 0.7, "bigfoot": 0.5, "bear": 0.45, "dwarf": 1.3}.get(type, 1.1), 120.0)
+		"burnscream":
+			Sfx.play_at("shriek", pos, 4.0, {"wendigo": 0.65, "bigfoot": 0.5, "bear": 0.45, "dwarf": 1.4, "deer": 1.6, "squirrel": 2.4}.get(type, 1.1) * randf_range(0.9, 1.1), 120.0)
+		"extinguish":
+			Sfx.play_at("hiss", pos, 0.0, 0.6, 30.0)
+		"lunge":
+			game.on_lunge(int(data))
+		"revealed":
+			game.on_revealed(int(data))
+		"creak":
+			Sfx.play_at("snap", global_position + Vector3.UP, -3.0, randf_range(0.7, 1.2), 45.0)
 
 
 func _animate(delta: float) -> void:
+	# flames on anything that's burning (the host knows burn_t, everyone else gets the flag)
+	var on_fire := burn_t > 0.0 if multiplayer.is_server() else burning
+	if on_fire and state != DEAD and _burn_fx == null:
+		_burn_fx = Mats.fire(self, clampf(float(cfg["height"]) * 0.7, 0.5, 2.2), true)
+		_burn_fx.position = Vector3(0, float(cfg["height"]) * 0.45, 0)
+	elif _burn_fx and (not on_fire or state == DEAD):
+		_burn_fx.queue_free()
+		_burn_fx = null
+	if _burn_fx:
+		Mats.flicker(_burn_fx, t * 1.3)
 	var flat := global_position - prev_pos
 	flat.y = 0.0
 	vis_speed = lerpf(vis_speed, flat.length() / maxf(delta, 0.001), 0.15)

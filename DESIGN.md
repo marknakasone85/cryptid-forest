@@ -102,6 +102,12 @@ of the forest try to tear it apart.
 - XP, levels, skills; dynamic horror music and sound effects (synthesized for now).
 - Week 1 story chapters.
 
+### Update 1.1 — "Fire & Fear" (done)
+Molotovs, monsters that burn and flee screaming, spreading brush fires that burn everyone, lasting blood
+splatter on ground and walls, knockback and stagger on hits, voices calling players' names (sometimes a
+friend's) from the trees, lunge jump-scares, lamps that stutter when something is at the window, and
+twig snaps from unseen stalkers. Plus a Mac app build (`tools/build_mac.sh`).
+
 ### Milestone 2 — "Deeper Woods"
 More regions (high ridges, mines, hollows), stages 2–3 (weeks), wandering traders, traps, campfire
 cooking, sickness from untreated water, rain and storms. New creatures, in the researched priority
