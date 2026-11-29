@@ -4,7 +4,7 @@ extends Node
 ## Milestone 3 swaps these for recorded sounds: keep the same names and nothing else changes.
 
 const RATE := 22050
-const CACHE_VERSION := 3
+const CACHE_VERSION := 4
 
 var streams := {}
 
@@ -32,6 +32,8 @@ func _ready() -> void:
 		"door": [_door, false], "drink": [_drink, false], "eat": [_eat, false], "owl": [_owl, false],
 		"snap": [_snap, false], "rock": [_rock, false], "chirp": [_chirp, false], "snort": [_snort, false],
 		"craft": [_craft, false],
+		"grey_warble": [_grey_warble, false], "moth_screech": [_moth_screech, false], "wingflap": [_wingflap, false],
+		"whistle": [_whistle, false], "knock": [_knock, false],
 	}
 	for key in gens:
 		var path := "%s/%s.res" % [dir, key]
@@ -679,4 +681,114 @@ func _craft() -> PackedFloat32Array:
 		var t := float(i) / RATE
 		var k := fmod(t, 0.3)
 		o[i] = sin(TAU * 520.0 * k) * exp(-k * 35.0) + _nz() * exp(-k * 80.0) * 0.5
+	return o
+
+
+## The greys: an eerie, ring-modulated warble broken into uneven chitters.
+func _grey_warble() -> PackedFloat32Array:
+	var o := _buf(1.3)
+	var ph := 0.0
+	var ph2 := 0.0
+	var gph := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var f := 820.0 + 260.0 * sin(TAU * 0.9 * t + 0.6) + 140.0 * sin(TAU * 8.5 * t)
+		ph += TAU * f / RATE
+		ph2 += TAU * f * 1.51 / RATE
+		gph += TAU * (15.0 + 7.0 * sin(TAU * 1.3 * t)) / RATE
+		var v := sin(ph) * (0.6 + 0.4 * sin(ph2)) + 0.25 * sin(ph * 2.02)
+		var g := 0.5 + 0.5 * sin(gph)
+		g *= g
+		var env := smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.85, 1.3, t))
+		o[i] = v * (0.3 + 0.7 * g) * env
+	return o
+
+
+## Mothman: a long, harsh, fluttering screech that drops in pitch.
+func _moth_screech() -> PackedFloat32Array:
+	var o := _buf(1.9)
+	var p1 := 0.0
+	var p2 := 0.0
+	var p3 := 0.0
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var f := 1700.0 + 900.0 * smoothstep(0.0, 0.25, t) - 800.0 * smoothstep(0.4, 1.8, t)
+		f += 70.0 * sin(TAU * 23.0 * t)
+		p1 += TAU * f / RATE
+		p2 += TAU * f * 1.013 / RATE
+		p3 += TAU * f * 0.5 / RATE
+		var x := _nz()
+		a += (x - a) * 0.35
+		var v := sin(p1) + 0.8 * sin(p2) + 0.4 * sin(p3) + (x - a) * 0.55
+		var trem := 0.72 + 0.28 * sin(TAU * 31.0 * t)
+		var env := smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(1.1, 1.9, t))
+		o[i] = tanh(v * 1.8 * trem) * env
+	return o
+
+
+## One heavy beat of big wings: a low whump of air with a leathery rustle.
+func _wingflap() -> PackedFloat32Array:
+	var o := _buf(0.5)
+	var a := 0.0
+	var b := 0.0
+	var ph := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var x := _nz()
+		a += (x - a) * 0.05
+		b += (x - b) * 0.4
+		ph += TAU * (70.0 - 30.0 * t) / RATE
+		var whoosh := a * 6.0 * smoothstep(0.0, 0.07, t) * exp(-t * 9.0)
+		var thump := sin(ph) * exp(-t * 14.0) * smoothstep(0.0, 0.01, t) * 0.8
+		var rustle := (x - b) * 0.25 * smoothstep(0.03, 0.08, t) * exp(-t * 12.0)
+		o[i] = whoosh + thump + rustle
+	return o
+
+
+## An old steam locomotive whistle: a loud, slightly sour two-tone chord with a breathy burst of steam
+## at the start and a hiss as it dies. The pitch scoops up as the pressure builds and sags at the end.
+func _whistle() -> PackedFloat32Array:
+	var o := _buf(2.75)
+	var p1 := 0.0
+	var p2 := 0.0
+	var a := 0.0
+	var b := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var press := smoothstep(0.04, 0.3, t) * (1.0 - smoothstep(2.1, 2.5, t))
+		var bend := 0.93 + 0.07 * press
+		var vib := 1.0 + 0.003 * sin(TAU * 5.5 * t)
+		p1 += TAU * 392.0 * bend * vib / RATE
+		p2 += TAU * 474.0 * bend * vib / RATE   # a hair sharp of a minor third: it beats against the low tone
+		var tone := sin(p1) + 0.3 * sin(2.0 * p1) + 0.12 * sin(3.0 * p1)
+		tone += 0.9 * (sin(p2) + 0.3 * sin(2.0 * p2) + 0.1 * sin(3.0 * p2))
+		var x := _nz()
+		a += (x - a) * 0.6
+		b += (a - b) * 0.2
+		var hiss := a - b
+		var burst := smoothstep(0.0, 0.02, t) * exp(-t * 7.0)
+		var release := smoothstep(2.15, 2.3, t) * (1.0 - smoothstep(2.35, 2.75, t))
+		o[i] = tone * press * 0.55 + hiss * (0.35 * press + 1.6 * burst + 1.1 * release)
+	return o
+
+
+## One hollow knock on rock or old timber: a deep woody thunk with a short click on top.
+func _knock() -> PackedFloat32Array:
+	var o := _buf(0.25)
+	var a := 0.0
+	var p1 := 0.0
+	var p2 := 0.0
+	var p3 := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var drop := 1.0 - 0.12 * minf(t / 0.08, 1.0)
+		p1 += TAU * 150.0 * drop / RATE
+		p2 += TAU * 372.0 * drop / RATE
+		p3 += TAU * 655.0 / RATE
+		var x := _nz()
+		a += (x - a) * 0.3
+		var body := sin(p1) * exp(-t * 26.0) + 0.5 * sin(p2) * exp(-t * 42.0) + 0.25 * sin(p3) * exp(-t * 75.0)
+		var click := a * exp(-t * 380.0) * 1.4
+		o[i] = (body + click) * smoothstep(0.0, 0.0015, t) * (1.0 - smoothstep(0.2, 0.25, t))
 	return o

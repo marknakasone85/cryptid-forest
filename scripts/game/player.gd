@@ -18,6 +18,7 @@ const FLAG_WATER := 32
 const FLAG_TORCH := 64
 const FLAG_INSIDE := 128
 const FLAG_BURN := 256
+const FLAG_RIDE := 512   # standing on the train: the position sent is on the flatcar, not in the world
 
 var peer_id := 1
 var game: Game
@@ -56,6 +57,10 @@ var reloading := false
 var torch_burn := 0.0
 var interact_text := ""
 var interact_progress := 0.0
+var riding := false           # on the train's flatcar during the last ride
+var ride_local := Vector3.ZERO
+var net_ride := false
+var _ride_down_t := 0.0
 
 # look
 var yaw := 0.0
@@ -437,29 +442,32 @@ func _local_physics(delta: float) -> void:
 	if hunger < 8.0 or thirst < 8.0:
 		spd *= 0.8
 	rotation.y = yaw
-	var wish := global_basis * Vector3(input.x, 0.0, input.y)
-	wish.y = 0.0
-	if wish.length() > 1.0:
-		wish = wish.normalized()
-	var accel := 11.0 if is_on_floor() else 2.5
-	move_vel = move_vel.lerp(wish * spd, 1.0 - exp(-accel * delta))
-	knock = knock.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * delta))
-	velocity.x = move_vel.x + knock.x
-	velocity.z = move_vel.z + knock.z
-	if is_on_floor():
-		if fall_speed > 12.5:
-			_hurt_self((fall_speed - 12.5) * 9.0)
-		fall_speed = 0.0
-		if act and Input.is_action_just_pressed("jump") and stamina > 8.0:
-			velocity.y = 5.2
-			stamina -= 8.0
+	if riding:
+		_ride_move(delta, input, spd)
 	else:
-		velocity.y -= GRAVITY * delta
-		fall_speed = maxf(fall_speed, -velocity.y)
-	if in_water:
-		velocity.y = maxf(velocity.y, -2.5)
-		fall_speed = 0.0
-	move_and_slide()
+		var wish := global_basis * Vector3(input.x, 0.0, input.y)
+		wish.y = 0.0
+		if wish.length() > 1.0:
+			wish = wish.normalized()
+		var accel := 11.0 if is_on_floor() else 2.5
+		move_vel = move_vel.lerp(wish * spd, 1.0 - exp(-accel * delta))
+		knock = knock.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * delta))
+		velocity.x = move_vel.x + knock.x
+		velocity.z = move_vel.z + knock.z
+		if is_on_floor():
+			if fall_speed > 12.5:
+				_hurt_self((fall_speed - 12.5) * 9.0)
+			fall_speed = 0.0
+			if act and Input.is_action_just_pressed("jump") and stamina > 8.0:
+				velocity.y = 5.2
+				stamina -= 8.0
+		else:
+			velocity.y -= GRAVITY * delta
+			fall_speed = maxf(fall_speed, -velocity.y)
+		if in_water:
+			velocity.y = maxf(velocity.y, -2.5)
+			fall_speed = 0.0
+		move_and_slide()
 	# survival
 	_survival(delta)
 	# actions
@@ -491,10 +499,64 @@ func _local_physics(delta: float) -> void:
 	sync_t -= delta
 	if sync_t <= 0.0 and game.started:
 		sync_t = SYNC_RATE
-		_state.rpc(global_position, yaw, pitch, _flags(), weapon_id)
+		_state.rpc(ride_local if riding else global_position, yaw, pitch, _flags(), weapon_id)
 	status_t -= delta
 	if status_t <= 0.0:
 		_send_status()
+
+
+## On the train: walk about the flatcar's deck (no falling off), carried along by the train.
+func _ride_move(delta: float, input: Vector2, spd: float) -> void:
+	var w := game.world
+	if w.flat_car == null:
+		return
+	var wish := global_basis * Vector3(input.x, 0.0, input.y)
+	var local := w.flat_car.global_basis.inverse() * wish
+	local.y = 0.0
+	if local.length() > 1.0:
+		local = local.normalized()
+	ride_local += local * minf(spd, GameData.PLAYER_WALK) * delta
+	var hw := float(w.flat_info.get("half_w", 1.1))
+	var hl := float(w.flat_info.get("half_l", 5.6))
+	ride_local.x = clampf(ride_local.x, -hw, hw)
+	ride_local.z = clampf(ride_local.z, -hl, hl)
+	ride_local.y = float(w.flat_info.get("deck_y", 1.25))
+	global_position = w.flat_to_world(ride_local)
+	velocity = Vector3.ZERO
+	move_vel = Vector3.ZERO
+	fall_speed = 0.0
+
+
+func board_train() -> void:
+	var ids: Array = game.players.keys()
+	ids.sort()
+	var idx := maxi(ids.find(peer_id), 0)
+	var hw := float(game.world.flat_info.get("half_w", 1.1))
+	var hl := float(game.world.flat_info.get("half_l", 5.6))
+	ride_local = Vector3((1.0 if idx % 2 == 0 else -1.0) * hw * 0.5, float(game.world.flat_info.get("deck_y", 1.25)),
+		clampf(-hl * 0.6 + float(idx / 2) * 2.0, -hl, hl))
+	riding = true
+	_ride_down_t = 0.0
+	if downed:
+		revive()
+	global_position = game.world.flat_to_world(ride_local)
+
+
+func leave_train() -> void:
+	if not riding:
+		return
+	riding = false
+	# off on the station side, away from the cars, each player in their own spot
+	var ids: Array = game.players.keys()
+	ids.sort()
+	var idx := maxi(ids.find(peer_id), 0)
+	var w := game.world
+	var s := w.park_s - 30.0 + float(idx % 4) * 2.2
+	var at := w.track_at(s) + w.track_side(s) * (4.6 + float(idx / 4) * 1.2)
+	global_position = Vector3(at.x, w.terrain.sample(at.x, at.z) + 1.4, at.z)
+	velocity = Vector3.ZERO
+	if downed:
+		revive()
 
 
 func _survival(delta: float) -> void:
@@ -546,6 +608,13 @@ func _survival(delta: float) -> void:
 			game.hud.message("The creek puts the flames out.", Color(0.6, 0.85, 1.0))
 	on_fire = burn_t > 0.0
 	if downed:
+		if riding:
+			# nobody blacks out on the last ride: you get back up on the train
+			_ride_down_t += delta
+			if _ride_down_t > 6.0:
+				_ride_down_t = 0.0
+				revive()
+			return
 		bleed -= delta
 		if bleed <= 0.0:
 			_black_out()
@@ -584,6 +653,8 @@ func _flags() -> int:
 		f |= FLAG_INSIDE
 	if on_fire:
 		f |= FLAG_BURN
+	if riding:
+		f |= FLAG_RIDE
 	return f
 
 
@@ -691,7 +762,7 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 	var spread := float(w["ads_spread"] if ads else w["hip_spread"])
 	if move_vel.length() > 2.0:
 		spread *= 1.7
-	if not is_on_floor():
+	if not is_on_floor() and not riding:
 		spread *= 2.0
 	spread *= 1.0 - 0.1 * marks
 	var origin := camera.global_position
@@ -891,11 +962,22 @@ func _scan() -> void:
 		if p != self and p.downed and p.global_position.distance_to(pos) < 2.4:
 			_set_target({"key": "rev%d" % id, "kind": "revive", "id": id, "hold": _hold(3.0 * medic)}, "Press E  Revive %s" % p.player_name)
 			return
+	# the person you're looking at wins when several stand close together (the station platform)
+	var best_npc := ""
+	var best_score := INF
+	var look := look_dir()
 	for nid in game.world.npcs:
 		var n: Npc = game.world.npcs[nid]
-		if n.global_position.distance_to(pos) < 2.8:
-			_set_target({"key": "npc" + nid, "kind": "npc", "id": nid}, "E  Talk to %s" % Story.NPCS[nid]["name"])
-			return
+		var d := n.global_position.distance_to(pos)
+		if n.visible and d < 2.8:
+			var to := (n.global_position + Vector3.UP * 1.4 - eye_pos()).normalized()
+			var score := d + (1.0 - look.dot(to)) * 4.0
+			if score < best_score:
+				best_score = score
+				best_npc = str(nid)
+	if best_npc != "":
+		_set_target({"key": "npc" + best_npc, "kind": "npc", "id": best_npc}, "E  Talk to %s" % Story.NPCS[best_npc]["name"])
+		return
 	for cid in game.creatures:
 		var c: Creature = game.creatures[cid]
 		if c.state == Creature.DEAD and not c.harvested and c.global_position.distance_to(pos) < 2.8:
@@ -905,11 +987,25 @@ func _scan() -> void:
 	if inside and inside.has_bed and game.can_sleep() and inside.bed_world().distance_to(pos + Vector3.UP * 0.5) < 2.0:
 		_set_target({"key": "bed", "kind": "sleep"}, "E  Sleep until morning")
 		return
+	# something you can do wins over "you need X first" (wood and coal share the coal car)
+	var lack_text := ""
+	for sp in game.story_points():
+		var o: Dictionary = sp["o"]
+		if (sp["pos"] as Vector3).distance_to(pos) < float(o.get("reach", 3.4)):
+			var lack := game.point_lack(o)
+			if lack == "":
+				_set_target({"key": "sp_" + str(sp["id"]), "kind": "story", "id": sp["id"], "hold": _hold(float(o.get("hold", 0.9)))}, str(o["prompt"]))
+				return
+			if lack_text == "":
+				lack_text = lack
+	if lack_text != "":
+		_set_target({"key": "sp_lack", "kind": "none"}, lack_text)
+		return
 	for s in game.world.spots:
 		# a crate inside a cabin only counts when you're inside too (not through the wall at the door)
 		if s["available"] and (s["pos"] as Vector3).distance_to(pos) < 3.0 \
 				and game.world.building_at((s["pos"] as Vector3) + Vector3.UP * 0.5) == inside:
-			var texts := {"wood": "Press E  Gather firewood", "crate": "Press E  Search the supply crate",
+			var texts := {"wood": "Press E  Gather firewood", "crate": "Press E  Search the supply crate", "coal": "Press E  Dig coal",
 				"scrap": "Press E  Scavenge the junk pile", "journal": "Press E  Search the hikers' camp"}
 			_set_target({"key": "s%d" % s["id"], "kind": "spot", "id": s["id"], "hold": _hold(0.9)}, texts.get(s["kind"], "Press E  Search"))
 			return
@@ -950,6 +1046,7 @@ func _do_interact() -> void:
 			game.on_talk(str(target["id"]))
 		"harvest": game.request_harvest(int(target["id"]))
 		"spot": game.request_spot(int(target["id"]))
+		"story": game.use_point(str(target["id"]))
 		"beacon":
 			if game.diff_id == "easy" or Profile.take_item("lamp_oil", 1):
 				game.request_beacon(int(target["id"]))
@@ -1025,7 +1122,9 @@ func _go_down() -> void:
 	reloading = false
 	if game.hud.is_ui_open():
 		game.hud.close_all()
-	if game.players.size() > 1:
+	if riding:
+		game.hud.message("You're down! Hold on, you'll get back up in a few seconds.", Color(1, 0.35, 0.3), 5.0)
+	elif game.players.size() > 1:
 		game.hud.message("You're down! A friend can revive you: they walk up to you and press E.", Color(1, 0.35, 0.3), 6.0)
 	else:
 		game.hud.message("You're down! You'll wake up back in town.", Color(1, 0.35, 0.3), 6.0)
@@ -1089,6 +1188,7 @@ func _state(pos: Vector3, y: float, p: float, flags: int, wid: String) -> void:
 	torch_lit = flags & FLAG_TORCH != 0
 	in_building = flags & FLAG_INSIDE != 0
 	on_fire = flags & FLAG_BURN != 0
+	net_ride = flags & FLAG_RIDE != 0
 	if wid != net_weapon:
 		net_weapon = wid
 		_set_held(wid)
@@ -1127,10 +1227,13 @@ func _set_held(wid: String) -> void:
 # ------------------------------------------------------------ puppets
 func _remote_physics(delta: float) -> void:
 	var k := 1.0 - exp(-14.0 * delta)
-	if global_position.distance_to(net_pos) > 6.0:
-		global_position = net_pos
+	var target := net_pos
+	if net_ride and game.world.flat_car:
+		target = game.world.flat_to_world(net_pos)   # they're on the moving train: follow it exactly
+	if global_position.distance_to(target) > 6.0 or net_ride:
+		global_position = target if not net_ride else global_position.lerp(target, 0.6)
 	else:
-		global_position = global_position.lerp(net_pos, k)
+		global_position = global_position.lerp(target, k)
 	yaw = lerp_angle(yaw, net_yaw, k)
 	rotation.y = yaw
 	pitch = lerpf(pitch, net_pitch, k)

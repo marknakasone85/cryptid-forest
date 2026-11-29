@@ -22,9 +22,15 @@ func _ready() -> void:
 var godmode := true
 
 
+var _was_down := false
+
+
 func _process(_d: float) -> void:
 	if godmode and me and is_instance_valid(me) and not me.downed:
 		me.hp = me.max_hp
+	if me and is_instance_valid(me) and me.downed != _was_down:
+		_was_down = me.downed
+		_say("  (robot %s at %s, riding=%s, hour=%.1f)" % ["went down" if me.downed else "is back up", str(me.global_position.snapped(Vector3.ONE)), me.riding, game.hour])
 
 
 func _wait(s: float) -> void:
@@ -249,6 +255,88 @@ func _do_objective(o: Dictionary) -> void:
 				if str(s["kind"]) == str(o.get("item", "journal")) and s["available"]:
 					await _walk_to((s["pos"] as Vector3) + Vector3(1.0, 0, 0))
 					await _tap_e_and_wait(2.0)
+		"pickup", "use":
+			var at: Vector3 = game.world.locations[str(o["at"])]
+			await _walk_to(at + Vector3(0.8, 0, 0.8))
+			await _wait(0.4)
+			_say("  prompt at %s: '%s'" % [str(o["at"]), me.interact_text])
+			await _tap_e_and_wait(float(o.get("hold", 0.9)) + 2.0)
+			if bool(o.get("all_near", 0.0)) and game.progress.get(o["id"], false) != true and game.players.size() > 1:
+				_say("  waiting for friends to come to the train")
+				for i in range(20):
+					await _wait(1.0)
+					await _tap_e_and_wait(2.5)
+					if game.progress.get(o["id"], false) == true:
+						break
+		"deliver":
+			var item := str(o["item"])
+			var guard := 0
+			while game.progress.get(o["id"], false) != true and guard < 14:
+				guard += 1
+				var need := game.goal_count(o) - int(game.progress.get(str(o["id"]) + "_n", 0))
+				var trips := 0
+				while Profile.count(item) < need and trips < 8:
+					trips += 1
+					var sp := game._nearest_spot(item, me.global_position)
+					if sp == Vector3.INF:
+						_say("  no %s left to gather today: skipping to tomorrow" % item)
+						await _sleep_once()
+						continue
+					await _walk_to(sp + Vector3(1.0, 0, 0))
+					await _tap_e_and_wait(2.0)
+				_check(Profile.count(item) > 0, "gathered %s from the heaps (%d)" % [item, Profile.count(item)])
+				await _walk_to(game.world.locations[str(o["at"])] + Vector3(0.6, 0, 0.6))
+				await _wait(0.3)
+				_say("  prompt at the coal car: '%s'" % me.interact_text)
+				await _tap_e_and_wait(2.0)
+		"siege":
+			var house: Vector3 = game.world.locations[str(o["location"])]
+			await _walk_to(house + Vector3(0, 0.2, 0))
+			var most := 0
+			var t0 := Time.get_ticks_msec()
+			while game.progress.get(o["id"], false) != true and Time.get_ticks_msec() - t0 < 200000:
+				await _wait(1.0)
+				var n := 0
+				for cid in game.creatures:
+					if (game.creatures[cid] as Creature).type == "grey" and (game.creatures[cid] as Creature).state != Creature.DEAD:
+						n += 1
+				most = maxi(most, n)
+				if game.world.building_at(me.global_position + Vector3.UP * 0.5) == null:
+					await _walk_to(house + Vector3(0, 0.2, 0))
+			_check(most > 0, "greys came to the farmhouse during the siege (up to %d at once)" % most)
+		"ride":
+			var t0 := Time.get_ticks_msec()
+			var moved := false
+			var shots := 0
+			_check(me.riding, "everyone is on the train when it leaves")
+			while game.progress.get(o["id"], false) != true and Time.get_ticks_msec() - t0 < 150000:
+				await _wait(0.5)
+				if game.world.train_s > game.world.park_s + 5.0:
+					moved = true
+				# shoot at the nearest monster from the train
+				var best: Creature = null
+				for cid in game.creatures:
+					var c: Creature = game.creatures[cid]
+					if c.state != Creature.DEAD and c.group != "prey" and (best == null or c.global_position.distance_to(me.global_position) < best.global_position.distance_to(me.global_position)):
+						best = c
+				if best and best.global_position.distance_to(me.global_position) < 30.0:
+					for sl in range(4):
+						if str(Profile.slots[sl]) == "revolver":
+							me.equip_slot(sl)
+					_look_at(best.global_position + Vector3.UP * 0.8)
+					await _press("fire", 0.05)
+					shots += 1
+					if me.mag == 0 and me.reserve > 0:
+						await _press("reload")
+			_check(moved, "the train moved down the track")
+			_say("  fired %d shots from the train" % shots)
+			await _wait(3.0)
+			_check(hud._open == "ending", "the ending screen shows")
+			_check(not me.riding, "back on solid ground after the ride")
+			if hud._open == "ending":
+				_click(hud.ending_panel, "Keep exploring")
+				await _wait(0.5)
+				_check(hud._open == "", "Keep exploring closes the ending")
 		"survive", "day":
 			var guard := 0
 			while game.progress.get(o["id"], false) != true and guard < 12:
@@ -312,7 +400,7 @@ func _sleep_once() -> void:
 
 func _campaign() -> void:
 	var guard := 0
-	while guard < 40:
+	while guard < 60:
 		guard += 1
 		var o := _first_open()
 		if o.is_empty():
@@ -328,11 +416,17 @@ func _campaign() -> void:
 			return
 	_check(_first_open().is_empty() and game.chapter == Story.CHAPTERS.size() - 1,
 		"reached the last chapter '%s'" % str(Story.CHAPTERS[game.chapter]["title"]))
+	if hud._open != "":
+		hud.close_all()
 
 
 # ------------------------------------------------------------ everything else
 func _features() -> void:
 	game.hour = 11.0
+	if me.downed:
+		me.revive()
+	for cid in game.creatures.keys():
+		game.remove_creature(cid)   # test the keys, not a fight
 	await _walk_to(game.world.town_spawn)
 	# pause
 	await _press("pause")
@@ -345,7 +439,7 @@ func _features() -> void:
 	# pack
 	await _press("inventory")
 	await _wait(0.4)
-	_check(hud._open == "inventory", "Tab opens the pack")
+	_check(hud._open == "inventory", "Tab opens the pack (open='%s' downed=%s hp=%d started=%s)" % [hud._open, me.downed, int(me.hp), game.started])
 	await _key(KEY_TAB)
 	await _wait(0.4)
 	_check(hud._open == "", "Tab closes the pack")
@@ -449,6 +543,26 @@ func _features() -> void:
 		_check(door_b.door_open != was, "E opens/closes a cabin door (prompt '%s')" % pr2)
 
 
+## --follow: a friend who just stays next to the host (so the host's robot can sleep and blow the whistle).
+func _follow() -> void:
+	_say("follower: staying next to the host")
+	var rode := false
+	var ended := false
+	while true:
+		await _wait(1.0)
+		if hud._open == "dialogue":
+			hud.close_all()
+		rode = rode or me.riding
+		if hud._open == "ending" and not ended:
+			ended = true
+			_check(rode, "follower rode the train")
+			_check(true, "follower saw the ending")
+			_say("RESULT %d/%d passed" % [passed, passed + failed.size()])
+		var host: Player = game.players.get(1)
+		if host and not me.riding and not host.riding and host.global_position.distance_to(me.global_position) > 4.0:
+			await _walk_to(host.global_position + Vector3(1.2, 0, 0.8))
+
+
 func _run() -> void:
 	while not game.started or game.local_player == null:
 		await _wait(0.5)
@@ -457,6 +571,10 @@ func _run() -> void:
 	if me == null:
 		_say("no local player")
 		return
+	if Settings.has_arg("follow"):
+		await _follow()
+		return
+
 	if hud._open != "":
 		hud.close_all()
 	_say("start: difficulty=%s chapter=%d players=%d" % [game.diff_id, game.chapter, game.players.size()])

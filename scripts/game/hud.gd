@@ -51,6 +51,9 @@ var vignette: ColorRect
 var vig_mat: ShaderMaterial
 var flash_rect: ColorRect
 var compass: Control
+var tags: Control            # names, danger levels and health bars over creatures
+var ending_panel: PanelContainer
+var ending_text: Label
 var clock_label: Label
 var chapter_label: Label
 var obj_box: VBoxContainer
@@ -71,6 +74,7 @@ var water_label: Label
 var down_label: Label
 var team_box: VBoxContainer
 var msg_box: VBoxContainer
+var _top_left: VBoxContainer
 var _msgs: Array = []
 var title_box: VBoxContainer
 var title_label: Label
@@ -150,6 +154,8 @@ func close_all() -> void:
 	get_tree().paused = false
 	if was == "pause":
 		Settings.save()
+	if was == "ending":
+		fade_in(1.5)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -192,7 +198,7 @@ func big_title(title: String, subtitle: String = "") -> void:
 
 func narrate(text: String) -> void:
 	_narr_queue.append(text)
-	if not _narr_active:
+	if not _narr_active and _open != "dialogue":
 		_next_narration()
 
 
@@ -471,6 +477,13 @@ func _build() -> void:
 	root.add_child(vignette)
 	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+	# creature name tags and health bars (under everything else)
+	tags = Control.new()
+	tags.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(tags)
+	tags.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tags.draw.connect(_draw_tags)
+
 	# compass
 	compass = Control.new()
 	compass.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -480,6 +493,7 @@ func _build() -> void:
 
 	# top-left: clock, chapter, objectives
 	var tl := _vbox(2)
+	_top_left = tl
 	root.add_child(tl)
 	_place(tl, Control.PRESET_TOP_LEFT, 22, 14, 560, 240)
 	clock_label = _label("", 26, TEXT)
@@ -602,6 +616,7 @@ func _build() -> void:
 	_build_bench()
 	_build_inventory()
 	_build_pause()
+	_build_ending()
 	_hide_panels()
 
 
@@ -798,6 +813,116 @@ func _build_pause() -> void:
 		get_tree().quit(), true, 480))
 
 
+func _build_ending() -> void:
+	ending_panel = _panel()
+	root.add_child(ending_panel)
+	_place(ending_panel, Control.PRESET_CENTER, -440, -300, 440, 300)
+	ending_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ending_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	ending_panel.visible = false
+	var v := _vbox(14)
+	ending_panel.add_child(v)
+	var t := _label("THE END", 54, ACCENT, false)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	ending_text = _label("", 18, TEXT, false)
+	ending_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ending_text.custom_minimum_size = Vector2(820, 0)
+	v.add_child(ending_text)
+	var credit := _label("Thanks for playing Cryptid Forest! Made by our family, with Claude.", 15, DIM, false)
+	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(credit)
+	var row := _hbox(16)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	row.add_child(_button("Keep exploring", close_all, true, 260))
+	row.add_child(_button("Back to the menu", func() -> void:
+		Profile.save_profile()
+		if Net.is_host() and game and game.has_method("save_campaign"):
+			game.save_campaign()
+		Net.leave(), true, 260))
+
+
+## The end of the story: the screen goes black, then the ending.
+func show_ending(text: String) -> void:
+	if ending_panel == null:
+		return
+	ending_text.text = text
+	if flash_rect:
+		flash_rect.color = Color(0, 0, 0, 1)
+	_set_open("ending")
+	Sfx.play("dawn", -2.0, 0.9)
+
+
+func fade_out(secs: float) -> void:
+	if flash_rect == null:
+		return
+	var tw := create_tween()
+	tw.tween_property(flash_rect, "color", Color(0, 0, 0, 1), secs)
+
+
+func fade_in(secs: float) -> void:
+	if flash_rect == null:
+		return
+	var tw := create_tween()
+	tw.tween_property(flash_rect, "color", Color(0, 0, 0, 0), secs)
+
+
+# ================================================================ creature tags
+## How dangerous each creature is, as a level you can compare with your own.
+const DANGER := {"squirrel": 1, "deer": 1, "fairy": 2, "bobcat": 3, "dwarf": 3, "grey": 4, "bear": 6,
+	"mothman": 8, "bigfoot": 9, "wendigo": 10}
+
+
+func _draw_tags() -> void:
+	var cam = _gget("camera", null)
+	var lp = _gget("local_player", null)
+	if cam == null or not is_instance_valid(cam) or lp == null or not is_instance_valid(lp) or not (cam is Camera3D):
+		return
+	var camera: Camera3D = cam
+	var cp := camera.global_position
+	var crs = _gget("creatures", {})
+	if typeof(crs) != TYPE_DICTIONARY:
+		return
+	var font := ThemeDB.fallback_font
+	var my_lv := Profile.level
+	for cid in crs:
+		var c = crs[cid]
+		if not is_instance_valid(c) or not c.visible:
+			continue
+		var cr: Creature = c
+		if cr.state == Creature.DEAD:
+			continue
+		var head := cr.global_position + Vector3(0, float(cr.cfg.get("height", 1.0)) + 0.45, 0)
+		var dist := cp.distance_to(head)
+		var hurt := cr.hp < cr.max_hp - 0.5
+		if dist > (34.0 if hurt else 24.0) or camera.is_position_behind(head):
+			continue
+		if not game.line_of_sight(cp, head):
+			continue
+		var sp := camera.unproject_position(head)
+		var a := clampf(1.0 - (dist - 14.0) / 20.0, 0.25, 1.0)
+		var lv: int = int(DANGER.get(cr.type, 3))
+		var col := Color(0.55, 0.9, 0.5)          # easy for you
+		if cr.group == "prey":
+			pass
+		elif lv >= my_lv + 3 or cr.group == "stalker" or cr.type == "mothman":
+			col = Color(1.0, 0.35, 0.3)           # run, or bring fire
+		elif lv >= my_lv:
+			col = Color(1.0, 0.8, 0.3)            # a fair fight
+		col.a = a
+		var title := "Lv %d  %s" % [lv, str(cr.cfg.get("name", cr.type))]
+		var fs := 14
+		var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		tags.draw_string_outline(font, sp + Vector2(-tw * 0.5, -10), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.8 * a))
+		tags.draw_string(font, sp + Vector2(-tw * 0.5, -10), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		var bw := 70.0
+		var frac := clampf(cr.hp / maxf(cr.max_hp, 1.0), 0.0, 1.0)
+		tags.draw_rect(Rect2(sp + Vector2(-bw * 0.5 - 1, -5), Vector2(bw + 2, 8)), Color(0, 0, 0, 0.7 * a))
+		var hc := Color(0.85, 0.15, 0.12, a) if frac < 0.35 else Color(0.85, 0.75, 0.2, a) if frac < 0.7 else Color(0.35, 0.85, 0.35, a)
+		tags.draw_rect(Rect2(sp + Vector2(-bw * 0.5, -4), Vector2(bw * frac, 6)), hc)
+
+
 func _slider_row(title: String, lo: float, hi: float, value: float, cb: Callable) -> Control:
 	var row := _hbox(10)
 	var l := _label(title, 16, TEXT, false)
@@ -817,7 +942,7 @@ func _slider_row(title: String, lo: float, hi: float, value: float, cb: Callable
 
 # ================================================================ open / close
 func _hide_panels() -> void:
-	for pnl in [dlg_panel, shop_panel, bench_panel, inv_panel, pause_panel]:
+	for pnl in [dlg_panel, shop_panel, bench_panel, inv_panel, pause_panel, ending_panel]:
 		if pnl:
 			(pnl as Control).visible = false
 
@@ -837,6 +962,8 @@ func _set_open(which: String) -> void:
 			inv_panel.visible = true
 		"pause":
 			pause_panel.visible = true
+		"ending":
+			ending_panel.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -912,6 +1039,7 @@ func _process(delta: float) -> void:
 		p = null
 	_update_effects(delta, p)
 	compass.queue_redraw()
+	tags.queue_redraw()
 	_update_bars(p)
 	_update_center(p)
 	# messages and story text wait while a solo game is paused, so nothing is missed
@@ -931,6 +1059,11 @@ func _process(delta: float) -> void:
 		var ns = _gcall("next_step", {})
 		if next_label and typeof(ns) == TYPE_DICTIONARY:
 			next_label.text = ("NEXT:  " + str(ns.get("text", ""))) if ns.has("text") else ""
+		# messages sit just under the goals and the NEXT line, however long those get
+		if _top_left and msg_box:
+			var y := maxf(250.0, _top_left.position.y + _top_left.size.y + 12.0)
+			msg_box.offset_top = y
+			msg_box.offset_bottom = y + 220.0
 	if _dirty:
 		_dirty = false
 		_rebuild_open_panel()
@@ -1140,7 +1273,7 @@ func _next_narration() -> void:
 	narr_label.text = text
 	narr_label.visible_characters = 0
 	_narr_chars = 0.0
-	_narr_time = text.length() / 38.0 + maxf(4.0, text.length() / 16.0)
+	_narr_time = text.length() / 38.0 + maxf(6.0, text.length() / 11.0)   # slow enough for young readers
 	narr_panel.visible = true
 	narr_panel.modulate.a = 1.0
 	_narr_active = true
@@ -1148,6 +1281,9 @@ func _next_narration() -> void:
 
 func _update_narration(delta: float) -> void:
 	if not _narr_active:
+		# a chapter intro that arrived while you were still talking to someone starts once you're done
+		if not _narr_queue.is_empty() and _open != "dialogue":
+			_next_narration()
 		return
 	_narr_chars += delta * 38.0
 	if _narr_chars >= narr_label.text.length():
@@ -1362,6 +1498,13 @@ func _do_action(a: String) -> bool:
 			if parts.size() > 1:
 				open_shop(parts[1])
 				return true
+		"get":
+			# someone hands you something: "get:<item>:<count>" (only once per item while you still have it)
+			if parts.size() >= 3 and Profile.count(parts[1]) == 0:
+				Profile.add_item(parts[1], int(parts[2]))
+				Profile.save_profile()
+				message("Got %s x%d" % [_item_name(parts[1]), int(parts[2])], ACCENT, 4.0)
+				Sfx.play("coin", -6.0, 1.2)
 		"xp":
 			if parts.size() > 1:
 				Profile.add_xp(int(parts[1]))

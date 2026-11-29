@@ -66,6 +66,21 @@ var _fog_warned := false
 var _wind: AudioStreamPlayer
 var _crickets: AudioStreamPlayer
 var _heart: AudioStreamPlayer
+# Act 2 events
+var siege_left := -1.0       # seconds left in the farmhouse siege (-1 = not running)
+var _siege_wave := 0.0
+var _t_siege := 0.0
+var _siege_near := false     # someone is at the farm while the siege is on (it pauses otherwise)
+var ride_on := false         # the train is running
+var ride_t := 0.0            # seconds since the whistle
+var ride_len := 0.0          # metres the engine's nose travels before the end
+var _ride_spawn := 3.0
+var _ride_fx := 0
+var _ride_end_sent := false
+var _t_ride_sync := 0.0
+var _boss_cid := 0
+const RIDE_SPEED := 4.4
+const RIDE_ACCEL := 0.6
 var _players_node: Node3D
 var _creatures_node: Node3D
 
@@ -230,7 +245,7 @@ func _mark_loaded(id: int) -> void:
 	var state := {"day": day, "hour": hour, "chapter": chapter, "progress": progress, "flags": flags,
 		"beacons": _beacon_states(), "spots": world.spots.map(func(s): return s["available"]),
 		"doors": world.buildings.map(func(b): return b.door_open),
-		"fire": _fire_states(), "now": now}
+		"fire": _fire_states(), "now": now, "siege": siege_left, "ride": ride_t if ride_on else -1.0}
 	_world_state.rpc_id(id, state)
 	for cid in creatures:
 		var cr: Creature = creatures[cid]
@@ -259,18 +274,32 @@ func _world_state(s: Dictionary) -> void:
 			(world.buildings[i] as Building).set_door(true)
 	for e in s.get("fire", []):
 		fire.apply_cell(int(e[0]), int(e[1]), float(e[2]) - float(s.get("now", now)) + now)
+	siege_left = float(s.get("siege", -1.0))
+	world.show_ufo(siege_left >= 0.0)
 	_begin()
+	if float(s.get("ride", -1.0)) >= 0.0:
+		_ride_begin(float(s["ride"]))
 
 
 func _begin() -> void:
 	started = true
+	# A save made mid-ride (or a host who quit mid-ride): blow the whistle again.
+	if multiplayer.is_server() and not ride_on:
+		for o in _chapter()["objectives"]:
+			if str(o.get("then", "")) == "ride" or str(o["type"]) == "ride":
+				progress.erase(str(o["id"]))
+		flags.erase("aboard")
+		flags.erase("ride_moth")
+		flags.erase("ride_bigfoot")
 	var ch: Dictionary = Story.CHAPTERS[mini(chapter, Story.CHAPTERS.size() - 1)]
 	hud.big_title("Hollow Creek", "Day %d" % day)
 	hud.narrate(str(ch["intro"]))
 	# one thing at a time: story first, then the keys, then the Easy-mode gift
 	_later(5.0, func() -> void:
 		hud.message("Keys:  WASD walk  ·  Mouse look  ·  Left click shoot  ·  E use  ·  F flashlight  ·  Tab pack  ·  Esc menu", Color(0.85, 0.85, 0.8), 14.0))
-	_later(11.0, _easy_kit)
+	if chapter > 0 or progress.get("talk_sheriff", false) == true:
+		_later(11.0, _easy_kit)   # otherwise the Sheriff hands it over when you first meet her
+	_story_world()
 	if replay:
 		hud.message("Replaying this chapter. Your main campaign is safe.", Color(0.7, 0.9, 1.0), 8.0)
 	if multiplayer.is_server():
@@ -341,6 +370,7 @@ func _process(delta: float) -> void:
 			var l: OmniLight3D = (f["node"] as Node3D).get_node_or_null("Light")
 			if l:
 				l.light_energy = 3.0 + sin(now * 23.0) * 0.6 + sin(now * 7.0) * 0.4
+	world.animate(now)
 	if world.town_fire:
 		Mats.flicker(world.town_fire, now)
 	for b in world.beacons:
@@ -350,6 +380,9 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# the train moves in physics frames, before the players riding it (they're our children)
+	if ride_on:
+		_ride_step(delta)
 	if not multiplayer.is_server() or not started:
 		return
 	_t_net -= delta
@@ -372,6 +405,12 @@ func _physics_process(delta: float) -> void:
 	if _t_story <= 0.0:
 		_t_story = 1.0
 		_check_story()
+	_t_siege -= delta
+	if _t_siege <= 0.0:
+		_t_siege = 0.5
+		_siege_tick(0.5)
+	if ride_on:
+		_ride_host(delta)
 	for id in flares.keys():
 		if now > float(flares[id]["until"]):
 			_flare_out.rpc(id)
@@ -538,7 +577,10 @@ func _new_day(d: int) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _nightfall() -> void:
-	hud.message("Night is falling over the hollow. Find light, or walls.", Color(0.7, 0.75, 1.0), 6.0)
+	hud.message("Night is coming. Go inside, or stay near a fire.", Color(0.7, 0.75, 1.0), 6.0)
+	if chapter == 8:
+		_later(8.0, func() -> void:
+			hud.message("Lights are dancing near the tracks. They look like train lamps. Don't follow them! Fire scares them off.", Color(0.75, 0.9, 1.0), 9.0))
 	Sfx.play("night", -4.0)
 
 
@@ -554,7 +596,7 @@ func clock_text() -> String:
 
 # ------------------------------------------------------------ story
 func story_ctx() -> Dictionary:
-	return {"chapter": chapter, "progress": progress, "flags": flags, "items": Profile.items}
+	return {"chapter": chapter, "progress": progress, "flags": flags, "items": Profile.items, "easy": diff_id == "easy"}
 
 
 func _chapter() -> Dictionary:
@@ -573,10 +615,16 @@ func objectives() -> Array:
 	var out: Array = []
 	for o in _chapter()["objectives"]:
 		var text := str(o["text"])
-		if str(o["type"]) == "light":
-			text += " (%d/%d)" % [_lit_count(), int(o["count"])]
-		elif str(o["type"]) == "day":
-			text += " (Day %d)" % day
+		match str(o["type"]):
+			"light":
+				text += " (%d/%d)" % [_lit_count(), int(o["count"])]
+			"day":
+				text += " (Day %d)" % day
+			"deliver":
+				text += " (%d/%d)" % [int(progress.get(str(o["id"]) + "_n", 0)), goal_count(o)]
+			"siege":
+				if siege_left >= 0.0:
+					text += " (%d:%02d left)" % [int(siege_left) / 60, int(siege_left) % 60]
 		out.append({"text": text, "done": progress.get(o["id"], false) == true})
 	return out
 
@@ -592,16 +640,10 @@ func _lit_count() -> int:
 func markers() -> Array:
 	var out: Array = []
 	out.append({"pos": world.town_center, "kind": "town", "label": "Hollow Creek"})
-	for o in _chapter()["objectives"]:
-		if progress.get(o["id"], false) == true:
-			continue
-		match str(o["type"]):
-			"visit", "search":
-				out.append({"pos": world.locations[o["location"]], "kind": "objective", "label": str(o["text"])})
-			"talk", "give":
-				var n: Npc = world.npcs.get(o["npc"])
-				if n:
-					out.append({"pos": n.global_position, "kind": "objective", "label": str(o["text"])})
+	# one diamond only: wherever NEXT and the yellow light point
+	var ns := next_step()
+	if ns["pos"] != Vector3.INF:
+		out.append({"pos": ns["pos"], "kind": "objective", "label": ""})
 	for b in world.beacons:
 		out.append({"pos": b["pos"], "kind": "beacon_lit" if b["lit"] else "beacon", "label": "Signal fire"})
 	for i in range(world.buildings.size()):
@@ -646,6 +688,7 @@ func _complete(id: String, by: int) -> void:
 	for o in _chapter()["objectives"]:
 		if str(o["id"]) == id:
 			text = str(o["text"])
+			_after_goal(o)
 	var who := Net.player_name(by) if by > 0 else ""
 	announce("Objective complete: %s%s" % [text, ("  (%s)" % who) if who != "" else ""], Color(0.95, 0.8, 0.4))
 	_award.rpc(50, "Objective")
@@ -664,6 +707,9 @@ func _complete(id: String, by: int) -> void:
 
 
 func _check_story() -> void:
+	# "Survive the night", "reach day N" and the signal fires only count once every goal before them is
+	# done: sleeping before you've met Silas mustn't finish his chapter.
+	var first := true
 	for o in _chapter()["objectives"]:
 		var id := str(o["id"])
 		if progress.get(id, false) == true:
@@ -674,19 +720,24 @@ func _check_story() -> void:
 				for pid in players:
 					if (players[pid] as Player).global_position.distance_to(at) < float(o["radius"]):
 						_complete(id, pid)
-						break
+						return
 			"survive":
-				var key := id + "_start"
-				if not progress.has(key):
-					progress[key] = day
-				elif day > int(progress[key]):
-					_complete(id, 0)
+				if first:
+					var key := id + "_start"
+					if not progress.has(key):
+						progress[key] = day
+					elif day > int(progress[key]):
+						_complete(id, 0)
+						return
 			"day":
-				if day >= int(o["count"]):
+				if first and day >= int(o["count"]):
 					_complete(id, 0)
+					return
 			"light":
-				if _lit_count() >= int(o["count"]):
+				if first and _lit_count() >= int(o["count"]):
 					_complete(id, 0)
+					return
+		first = false
 
 
 @rpc("authority", "call_local", "reliable")
@@ -694,12 +745,19 @@ func _story(ch: int, prog: Dictionary, fl: Dictionary) -> void:
 	chapter = ch
 	progress = prog
 	flags = fl
+	_story_world()
 
 
 @rpc("authority", "call_local", "reliable")
 func _new_chapter(ch: int) -> void:
 	chapter = ch
 	var c: Dictionary = _chapter()
+	_story_world()
+	if bool(c.get("ending", false)):
+		hud.show_ending(ending_text())
+		if replay:
+			hud.message("Chapter replay finished! " + ("Press Esc, then Save & return to lobby to pick another chapter." if Net.is_host() else "%s (the host) can pick another chapter." % Net.player_name(1)), Color(0.7, 0.9, 1.0), 10.0)
+		return
 	hud.big_title("Chapter %d" % (ch + 1), str(c["title"]))
 	hud.narrate(str(c["intro"]))
 	if replay:
@@ -732,7 +790,20 @@ func _sender() -> int:
 
 ## The next thing to do, in plain words, and where it is (Vector3.INF if nowhere in particular).
 ## Objectives are worked through in order, except "talk to" ones, which can be done in any order.
+var _ns_cache := {}
+var _ns_at := -10.0
+
+
 func next_step() -> Dictionary:
+	# the compass asks every frame: work it out a few times a second
+	if now - _ns_at < 0.25 and not _ns_cache.is_empty():
+		return _ns_cache
+	_ns_at = now
+	_ns_cache = _next_step()
+	return _ns_cache
+
+
+func _next_step() -> Dictionary:
 	var lp := local_player.global_position if local_player else world.town_center
 	for o in _chapter()["objectives"]:
 		var id := str(o["id"])
@@ -745,10 +816,46 @@ func next_step() -> Dictionary:
 		match str(o["type"]):
 			"visit", "search":
 				pos = world.locations[o["location"]]
+			"pickup", "use":
+				pos = world.locations.get(str(o["at"]), Vector3.INF)
+				var lack := point_lack(o)
+				if lack != "" and o.has("needs"):
+					hint = lack
+					if players.size() == 1:
+						hint = "You still need: %s." % ", ".join(PackedStringArray(_missing_parts(o).map(func(it): return str(GameData.ITEMS.get(it, {"name": it})["name"]).to_lower())))
+				elif bool(o.get("all_near", 0.0)) and players.size() > 1:
+					hint = "Everyone: come to the train! Then press E at the front."
+			"deliver":
+				var item := str(o["item"])
+				var left := goal_count(o) - int(progress.get(id + "_n", 0))
+				if Profile.count(item) > 0:
+					pos = world.locations.get(str(o["at"]), Vector3.INF)
+					hint = "You have %d %s. Bring it to the coal car (yellow light) and press E. (%d more needed)" % [Profile.count(item), str(GameData.ITEMS[item]["name"]).to_lower(), left]
+				else:
+					pos = _nearest_spot(item, lp)
+					hint = ("Gather wood: walk to a woodpile (yellow light) and press E. (%d more needed)" if item == "wood"
+						else "Dig coal: walk to a black coal heap (yellow light) and press E. (%d more needed)") % left
+			"siege":
+				var house: Vector3 = world.locations[o["location"]]
+				pos = house
+				if not goal_ready(o):
+					continue
+				if siege_left < 0.0:
+					hint = "Go inside the farmhouse (yellow light) and wait for the lights."
+				else:
+					hint = "Stay inside! Shine your light and shoot through the windows. The lights leave in %d:%02d." % [int(siege_left) / 60, int(siege_left) % 60]
+					if world.building_at(lp + Vector3.UP * 0.5) != null:
+						pos = Vector3.INF
+			"ride":
+				var left_m := maxf(0.0, ride_len - _ride_dist(ride_t))
+				hint = "Shoot the monsters! Throw molotovs (V) at the wendigo. Tunnel in %d m." % int(left_m) if ride_on else "All aboard!"
+				pos = Vector3.INF
 			"talk", "give":
 				var n: Npc = world.npcs.get(o["npc"])
-				if n:
+				if n and n.visible:
 					pos = n.global_position
+				if id == "help_jo" and diff_id != "easy" and Profile.count("bandage") == 0 and Profile.count("medkit") == 0:
+					hint = "The pilot needs a bandage. Buy one from Mae, or make two at a cabin workbench (2 cloth)."
 				if id == "hunt_deer" and diff_id != "easy":
 					if Profile.count("hide_deer") > 0:
 						hint = "You have a deer hide! Take it to Old Silas (yellow light) and press E."
@@ -791,7 +898,9 @@ func next_step() -> Dictionary:
 		if pos != Vector3.INF:
 			text += "  (%d m)" % int(Vector2(pos.x - lp.x, pos.z - lp.z).length())
 		return {"text": text, "pos": pos}
-	return {"text": "Explore, hunt and survive. More story is coming soon.", "pos": Vector3.INF}
+	if bool(_chapter().get("ending", false)):
+		return {"text": "You escaped! Explore, hunt, or replay any chapter: Esc > Save & return to lobby > Chapters.", "pos": Vector3.INF}
+	return {"text": "Explore, hunt and survive.", "pos": Vector3.INF}
 
 
 func _nearest_bed(from: Vector3) -> Vector3:
@@ -840,6 +949,10 @@ func on_talk(npc: String) -> void:
 		if progress.get(id, false) == true:
 			continue
 		var t := str(o["type"])
+		# just walked in and talked straight away: count the "go there" goal first
+		if t == "visit" and local_player and local_player.global_position.distance_to(world.locations[o["location"]]) < float(o["radius"]):
+			request_objective(id)
+			continue
 		var easy_skip := diff_id == "easy" and bool(o.get("easy_auto", false))
 		if (t == "talk" or easy_skip) and str(o.get("npc", "")) == npc:
 			request_objective(id)
@@ -847,6 +960,521 @@ func on_talk(npc: String) -> void:
 		if t == "talk":
 			continue
 		return
+
+
+# ------------------------------------------------------------ Act 2 goals: pickups, using places, loading the train
+## How many a "deliver" goal wants on this difficulty.
+func goal_count(o: Dictionary) -> int:
+	if diff_id == "easy" and o.has("count_easy"):
+		return int(o["count_easy"])
+	return int(o.get("count", 1))
+
+
+func _goal(id: String) -> Dictionary:
+	for o in _chapter()["objectives"]:
+		if str(o["id"]) == id:
+			return o
+	return {}
+
+
+## A goal can wait for another ("after"): you can't take the toolbox before the knockers let you in.
+func goal_ready(o: Dictionary) -> bool:
+	var a := str(o.get("after", ""))
+	return a == "" or progress.get(a, false) == true
+
+
+## Parts a "use" goal still needs (each player hands over whatever they carry).
+func _missing_parts(o: Dictionary) -> Array:
+	var out: Array = []
+	for it in o.get("needs", []):
+		if progress.get(str(o["id"]) + "_" + str(it), false) != true:
+			out.append(str(it))
+	return out
+
+
+## Why you can't do this yet ("" = you can).
+func point_lack(o: Dictionary) -> String:
+	match str(o["type"]):
+		"use":
+			var missing := _missing_parts(o)
+			if missing.is_empty():
+				return ""
+			for it in missing:
+				if Profile.count(str(it)) > 0:
+					return ""
+			return str(o.get("lack", "You need something for this."))
+		"deliver":
+			if Profile.count(str(o["item"])) == 0:
+				return str(o.get("lack", "You don't have any."))
+	return ""
+
+
+## The things you can press E on right now for this chapter's goals.
+func story_points() -> Array:
+	var out: Array = []
+	if not started or ride_on:
+		return out
+	for o in _chapter()["objectives"]:
+		var id := str(o["id"])
+		var t := str(o["type"])
+		if progress.get(id, false) == true or not (t == "pickup" or t == "use" or t == "deliver"):
+			continue
+		if not goal_ready(o) or not world.locations.has(str(o["at"])):
+			continue
+		out.append({"id": id, "o": o, "pos": world.locations[str(o["at"])]})
+	return out
+
+
+## You pressed E on a story point.
+func use_point(id: String) -> void:
+	var o := _goal(id)
+	if o.is_empty():
+		return
+	match str(o["type"]):
+		"deliver":
+			var item := str(o["item"])
+			var n := mini(Profile.count(item), goal_count(o) - int(progress.get(id + "_n", 0)))
+			if n > 0 and Profile.take_item(item, n):
+				Profile.save_profile()
+				Sfx.play("pickup", -2.0, 0.8)
+				_deliver_req.rpc_id(1, id, item, n)
+		"use":
+			var handed: Array = []
+			for it in _missing_parts(o):
+				if Profile.take_item(str(it), 1):
+					handed.append(str(it))
+			for it in o.get("consume", []):
+				Profile.take_item(str(it), Profile.count(str(it)))
+			Profile.save_profile()
+			_use_req.rpc_id(1, id, handed)
+		"pickup":
+			_use_req.rpc_id(1, id, [])
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _deliver_req(id: String, item: String, n: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var who := _sender()
+	var o := _goal(id)
+	if o.is_empty() or progress.get(id, false) == true:
+		_give.rpc_id(who, {item: n}, "Not needed any more")
+		return
+	var have := int(progress.get(id + "_n", 0))
+	var need := goal_count(o)
+	var used := mini(n, need - have)
+	if n > used:
+		_give.rpc_id(who, {item: n - used}, "Left over")
+	progress[id + "_n"] = have + used
+	announce("%s loaded %d %s. (%d/%d)" % [Net.player_name(who), used, str(GameData.ITEMS[item]["name"]).to_lower(), have + used, need], Color(0.9, 0.8, 0.5))
+	if have + used >= need:
+		_complete(id, who)
+	else:
+		_story.rpc(chapter, progress, flags)
+		save_campaign()
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _use_req(id: String, handed: Array) -> void:
+	if not multiplayer.is_server():
+		return
+	var who := _sender()
+	var o := _goal(id)
+	var give_back := func(why: String) -> void:
+		var back := {}
+		for it in handed:
+			back[str(it)] = int(back.get(str(it), 0)) + 1
+		if not back.is_empty():
+			_give.rpc_id(who, back, "Given back")
+		if why != "":
+			_tell.rpc_id(who, why)
+	if o.is_empty() or progress.get(id, false) == true or not goal_ready(o):
+		give_back.call("")
+		return
+	if o.has("all_near"):
+		var at: Vector3 = world.locations[str(o["at"])]
+		for pid in players:
+			var p: Player = players[pid]
+			if p.global_position.distance_to(at) > float(o["all_near"]):
+				give_back.call("Wait for everyone! %s isn't at the train yet." % p.player_name)
+				return
+	if o.has("needs"):
+		for it in handed:
+			progress[id + "_" + str(it)] = true
+		var missing := _missing_parts(o)
+		if not missing.is_empty():
+			announce("%s put in the %s. Still needed: %s." % [Net.player_name(who), ", ".join(PackedStringArray(handed.map(func(x): return str(GameData.ITEMS[x]["name"]).to_lower()))),
+				", ".join(PackedStringArray(missing.map(func(x): return str(GameData.ITEMS[x]["name"]).to_lower())))], Color(0.9, 0.8, 0.5))
+			_story.rpc(chapter, progress, flags)
+			return
+	if str(o["type"]) == "pickup":
+		_give.rpc_id(who, {str(o["item"]): 1}, "Found")
+	_complete(id, who)
+
+
+@rpc("authority", "call_local", "reliable")
+func _tell(text: String) -> void:
+	hud.message(text, Color(0.9, 0.85, 0.75), 5.0)
+
+
+func _nearest_spot(kind: String, from: Vector3) -> Vector3:
+	var best := INF
+	var pos := Vector3.INF
+	for sp in world.spots:
+		if sp["kind"] == kind and sp["available"] and (sp["pos"] as Vector3).distance_to(from) < best:
+			best = (sp["pos"] as Vector3).distance_to(from)
+			pos = sp["pos"]
+	return pos
+
+
+## Host: something happens when a goal is done.
+func _after_goal(o: Dictionary) -> void:
+	match str(o.get("then", "")):
+		"mothman":
+			_later(2.0, _mothman_sighting)
+		"truce":
+			flags["truce"] = true
+			_knock.rpc()
+		"ride":
+			_start_ride()
+	if str(o["id"]) == "talk_sheriff":
+		_kit.rpc()
+	if str(o["id"]) == "check_engine":
+		announce("Old Number 9 is cold and broken. She needs the crew's toolbox and a new steam valve.", Color(0.9, 0.85, 0.7))
+
+
+@rpc("authority", "call_local", "reliable")
+func _kit() -> void:
+	_later(2.5, _easy_kit)
+
+
+@rpc("authority", "call_local", "reliable")
+func _knock() -> void:
+	var at: Vector3 = world.locations.get("mine_stone", world.town_center)
+	for k in range(3):
+		_later(0.8 + k * 0.7, func() -> void: Sfx.play_at("knock", at + Vector3(0, 1, 0), 6.0, 0.8, 60.0))
+	_later(3.5, func() -> void:
+		hud.message("Knock... knock... knock. The little ones are your friends now. They won't hurt you any more.", Color(0.8, 0.9, 0.7), 8.0))
+
+
+func _mothman_sighting() -> void:
+	if not GameData.CREATURES.has("mothman") or not world.locations.has("tower_top"):
+		return
+	var top: Vector3 = world.locations["tower_top"]
+	var c := spawn_creature("mothman", top)
+	if c:
+		c.set("perch", top)
+		c.global_position = top
+	_tell.rpc("Something is sitting on top of the water tower... red eyes, watching you.")
+
+
+## Who's where: NPCs move as the story goes on, and story pickups only show while they're needed.
+func _story_world() -> void:
+	var ctx := story_ctx()
+	for nid in world.npcs:
+		world.place_npc(str(nid), Story.place_for(str(nid), ctx))
+	for ci in range(Story.CHAPTERS.size()):
+		for o in Story.CHAPTERS[ci]["objectives"]:
+			if str(o["type"]) == "pickup" and world.story_props.has(str(o["at"])):
+				(world.story_props[str(o["at"])] as Node3D).visible = ci == chapter and progress.get(str(o["id"]), false) != true
+	# the tender fills up as everyone loads wood and coal (and stays full once she's fuelled)
+	var fuel := 0
+	for ci in range(Story.CHAPTERS.size()):
+		for o in Story.CHAPTERS[ci]["objectives"]:
+			if str(o["type"]) == "deliver":
+				fuel = ci
+	var full := chapter > fuel
+	var wood := 1.0 if full else float(progress.get("load_wood_n", 0)) / maxf(1.0, float(goal_count(_goal_any("load_wood"))))
+	var coal := 1.0 if full else float(progress.get("load_coal_n", 0)) / maxf(1.0, float(goal_count(_goal_any("load_coal"))))
+	world.set_tender_fill(wood, coal)
+
+
+## A goal by id from any chapter.
+func _goal_any(id: String) -> Dictionary:
+	for ch in Story.CHAPTERS:
+		for o in ch["objectives"]:
+			if str(o["id"]) == id:
+				return o
+	return {}
+
+
+# ------------------------------------------------------------ the siege at Pike Hollow farm
+func _siege_goal() -> Dictionary:
+	for o in _chapter()["objectives"]:
+		if str(o["type"]) == "siege" and progress.get(o["id"], false) != true and goal_ready(o):
+			return o
+	return {}
+
+
+func _siege_tick(dt: float) -> void:
+	var o := _siege_goal()
+	if o.is_empty():
+		if siege_left >= 0.0:
+			_siege_state.rpc(-1.0, false)
+		return
+	var at: Vector3 = world.locations[str(o["location"])]
+	var near := false
+	for pid in players:
+		var p: Player = players[pid]
+		if p.alive() and p.global_position.distance_to(at) < float(o.get("radius", 30.0)):
+			near = true
+	_siege_near = near
+	if siege_left < 0.0:
+		if near:
+			var secs := float(o["secs_easy"] if diff_id == "easy" and o.has("secs_easy") else o["secs"])
+			_siege_wave = 2.0
+			if daylight > 0.3:
+				hour = maxf(hour, 19.8) if hour > DAWN else hour   # the lights bring the dark with them
+				_clock.rpc(day, hour)
+			for cid in creatures.keys():
+				var oc: Creature = creatures.get(cid)
+				if oc and oc.group != "prey" and oc.global_position.distance_to(at) < 90.0:
+					remove_creature(cid)
+			_siege_state.rpc(secs, true)
+		return
+	if not near:
+		return   # everyone ran off: the lights wait for you to come back
+	siege_left -= dt
+	_siege_wave -= dt
+	if _siege_wave <= 0.0:
+		_siege_wave = 9.0 if diff_id == "easy" else 7.0
+		var cap := {"easy": 3, "normal": 5, "hard": 7}.get(diff_id, 5) as int
+		var n := 0
+		for cid in creatures:
+			var c: Creature = creatures[cid]
+			if c.type == "grey" and c.state != Creature.DEAD:
+				n += 1
+		var kind := "grey" if GameData.CREATURES.has("grey") else "dwarf"
+		for k in range(mini(2, cap - n)):
+			var sp := world.random_point(at, 18.0, 28.0, false)
+			if sp != Vector3.INF:
+				spawn_creature(kind, sp)
+	if siege_left <= 0.0:
+		for cid in creatures.keys():
+			var c: Creature = creatures.get(cid)
+			if c and (c.type == "grey" or c.type == "dwarf") and c.state != Creature.DEAD:
+				if c.has_method("depart"):
+					c.call("depart")
+				else:
+					remove_creature(cid)
+		_siege_state.rpc(-1.0, false)
+		# the greys leave with the sunrise, like Ruth says: it's morning when they go
+		if hour > DAWN + 0.5 or hour < DAWN:
+			hour = DAWN - 0.02
+			_clock.rpc(day, hour)
+		_complete(str(o["id"]), 0)
+	elif int(siege_left * 2.0) % 4 == 0:
+		_siege_state.rpc(siege_left, false)
+
+
+@rpc("authority", "call_local", "reliable")
+func _siege_state(left: float, starting: bool) -> void:
+	var was := siege_left
+	siege_left = left
+	world.show_ufo(left >= 0.0)
+	if starting:
+		Sfx.play("sting", 2.0, 0.7)
+		hud.big_title("THEY'RE HERE", "Stay inside! Shine your light at the windows.")
+	elif left < 0.0 and was >= 0.0:
+		hud.message("The sun comes up. The lights shoot into the sky and vanish. The little grey men are gone!", Color(0.7, 1.0, 0.8), 7.0)
+
+
+# ------------------------------------------------------------ Last Train Out
+func _ride_dist(t: float) -> float:
+	var t1 := RIDE_SPEED / RIDE_ACCEL
+	if t < t1:
+		return 0.5 * RIDE_ACCEL * t * t
+	return 0.5 * RIDE_ACCEL * t1 * t1 + RIDE_SPEED * (t - t1)
+
+
+func _start_ride() -> void:
+	flags["aboard"] = true
+	flags.erase("ride_moth")
+	flags.erase("ride_bigfoot")
+	flags.erase("wendigo_burned")
+	_boss_cid = 0
+	_ride_spawn = 3.0
+	if daylight > 0.35:
+		hour = maxf(hour, 19.9)
+		_clock.rpc(day, hour)
+	_ride_begin.rpc(0.0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _ride_begin(t: float) -> void:
+	ride_on = true
+	ride_t = t
+	_ride_end_sent = false
+	_ride_fx = 0
+	# the ride ends as the engine disappears into the tunnel (the screen fades while you watch it go in)
+	ride_len = world.tunnel_s + 5.0 - world.park_s
+	world.set_train_solid(false)
+	_story_world()
+	hud.big_title("ALL ABOARD!", "Keep the monsters off the train!")
+	Sfx.play("whistle", 4.0)
+	if local_player:
+		local_player.board_train()
+		# the Sheriff hands out molotovs and Hank empties his shelves: nobody runs dry on the last ride
+		var top := {"molotov": 3}
+		if not (Profile.weapons.has("revolver") or Profile.weapons.has("shotgun") or Profile.weapons.has("rifle") or Profile.weapons.has("bow")):
+			Profile.give_weapon("revolver")   # nobody rides the last train with just a knife
+			Profile.mags["revolver"] = 6
+		for wid: String in ["revolver", "shotgun", "rifle", "bow"]:
+			if Profile.weapons.has(wid):
+				top[str(GameData.WEAPONS[wid]["ammo"])] = {"revolver": 48, "shotgun": 24, "rifle": 20, "bow": 18}[wid]
+		for it in top:
+			if Profile.count(str(it)) < int(top[it]):
+				Profile.add_item(str(it), int(top[it]) - Profile.count(str(it)))
+		Profile.save_profile()
+		local_player.refresh_loadout()
+		hud.message("The Sheriff hands out molotovs (V) and Hank hands out bullets. Fire melts the wendigo's heart!", Color(1.0, 0.75, 0.4), 8.0)
+
+
+## Every computer moves the train the same way from the shared ride clock.
+func _ride_step(delta: float) -> void:
+	ride_t += delta
+	var d := minf(_ride_dist(ride_t), ride_len)
+	world.place_train(world.park_s + d)
+	if world.train_cars.size() > 0:
+		var info: Dictionary = world.train_cars[0]["info"]
+		if world._P and info.has("smoke"):
+			world._P.spin_wheels(info, d)
+	if _ride_fx == 0 and d > 2.0:
+		_ride_fx = 1
+		if world._P and world.train_cars[0]["info"].has("smoke"):
+			world._P.set_smoke(world.train_cars[0]["info"], true)
+	var left := ride_len - d
+	if _ride_fx == 1 and left < 14.0:
+		_ride_fx = 2
+		hud.fade_out(3.0)
+
+
+## Host: monsters come at the train, then it reaches the tunnel.
+func _ride_host(delta: float) -> void:
+	_t_ride_sync -= delta
+	if _t_ride_sync <= 0.0:
+		_t_ride_sync = 1.0
+		_ride_sync.rpc(ride_t)
+	var d := _ride_dist(ride_t)
+	var frac := d / maxf(ride_len, 1.0)
+	_ride_spawn -= delta
+	if _ride_spawn <= 0.0 and frac < 0.9:
+		_ride_spawn = randf_range(4.5, 6.5) if diff_id != "easy" else randf_range(6.0, 8.0)
+		_ride_wave(frac)
+	# drop whatever the train left far behind
+	var tail := world.flat_to_world(Vector3.ZERO)
+	for cid in creatures.keys():
+		var c: Creature = creatures.get(cid)
+		if c and c.global_position.distance_to(tail) > 85.0 and cid != _boss_cid:
+			remove_creature(cid)
+	if d >= ride_len and not _ride_end_sent:
+		_ride_end_sent = true
+		_later(2.0, _ride_finish)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _ride_sync(t: float) -> void:
+	if absf(t - ride_t) > 0.15:
+		ride_t = lerpf(ride_t, t, 0.5)
+
+
+func _ride_wave(frac: float) -> void:
+	var alive := 0
+	for cid in creatures:
+		var c: Creature = creatures[cid]
+		if c.group != "prey" and c.state != Creature.DEAD:
+			alive += 1
+	var cap := {"easy": 4, "normal": 6, "hard": 8}.get(diff_id, 6) as int
+	# around the flatcar where everyone rides: a little ahead, off to one side
+	var flat_s := world.train_s - float(world.train_cars[3]["offset"]) - float(world.train_cars[3]["length"]) * 0.5
+	var s := flat_s + randf_range(10.0, 32.0)
+	var side := world.track_side(s) * (1.0 if randf() < 0.5 else -1.0)
+	var at := world.track_at(s) + side * randf_range(9.0, 16.0)
+	at.y = world.terrain.sample(at.x, at.z)
+	if _ride_fx >= 0 and _boss_cid == 0:
+		# the hungry one comes for you, right from the start
+		var bs := world.train_s - float(world.train_cars[3]["offset"]) - 30.0
+		var bp := world.track_at(bs) + world.track_side(bs) * 6.0
+		var boss := spawn_creature("wendigo", Vector3(bp.x, world.terrain.sample(bp.x, bp.z), bp.z))
+		if boss:
+			_boss_cid = boss.cid
+		announce("Something is running after the train... the wendigo!", Color(1.0, 0.5, 0.4))
+		return
+	if frac > 0.3 and not flags.has("ride_moth") and GameData.CREATURES.has("mothman"):
+		flags["ride_moth"] = true
+		var mp := at + Vector3(0, 12.0, 0)
+		spawn_creature("mothman", mp)
+		announce("Red eyes in the sky! The Mothman is chasing the train!", Color(1.0, 0.4, 0.4))
+		return
+	if frac > 0.55 and not flags.has("ride_bigfoot"):
+		flags["ride_bigfoot"] = true
+		var bfp := world.track_at(flat_s + 30.0) + world.track_side(flat_s) * 26.0
+		bfp.y = world.terrain.sample(bfp.x, bfp.z)
+		var bf := spawn_creature("bigfoot", bfp)
+		if bf:
+			bf.frozen = true
+			var cid := bf.cid
+			_later(5.0, func() -> void:
+				var b: Creature = creatures.get(cid)
+				if b:
+					b.frozen = false
+					if b.has_method("depart"):
+						b.call("depart")
+					else:
+						remove_creature(cid))
+		announce("Bigfoot watches from the hill as the train leaves his woods.", Color(0.85, 0.8, 0.6))
+		return
+	if alive >= cap:
+		return
+	var kinds: Array = ["fairy", "fairy"]
+	if GameData.CREATURES.has("grey"):
+		kinds.append("grey")
+	if diff_id != "easy":
+		kinds.append("bobcat")
+	var kind: String = kinds[randi() % kinds.size()]
+	var n := 3 if kind == "fairy" else (2 if kind == "grey" else 1)
+	for k in range(n):
+		spawn_creature(kind, at + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)))
+
+
+func _ride_finish() -> void:
+	for cid in creatures.keys():
+		remove_creature(cid)
+	_boss_cid = 0
+	flags.erase("aboard")   # afterwards everyone stands on the platform again (Mae and Hank keep trading)
+	# "By morning you were in the city": the world you keep exploring wakes up to a new day
+	hour = DAWN - 0.02
+	_clock.rpc(day, hour)
+	for o in _chapter()["objectives"]:
+		if str(o["type"]) == "ride" and progress.get(o["id"], false) != true:
+			_complete(str(o["id"]), 0)
+	_ride_stop.rpc()
+
+
+@rpc("authority", "call_local", "reliable")
+func _ride_stop() -> void:
+	ride_on = false
+	world.place_train(world.park_s)
+	# step off first, then make the train solid again (or you could land inside the engine)
+	if local_player:
+		local_player.leave_train()
+	world.set_train_solid(true)
+	if not bool(_chapter().get("ending", false)):
+		hud.fade_in(1.5)
+	if world._P and world.train_cars[0]["info"].has("smoke"):
+		world._P.set_smoke(world.train_cars[0]["info"], false)
+
+
+func ending_text() -> String:
+	var t := "Old Number 9 roared into the tunnel and out the other side. By morning you rolled into the city, safe.\n\n"
+	t += "Saved: Jo, Earl, Maya, Ben and Leo, Ruth and Dell Hatcher, and everyone from Hollow Creek.\n"
+	t += "Remembered: Wade, and Danny Pruitt.\n\n"
+	if flags.has("wendigo_burned"):
+		t += "And the hungry one? Your fire melted its heart of ice. It will never call anyone's name again."
+	else:
+		t += "The hungry one howled as the tunnel swallowed the train. It never followed you out of the mountains."
+	t += "\n\nYou were in Hollow Creek for %d days." % day
+	return t
 
 
 ## Easy and Normal: the Sheriff lends you a revolver (a knife can't catch a deer). Hard: you're on your own.
@@ -862,7 +1490,7 @@ func _easy_kit() -> void:
 	Profile.save_profile()
 	local_player.refresh_loadout()
 	var key := Profile.slots.find("revolver") + 1
-	hud.message(("Easy mode: the Sheriff lends you a revolver and two molotovs." if easy else "The Sheriff lends you his spare revolver.") + (" Press %d to draw it." % key if key > 0 else " Press Tab to put it on a number key."), Color(0.95, 0.8, 0.4), 10.0)
+	hud.message(("The Sheriff gives you a revolver and two molotovs." if easy else "The Sheriff lends you her spare revolver.") + (" Press %d to hold it." % key if key > 0 else " Press Tab to put it on a number key."), Color(0.95, 0.8, 0.4), 10.0)
 
 
 # ------------------------------------------------------------ fear: light, fire, sight
@@ -977,8 +1605,8 @@ func _alive_players() -> Array:
 
 func _spawn_tick() -> void:
 	var living := _alive_players()
-	if living.is_empty():
-		return
+	if living.is_empty() or ride_on or (siege_left >= 0.0 and _siege_near):
+		return   # the train ride and the farmhouse siege bring their own monsters
 	for cid in _despawn.keys():
 		var c: Creature = creatures.get(cid)
 		if c == null:
@@ -1017,7 +1645,7 @@ func _spawn_tick() -> void:
 		_spawn_near(p, "bear", 80.0, 120.0, 1)
 	if night:
 		var waking := day >= 2 or chapter >= 1
-		if waking and int(counts.get("dwarf", 0)) < 3 * (1 + int(day >= 4)) and randf() < 0.25 * float(diff["spawn"]):
+		if waking and not flags.has("truce") and int(counts.get("dwarf", 0)) < 3 * (1 + int(day >= 4)) and randf() < 0.25 * float(diff["spawn"]):
 			_spawn_near(p, "dwarf", 55.0, 90.0, 3)
 		if (day >= 2 or chapter >= 2) and int(counts.get("fairy", 0)) < 5 and randf() < 0.2 * float(diff["spawn"]):
 			_spawn_near(p, "fairy", 50.0, 80.0, 5)
@@ -1085,7 +1713,7 @@ func _send_creature_states() -> void:
 	var arr: Array = []
 	for cid in creatures:
 		var c: Creature = creatures[cid]
-		arr.append([cid, c.global_position, c.yaw, c.state, c.net_flags()])
+		arr.append([cid, c.global_position, c.yaw, c.state, c.net_flags(), snappedf(c.hp / maxf(c.max_hp, 1.0), 0.01)])
 	_cstates.rpc(arr)
 
 
@@ -1095,6 +1723,8 @@ func _cstates(arr: Array) -> void:
 		var c: Creature = creatures.get(int(e[0]))
 		if c:
 			c.apply_net(e[1], float(e[2]), int(e[3]), int(e[4]))
+			if e.size() > 5:
+				c.hp = float(e[5]) * c.max_hp
 
 
 func creature_event(cid: int, ev: String, data: Variant) -> void:
@@ -1110,6 +1740,9 @@ func _cev(cid: int, ev: String, data: Variant) -> void:
 
 
 func on_creature_died(c: Creature, attacker: int) -> void:
+	if c.cid == _boss_cid and ride_on and c.burning:
+		flags["wendigo_burned"] = true
+		announce("The wendigo burns! Its heart of ice is melting!", Color(1.0, 0.6, 0.3))
 	if attacker > 0 and players.has(attacker):
 		_award.rpc_id(attacker, int(c.cfg["xp"]), "Killed: %s" % str(c.cfg["name"]))
 		if c.group == "stalker":
@@ -1244,6 +1877,8 @@ func _spot_req(id: int) -> void:
 			loot = {"wood": randi_range(2, 3)}
 		"scrap":
 			loot = {"scrap": randi_range(1, 2), "cloth": randi_range(0, 1)}
+		"coal":
+			loot = {"coal": 2}
 		"crate":
 			var table := [["ammo_357", 6], ["ammo_12ga", 4], ["battery", 1], ["bandage", 1], ["beans", 1],
 				["cloth", 2], ["scrap", 1], ["lamp_oil", 1], ["water_bottle", 1], ["arrows", 3], ["jerky", 1], ["molotov", 1]]
@@ -1590,9 +2225,9 @@ func _debug_spawns() -> void:
 		fwd.y = 0.0
 		fwd = fwd.normalized()
 		var right := fwd.cross(Vector3.UP)
-		var kinds := ["squirrel", "deer", "bobcat", "bear", "dwarf", "fairy", "wendigo", "bigfoot"]
+		var kinds := ["squirrel", "deer", "bobcat", "bear", "dwarf", "fairy", "wendigo", "bigfoot", "grey", "mothman"]
 		for i in range(kinds.size()):
-			var at := local_player.global_position + fwd * 11.0 + right * (i - 3.5) * 2.6
+			var at := local_player.global_position + fwd * 11.0 + right * (i - 4.5) * 2.6
 			var c := spawn_creature(kinds[i], at)
 			if c:
 				c.frozen = true

@@ -18,6 +18,7 @@ var detail := FastNoiseLite.new()
 var pads: Array = []    # [Vector2 center, radius, height, falloff]
 var roads: Array = []   # [Vector2 a, Vector2 b, half width]
 var phase := 0.0
+var rail_bed := PackedFloat32Array()   # track bed height every RAIL_STEP m along the valley (empty = no railway)
 var _ca := 0.0
 var _sa := 0.0
 
@@ -51,6 +52,90 @@ func from_uv(u: float, v: float) -> Vector3:
 
 func river_u(v: float) -> float:
 	return 14.0 * sin(v / 63.0 + phase) + 8.0 * sin(v / 27.0 + 1.3 + phase)
+
+
+# ------------------------------------------------------------ the old Big Laurel railway
+# One track along the west side of the valley floor, from the station (v ~ 20-95) up the valley to a
+# tunnel in the mountain wall at the far end. It follows the valley's middle line, so it never meets the
+# river, and its bed is a smoothed, gently graded strip cut and filled into the ground.
+const RAIL_V0 := 20.0
+const RAIL_V1 := 326.0
+const RAIL_HALF := 3.2
+const RAIL_FALL := 8.0
+const RAIL_STEP := 4.0
+const RAIL_TOP := 0.45            # rail top above the bed
+const RAIL_STATION_V := 62.0      # middle of the flat station yard
+
+
+func rail_u(v: float) -> float:
+	return river_u(v) * 0.5 - 26.0
+
+
+## Work out the bed's height profile. Call after the layout is planned and before compute().
+func plan_rail() -> void:
+	var raw: Array[float] = []
+	var count := int((RAIL_V1 - RAIL_V0) / RAIL_STEP) + 2
+	for i in range(count):
+		var v := RAIL_V0 + i * RAIL_STEP
+		var vv := minf(v, 282.0)  # the last stretch is cut level into the mountain wall
+		var p := from_uv(rail_u(vv), vv)
+		raw.append(maxf(raw_height(p.x, p.z), 2.6))
+	# the station yard is dead level
+	var yard := raw[int((RAIL_STATION_V - RAIL_V0) / RAIL_STEP)]
+	for i in range(count):
+		var v := RAIL_V0 + i * RAIL_STEP
+		if v < 100.0:
+			raw[i] = lerpf(yard, raw[i], smoothstep(92.0, 100.0, v))
+	# smooth (moving average over about 40 m), then limit the grade to 2.5 %
+	var sm: Array[float] = []
+	for i in range(count):
+		var acc := 0.0
+		var wsum := 0.0
+		for k in range(-5, 6):
+			var j := clampi(i + k, 0, count - 1)
+			acc += raw[j]
+			wsum += 1.0
+		sm.append(acc / wsum)
+	for i in range(count):
+		if RAIL_V0 + i * RAIL_STEP < 96.0:
+			sm[i] = yard
+	var g := 0.025 * RAIL_STEP
+	for i in range(1, count):
+		sm[i] = clampf(sm[i], sm[i - 1] - g, sm[i - 1] + g)
+	for i in range(count - 2, -1, -1):
+		sm[i] = clampf(sm[i], sm[i + 1] - g, sm[i + 1] + g)
+	rail_bed.resize(count)
+	for i in range(count):
+		rail_bed[i] = sm[i]
+
+
+func rail_bed_at(v: float) -> float:
+	if rail_bed.is_empty():
+		return 0.0
+	var f := clampf((v - RAIL_V0) / RAIL_STEP, 0.0, rail_bed.size() - 1.001)
+	var i := int(f)
+	return lerpf(rail_bed[i], rail_bed[i + 1], f - i)
+
+
+## World position of the rail top (track centre line) at distance v along the valley.
+func rail_point(v: float) -> Vector3:
+	var p := from_uv(rail_u(v), v)
+	p.y = rail_bed_at(v) + RAIL_TOP
+	return p
+
+
+## Distance from the track centre line (counting past either end).
+func rail_dist(x: float, z: float) -> float:
+	if rail_bed.is_empty():
+		return INF
+	var uv := to_uv(x, z)
+	var du := absf(uv.x - rail_u(uv.y))
+	var dv := maxf(RAIL_V0 - uv.y, uv.y - RAIL_V1)
+	return Vector2(du, dv).length() if dv > 0.0 else du
+
+
+func rail_mask(x: float, z: float) -> float:
+	return 1.0 - smoothstep(RAIL_HALF * 0.6, RAIL_HALF, rail_dist(x, z))
 
 
 func river_dist(x: float, z: float) -> float:
@@ -88,6 +173,11 @@ func height(x: float, z: float) -> float:
 		var f: float = p[3]
 		if dd < r + f:
 			h = lerpf(h, float(p[2]), 1.0 - smoothstep(r, r + f, dd))
+	if not rail_bed.is_empty():
+		var tr := rail_dist(x, z)
+		if tr < RAIL_HALF + RAIL_FALL:
+			var v := clampf(to_uv(x, z).y, RAIL_V0, RAIL_V1)
+			h = lerpf(h, rail_bed_at(v), 1.0 - smoothstep(RAIL_HALF, RAIL_HALF + RAIL_FALL, tr))
 	var rd := river_dist(x, z)
 	h = lerpf(h, WATER - 1.15, 1.0 - smoothstep(RIVER_W * 0.5, RIVER_W * 1.8, rd))
 	return h
@@ -169,7 +259,7 @@ func build_mesh() -> ArrayMesh:
 			var z := -half + j * RES
 			verts[idx] = Vector3(x, heights[idx], z)
 			uvs[idx] = Vector2(x, z) * 0.25
-			cols[idx] = Color(road_mask(x, z), 0.0, 0.0)
+			cols[idx] = Color(maxf(road_mask(x, z), rail_mask(x, z)), 0.0, 0.0)
 			var hl := heights[j * n + maxi(i - 1, 0)]
 			var hr := heights[j * n + mini(i + 1, n - 1)]
 			var hd := heights[maxi(j - 1, 0) * n + i]

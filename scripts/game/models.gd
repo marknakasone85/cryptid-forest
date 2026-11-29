@@ -78,6 +78,8 @@ static func creature(type: String) -> Dictionary:
 		"fairy": return _fairy()
 		"wendigo": return _wendigo()
 		"bigfoot": return _bigfoot()
+		"grey": return _grey()
+		"mothman": return _mothman()
 	return _deer()
 
 
@@ -308,6 +310,113 @@ static func _fairy() -> Dictionary:
 		"head_h": 0.1, "light": l}
 
 
+## A 1955 Kelly-Hopkinsville "little man": 1.1 m, spindly, long arms, a bulb head with huge black
+## almond eyes. The skin glows faintly so they read at night.
+static func _grey() -> Dictionary:
+	var root := Node3D.new()
+	var skin := Mats.glow(Color(0.6, 0.68, 0.6), 0.3)
+	var black := Mats.solid(Color(0.015, 0.015, 0.02), 0.06, 0.4)
+	var body := Node3D.new()
+	root.add_child(body)
+	var torso := Mats.capsule(body, 0.085, 0.36, Vector3(0, 0.62, 0), skin)
+	torso.scale = Vector3(1.0, 1.0, 0.72)
+	Mats.ball(body, 0.08, Vector3(0, 0.47, 0.01), skin, Vector3(1.05, 0.8, 0.9))
+	var limbs := _biped(body, 0.45, 0.055, 0.026, 0.45, 0.76, 0.115, 0.02, 0.56, skin)
+	for a in limbs["arms"]:
+		# three long thin fingers
+		for f in range(3):
+			Mats.cyl(a, 0.008, 0.003, 0.12, Vector3((f - 1) * 0.013, -0.62, 0.01), skin, Vector3(0.15, 0, (f - 1) * 0.22), 4)
+	for l in limbs["legs"]:
+		Mats.ball(l, 0.032, Vector3(0, -0.44, 0.03), skin, Vector3(0.9, 0.5, 1.7))
+	Mats.cyl(body, 0.022, 0.03, 0.12, Vector3(0, 0.83, 0), skin)
+	var head := Node3D.new()
+	head.position = Vector3(0, 0.89, 0.0)
+	body.add_child(head)
+	Mats.ball(head, 0.16, Vector3(0, 0.1, -0.01), skin, Vector3(1.0, 1.05, 1.05))
+	Mats.ball(head, 0.085, Vector3(0, -0.02, 0.05), skin, Vector3(0.95, 1.1, 0.9))
+	for sx: float in [-1.0, 1.0]:
+		var e := Mats.ball(head, 0.056, Vector3(sx * 0.066, 0.045, 0.128), black, Vector3(1.0, 0.55, 0.45))
+		e.rotation = Vector3(0, sx * 0.4, sx * 0.42)
+	Mats.box(head, Vector3(0.028, 0.004, 0.01), Vector3(0, -0.07, 0.124), black)
+	# a small glint in each eye (the material that brightens and dims like other creatures' eyes)
+	var em := _eyes(head, Color(0.85, 0.95, 1.0), 1.5, 0.074, Vector3(0, 0.06, 0.152), 0.007)
+	return {"root": root, "body": body, "head": head, "legs": limbs["legs"], "arms": limbs["arms"], "eyes": em,
+		"kind": "biped", "head_h": 0.95}
+
+
+## Mothman: 2.3 m, dark and gaunt, red eyes, feathery antennae and big moth wings. The creature sets
+## rig "air", "wing_k" (0 folded like a cloak, 1 spread), "flap_amp", "flap_ph" and "pitch" every frame.
+static func _mothman() -> Dictionary:
+	var root := Node3D.new()
+	var hide := Mats.solid(Color(0.07, 0.062, 0.058), 1.0)
+	var fuzz := Mats.solid(Color(0.15, 0.13, 0.11), 1.0)
+	var claw := Mats.solid(Color(0.03, 0.03, 0.03), 0.5)
+	var wing_m := Mats.solid(Color(0.12, 0.1, 0.085), 0.95)
+	var band := Mats.solid(Color(0.065, 0.055, 0.045), 1.0)
+	var spot := Mats.solid(Color(0.34, 0.26, 0.15), 0.9)
+	# the body pivots at the hips so it can lean into a flight or a dive
+	var body := Node3D.new()
+	body.position = Vector3(0, 1.12, 0)
+	root.add_child(body)
+	var torso := Mats.capsule(body, 0.18, 0.86, Vector3(0, 0.4, 0.0), hide, Vector3(0.1, 0, 0))
+	torso.scale = Vector3(1.05, 1.0, 0.68)
+	Mats.ball(body, 0.26, Vector3(0, 0.78, -0.03), fuzz, Vector3(1.2, 0.55, 0.95))
+	Mats.ball(body, 0.13, Vector3(0, 0.02, 0.0), hide, Vector3(1.3, 0.8, 0.9))
+	var legs: Array = []
+	for sx: float in [-0.1, 0.1]:
+		var piv := Node3D.new()
+		piv.position = Vector3(sx, -0.02, 0)
+		body.add_child(piv)
+		Mats.capsule(piv, 0.05, 1.12, Vector3(0, -0.55, 0), hide)
+		for f in range(3):
+			Mats.cyl(piv, 0.0, 0.016, 0.16, Vector3((f - 1) * 0.04, -1.07, 0.07), claw, Vector3(PI * 0.5, 0, (f - 1) * 0.3), 4)
+		legs.append(piv)
+	var arms: Array = []
+	for sx: float in [-0.25, 0.25]:
+		var piv := Node3D.new()
+		piv.position = Vector3(sx, 0.7, 0.0)
+		body.add_child(piv)
+		Mats.capsule(piv, 0.04, 0.98, Vector3(0, -0.48, 0), hide)
+		for f in range(3):
+			Mats.cyl(piv, 0.014, 0.0, 0.2, Vector3((f - 1) * 0.025, -1.04, 0.03), claw, Vector3(0.25, 0, 0), 4)
+		arms.append(piv)
+	var head := Node3D.new()
+	head.position = Vector3(0, 0.93, 0.06)
+	body.add_child(head)
+	Mats.ball(head, 0.15, Vector3.ZERO, fuzz, Vector3(1.1, 0.88, 0.95))
+	Mats.ball(head, 0.1, Vector3(0, -0.06, 0.07), hide, Vector3(1.0, 0.8, 0.8))
+	for sx: float in [-1.0, 1.0]:
+		var ant := Mats.cyl(head, 0.004, 0.012, 0.38, Vector3(sx * 0.1, 0.27, -0.03), fuzz, Vector3(-0.35, 0, -sx * 0.45), 5)
+		for k in range(4):
+			Mats.cyl(ant, 0.002, 0.005, 0.12, Vector3(sx * 0.03, -0.1 + k * 0.07, 0.0), fuzz, Vector3(0, 0, -sx * 1.1), 3)
+	var em := Mats.unique_glow(Color(1.0, 0.06, 0.03), 1.6)
+	for sx: float in [-1.0, 1.0]:
+		Mats.ball(head, 0.055, Vector3(sx * 0.078, 0.02, 0.115), em, Vector3(1.25, 1.0, 0.6), 10)
+	# a red glow that only comes on when a flashlight catches its eyes
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.1, 0.05)
+	l.light_energy = 0.0
+	l.omni_range = 5.0
+	l.position = Vector3(0, 0.02, 0.3)
+	l.visible = false
+	head.add_child(l)
+	var wings: Array = []
+	for sx: float in [-1.0, 1.0]:
+		var piv := Node3D.new()
+		piv.position = Vector3(sx * 0.12, 0.68, -0.12)
+		body.add_child(piv)
+		Mats.ball(piv, 1.0, Vector3(sx * 0.9, 0.0, 0.02), wing_m, Vector3(0.92, 0.022, 0.44), 16)
+		Mats.ball(piv, 1.0, Vector3(sx * 0.55, -0.006, -0.36), wing_m, Vector3(0.6, 0.02, 0.36), 14)
+		Mats.ball(piv, 1.0, Vector3(sx * 0.95, 0.0, 0.3), band, Vector3(0.8, 0.026, 0.1), 10)
+		Mats.ball(piv, 1.0, Vector3(sx * 1.12, 0.0, -0.02), spot, Vector3(0.15, 0.028, 0.12), 10)
+		Mats.ball(piv, 1.0, Vector3(sx * 1.12, 0.0, -0.02), band, Vector3(0.07, 0.032, 0.055), 8)
+		Mats.ball(piv, 1.0, Vector3(sx * 0.6, 0.0, -0.42), spot, Vector3(0.09, 0.026, 0.07), 8)
+		wings.append(piv)
+	return {"root": root, "body": body, "head": head, "legs": legs, "arms": arms, "wings": wings, "eyes": em,
+		"kind": "moth", "head_h": 2.05, "light": l, "air": false, "wing_k": 0.0, "flap_amp": 0.0, "flap_ph": 0.0,
+		"pitch": 0.0}
+
+
 static func animate_creature(rig: Dictionary, phase: float, speed: float, t: float, pose: int) -> void:
 	var legs: Array = rig["legs"]
 	var arms: Array = rig["arms"]
@@ -336,7 +445,31 @@ static func animate_creature(rig: Dictionary, phase: float, speed: float, t: flo
 			for i in range(arms.size()):
 				(arms[i] as Node3D).rotation.y = sin(t * 38.0) * 0.9 * (1.0 if i == 0 else -1.0)
 			(rig["body"] as Node3D).position.y = sin(t * 2.5) * 0.12
-	# poses: 1 attack, 2 peek/lean, 3 cower, 4 dead, 5 roar
+		"moth":
+			var air: bool = rig.get("air", false)
+			var wk: float = rig.get("wing_k", 0.0)
+			var amp: float = rig.get("flap_amp", 0.0)
+			var fph: float = rig.get("flap_ph", 0.0)
+			var pitch: float = rig.get("pitch", 0.0)
+			# lean into the flight, but keep the eyes on the ground
+			(rig["body"] as Node3D).rotation.x = pitch
+			(rig["head"] as Node3D).rotation.x = -pitch * 0.7
+			for i in range(legs.size()):
+				var lg: Node3D = legs[i]
+				lg.rotation.x = (0.45 + sin(t * 1.4 + i) * 0.06) if air else sin(phase + PI * i) * swing
+			for i in range(arms.size()):
+				var a: Node3D = arms[i]
+				var side := -1.0 if i == 0 else 1.0
+				a.rotation.x = (-0.35 - pitch * 0.5) if air else -sin(phase + PI * i) * swing * 0.6
+				a.rotation.z = side * (0.3 if air else 0.07)
+			# folded: hanging down the back like a cloak. Spread: out wide, beating (or swept back in a dive)
+			var wings: Array = rig["wings"]
+			for i in range(wings.size()):
+				var w: Node3D = wings[i]
+				var side := -1.0 if i == 0 else 1.0
+				var flap := sin(fph) * amp * 0.85
+				w.rotation = Vector3(-pitch * wk * 0.85, lerpf(0.5, 0.1, wk) * side, lerpf(-1.38, 0.22 + flap, wk) * side)
+	# poses: 1 attack, 2 peek/lean, 3 cower, 4 dead, 5 roar, 6 tumble (the flip itself is done by the creature)
 	match pose:
 		1:
 			for a in arms:
@@ -356,8 +489,14 @@ static func animate_creature(rig: Dictionary, phase: float, speed: float, t: flo
 			for a in arms:
 				(a as Node3D).rotation.x = -1.0
 				(a as Node3D).rotation.z *= 4.0
+		6:
+			# arms flung out over the head
+			for a in arms:
+				(a as Node3D).rotation.x = -2.9
+				(a as Node3D).rotation.z *= 3.0
 		_:
-			(rig["body"] as Node3D).rotation.x = lerpf((rig["body"] as Node3D).rotation.x, 0.0, 0.2)
+			if kind != "moth":   # the mothman's lean is set above every frame
+				(rig["body"] as Node3D).rotation.x = lerpf((rig["body"] as Node3D).rotation.x, 0.0, 0.2)
 
 
 # ---------------------------------------------------------------- weapons (first person, -Z forward)

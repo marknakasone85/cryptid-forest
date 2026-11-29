@@ -396,11 +396,13 @@ static func decal(scene: Node3D, pos: Vector3, normal: Vector3, size: float, col
 	var side := up.cross(ref).normalized()
 	var fwd := side.cross(up).normalized()
 	d.global_transform = Transform3D(Basis(side, up, fwd).rotated(up, randf() * TAU), pos + up * 0.05)
+	# splats that already faded away free themselves: drop them first (a typed var can't hold a freed one)
+	_decals = _decals.filter(func(x): return is_instance_valid(x))
 	_decals.append(d)
 	while _decals.size() > MAX_DECALS:
-		var old: Decal = _decals.pop_front()
+		var old = _decals.pop_front()
 		if is_instance_valid(old):
-			old.queue_free()
+			(old as Node).queue_free()
 	var tw := d.create_tween()
 	tw.tween_interval(life)
 	tw.tween_property(d, "modulate:a", 0.0, 20.0)

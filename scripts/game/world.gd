@@ -23,6 +23,23 @@ var sky_mat: ShaderMaterial
 var town_fire: Node3D
 var town_spawn := Vector3.ZERO
 var _cabin_spots: Array = []
+var npc_places := {}             # place name -> [Vector3, yaw] where a story NPC can stand
+var story_props := {}            # location name -> Node3D shown only while a goal needs it
+# the old Big Laurel railway and Old Number 9
+var track_pts := PackedVector3Array()   # rail-top centre line every ~2 m, then a straight run into the tunnel
+var track_s := PackedFloat32Array()     # distance along the track at each point
+var tunnel_s := 0.0                     # the tunnel mouth
+var park_s := 0.0                       # where the engine's nose sits while parked at the station
+var train: Node3D
+var train_cars: Array = []              # {node, length, offset (front of train -> front of car), info}
+var train_s := 0.0                      # the engine's nose, along the track
+var flat_car: Node3D                    # the open car everyone rides on
+var flat_info := {}
+var train_seats: Array = []             # Node3D spots in the coach for townsfolk riding out
+var ufo: Node3D
+var ufo_info := {}
+var wreck_info := {}
+var _P: Script                          # the prop builders (scripts/game/props.gd)
 var _pad_list: Array = []        # [Vector3, radius] keep-clear areas
 
 
@@ -39,6 +56,7 @@ func build(seed_value: int) -> void:
 	_silas()
 	_hiker_camp()
 	_beacons()
+	_act2()
 	_forest()
 	_scatter_spots()
 	_river_sounds()
@@ -75,14 +93,393 @@ func _plan_layout() -> void:
 		b.y = terrain.add_pad(b, 5.0, 6.0)
 		locations["beacon_%d" % i] = b
 		_pad_list.append([b, 7.0])
+	# Act 2: the railway and the places around it (planned before the cabins so they can keep clear)
+	_plan_act2()
 	var cabin_uv := [Vector2(-62.0, -62.0), Vector2(78.0, -24.0), Vector2(-92.0, 100.0), Vector2(98.0, 118.0),
-		Vector2(-48.0, 196.0), Vector2(52.0, 58.0)]
+		Vector2(-76.0, 208.0), Vector2(52.0, 58.0)]
 	for i in range(cabin_uv.size()):
 		var c := _uv(cabin_uv[i].x, cabin_uv[i].y)
 		c.y = terrain.add_pad(c, 8.0, 9.0)
 		locations["cabin_%d" % i] = c
 		_cabin_spots.append(c)
 		_pad_list.append([c, 10.0])
+
+
+# ------------------------------------------------------------ Act 2: the way out
+func _act2() -> void:
+	_P = preload("res://scripts/game/props.gd")
+	_build_track()
+	_build_train()
+	_build_station()
+	_build_mine()
+	_build_wreck()
+	_build_farm()
+	_story_npcs()
+	var tp: Vector3 = track_pts[track_s.bsearch(tunnel_s)]
+	var node := _prop_node(Vector3(tp.x, tp.y - Terrain.RAIL_TOP, tp.z), track_dir(tunnel_s))
+	if _P:
+		_P.tunnel_portal(node)
+	else:
+		_placeholder(node, Vector3(14, 11, 2), Vector3(0, 5.5, 0), Color(0.3, 0.3, 0.3))
+
+
+func _build_track() -> void:
+	var v := Terrain.RAIL_V0 + 2.0
+	var s := 0.0
+	var prev := Vector3.INF
+	while v <= Terrain.RAIL_V1 - 6.0:
+		var p := terrain.rail_point(v)
+		if prev != Vector3.INF:
+			s += prev.distance_to(p)
+		track_pts.append(p)
+		track_s.append(s)
+		prev = p
+		v += 2.0
+	tunnel_s = s
+	var dir := track_pts[track_pts.size() - 1] - track_pts[track_pts.size() - 2]
+	dir.y = 0.0
+	dir = dir.normalized()
+	for k in range(1, 31):
+		track_pts.append(prev + dir * 2.0 * k)
+		track_s.append(s + 2.0 * k)
+	park_s = _s_at_v(96.0)
+	if _P:
+		var rails := Node3D.new()
+		add_child(rails)
+		_P.rails(rails, track_pts)
+
+
+func _s_at_v(v: float) -> float:
+	return clampf((v - Terrain.RAIL_V0 - 2.0) / 2.0, 0.0, track_s.size() - 1.0) * (track_s[1] - track_s[0])
+
+
+## Rail-top centre point at distance s along the track.
+func track_at(s: float) -> Vector3:
+	var n := track_s.size()
+	if s <= 0.0:
+		return track_pts[0]
+	if s >= track_s[n - 1]:
+		return track_pts[n - 1]
+	var i := clampi(track_s.bsearch(s) - 1, 0, n - 2)
+	var t := (s - track_s[i]) / maxf(track_s[i + 1] - track_s[i], 0.001)
+	return track_pts[i].lerp(track_pts[i + 1], t)
+
+
+func track_dir(s: float) -> Vector3:
+	var d := track_at(s + 2.0) - track_at(s - 2.0)
+	return d.normalized() if d.length() > 0.01 else Vector3.FORWARD
+
+
+## The way "left" of the direction of travel (toward the station side: the west bank).
+func track_side(s: float) -> Vector3:
+	return Vector3.UP.cross(track_dir(s)).normalized()
+
+
+## A node at p whose local -Z (front) points along dir.
+func _prop_node(p: Vector3, dir: Vector3) -> Node3D:
+	var n := Node3D.new()
+	add_child(n)
+	n.global_position = p
+	var d := Vector3(dir.x, 0.0, dir.z)
+	if d.length() > 0.01:
+		n.rotation.y = atan2(-d.x, -d.z)
+	return n
+
+
+func _placeholder(parent: Node3D, size: Vector3, pos: Vector3, c: Color) -> void:
+	Mats.box(parent, size, pos, Mats.solid(c))
+
+
+const CAR_LEN := {"loco": 9.4, "tender": 5.8, "coach": 13.2, "flat": 12.2}
+
+
+func _build_train() -> void:
+	train = Node3D.new()
+	train.name = "Train"
+	add_child(train)
+	var offset := 0.0
+	for kind: String in ["loco", "tender", "coach", "flat"]:
+		var node := Node3D.new()
+		train.add_child(node)
+		var info := {}
+		if _P:
+			match kind:
+				"loco": info = _P.locomotive(node)
+				"tender": info = _P.tender(node)
+				"coach": info = _P.passenger_car(node)
+				"flat": info = _P.flatcar(node)
+		else:
+			_placeholder(node, Vector3(2.8, 3.0, CAR_LEN[kind] - 0.4), Vector3(0, 1.6, 0), Color(0.15, 0.15, 0.15))
+		var length: float = float(info.get("length", CAR_LEN[kind]))
+		train_cars.append({"node": node, "length": length, "offset": offset, "info": info, "kind": kind})
+		offset += length
+		if kind == "flat":
+			flat_car = node
+			flat_info = info
+		if kind == "coach":
+			for sp in info.get("seats", []):
+				var seat := Node3D.new()
+				node.add_child(seat)
+				seat.position = sp
+				train_seats.append(seat)
+	place_train(park_s)
+	# Where you press E on the parked train. On the ground beside it, on the station side.
+	var side := track_side(park_s)
+	var loco: Dictionary = train_cars[0]
+	var cab := (loco["node"] as Node3D).to_global(loco["info"].get("cab", Vector3(0, 1.3, 3.2)))
+	locations["engine_cab"] = _ground_at(cab + side * 1.9)
+	var ten: Dictionary = train_cars[1]
+	var hatch := (ten["node"] as Node3D).to_global(ten["info"].get("hatch", Vector3(0, 2.4, 0)))
+	locations["tender_hatch"] = _ground_at(hatch + side * 2.0)
+
+
+func _ground_at(p: Vector3) -> Vector3:
+	return Vector3(p.x, terrain.sample(p.x, p.z), p.z)
+
+
+## Put the train's engine nose at s along the track, every car following the rails behind it.
+func place_train(front_s: float) -> void:
+	train_s = front_s
+	for c in train_cars:
+		var node: Node3D = c["node"]
+		var mid := front_s - float(c["offset"]) - float(c["length"]) * 0.5
+		var half := float(c["length"]) * 0.36
+		var a := track_at(mid + half)
+		var b := track_at(mid - half)
+		var center := (a + b) * 0.5
+		var fwd := (a - b).normalized()
+		node.global_transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), center)
+
+
+## The flatcar's deck, local -> world (people ride standing on it).
+func flat_to_world(local: Vector3) -> Vector3:
+	return flat_car.global_transform * local
+
+
+func flat_to_local(world_pos: Vector3) -> Vector3:
+	return flat_car.global_transform.affine_inverse() * world_pos
+
+
+func set_train_solid(on: bool) -> void:
+	if _P:
+		_P.set_solid(train, on)
+
+
+func _build_station() -> void:
+	var side := track_side(park_s)
+	var mid_s := park_s - 28.0
+	var mid := track_at(mid_s)
+	var ground := mid.y - Terrain.RAIL_TOP
+	# platform along the coach and flatcar, on the west side
+	var pp := mid + side * 3.55
+	pp.y = ground
+	var plat := _prop_node(pp, track_dir(mid_s))
+	if _P:
+		_P.station_platform(plat, 26.0)
+	else:
+		_placeholder(plat, Vector3(4, 0.9, 26), Vector3(0, 0.45, 0), Color(0.3, 0.22, 0.15))
+	# the station house: a safe room with a bed, facing the tracks
+	var hp := mid + side * 12.5
+	var st := _add_building("house", hp, -side, 9.0, 6.5, 3.0,
+		{"sign": "BIG LAUREL", "door_x": 0.0, "front_windows": [-2.8, 2.8], "back_windows": [0.0], "porch": true,
+		"wall": Color(0.38, 0.3, 0.22), "roof": Color(0.22, 0.12, 0.1)})
+	var inside := st.to_global(Vector3(1.6, 0, -1.3))
+	_npc_place("station", inside, st.door_world())
+	# the water tower by the tender, its spout swinging over the track
+	var ws := park_s - 12.0
+	var wpos := track_at(ws) - side * 5.2
+	wpos.y = terrain.sample(wpos.x, wpos.z)
+	var tower := _prop_node(wpos, track_dir(ws))
+	var tinfo := {}
+	if _P:
+		tower.rotation.y = atan2(side.x, side.z) - PI * 0.5   # local +X (the spout) toward the track
+		tinfo = _P.water_tower(tower)
+	else:
+		_placeholder(tower, Vector3(4, 10, 4), Vector3(0, 5, 0), Color(0.3, 0.22, 0.15))
+	var spout := tower.to_global(tinfo.get("spout", Vector3(3.0, 4.0, 0)))
+	locations["water_spout"] = _ground_at(tower.global_position.lerp(spout, 0.55))
+	locations["tower_top"] = tower.to_global(tinfo.get("top", Vector3(0, 10.5, 0)))
+	# an old coal stage across the tracks: three heaps
+	for k in range(3):
+		var cp := track_at(mid_s + 6.0 - k * 7.0) - side * 7.5
+		cp.y = terrain.sample(cp.x, cp.z)
+		_add_spot("coal", cp)
+	for k in range(2):
+		var wp := hp + side * 4.0 + track_dir(mid_s) * (k * 5.0 - 2.5)
+		wp.y = terrain.sample(wp.x, wp.z)
+		_add_spot("wood", wp)
+
+
+func _build_mine() -> void:
+	var m: Vector3 = locations["mine"]
+	var out := (_uv(1.0, 0.0) - _uv(0.0, 0.0)).normalized()   # toward the valley
+	var node := _prop_node(Vector3(m.x, terrain.sample(m.x, m.z), m.z), -out)   # local -Z into the hill
+	var info := {}
+	if _P:
+		info = _P.mine_portal(node)
+	else:
+		_placeholder(node, Vector3(3.4, 3.0, 1.0), Vector3(0, 1.5, 0), Color(0.3, 0.22, 0.15))
+	locations["mine_toolbox"] = node.to_global(info.get("inside", Vector3(0, 0, -6.5)))
+	locations["mine_stone"] = node.to_global(info.get("stone", Vector3(1.8, 0, 2.2)))
+	var tb := Node3D.new()
+	add_child(tb)
+	tb.global_position = locations["mine_toolbox"]
+	if _P:
+		_P.toolbox(tb)
+	else:
+		_placeholder(tb, Vector3(0.6, 0.3, 0.3), Vector3(0, 0.15, 0), Color(0.7, 0.1, 0.1))
+	_glow_marker(tb)
+	story_props["mine_toolbox"] = tb
+	var stone := Node3D.new()
+	add_child(stone)
+	stone.global_position = locations["mine_stone"]
+	if _P:
+		_P.offering_stone(stone)
+	else:
+		_placeholder(stone, Vector3(0.9, 0.3, 0.7), Vector3(0, 0.15, 0), Color(0.35, 0.38, 0.3))
+	# the coal tipple next door, with heaps to shovel from
+	var t: Vector3 = locations["tipple"]
+	var tn := _prop_node(Vector3(t.x, terrain.sample(t.x, t.z), t.z), -out)
+	var heaps: Array = [Vector3(3, 0, 2), Vector3(-3, 0, 2.5), Vector3(0, 0, 4)]
+	if _P:
+		heaps = _P.coal_tipple(tn).get("heaps", heaps)
+	for hp: Vector3 in heaps:
+		var w := tn.to_global(hp)
+		_add_spot("coal", _ground_at(w))
+
+
+func _build_wreck() -> void:
+	var w: Vector3 = locations["wreck"]
+	var node := _prop_node(Vector3(w.x, terrain.sample(w.x, w.z), w.z), (town_center - w))
+	var info := {}
+	if _P:
+		info = _P.heli_wreck(node)
+		wreck_info = info
+	else:
+		_placeholder(node, Vector3(2.4, 2.2, 8.0), Vector3(0, 1.1, 0), Color(0.8, 0.8, 0.85))
+	var cp: Vector3 = _ground_at(node.to_global(info.get("case", Vector3(3.0, 0, 1.5))))
+	locations["wreck_case"] = cp
+	var case := Node3D.new()
+	add_child(case)
+	case.global_position = cp
+	if _P:
+		_P.map_case(case)
+	else:
+		_placeholder(case, Vector3(0.5, 0.15, 0.35), Vector3(0, 0.08, 0), Color(0.95, 0.45, 0.1))
+	_glow_marker(case)
+	story_props["wreck_case"] = case
+	var pp: Vector3 = _ground_at(node.to_global(Vector3(-3.2, 0, 2.5)))
+	_npc_place("pilot_wreck", pp, town_center)
+
+
+func _build_farm() -> void:
+	var f: Vector3 = locations["farm"]
+	var to_river := terrain.river_point(-215.0) - f
+	to_river.y = 0.0
+	var house := _add_building("house", f, to_river.normalized(), 10.0, 7.0, 3.0,
+		{"door_x": 0.0, "front_windows": [-3.0, 3.0], "back_windows": [-2.0, 2.0], "side_windows": [-1.2, 1.2],
+		"porch": true, "shadows": true, "wall": Color(0.55, 0.5, 0.42), "roof": Color(0.3, 0.1, 0.08)})
+	locations["farmhouse"] = house.global_position
+	_npc_place("ruth_farm", house.to_global(Vector3(1.6, 0, -0.6)), house.door_world())
+	_npc_place("dell_farm", house.to_global(Vector3(-1.4, 0, -1.4)), house.door_world())
+	# a red barn and a fence for the silhouette
+	var barn := Node3D.new()
+	add_child(barn)
+	barn.global_position = _ground_at(house.to_global(Vector3(-11.0, 0, -4.0)))
+	barn.rotation.y = house.rotation.y + 0.3
+	var red := Mats.wood(Color(0.45, 0.12, 0.08))
+	Mats.box(barn, Vector3(7.0, 4.5, 9.0), Vector3(0, 2.25, 0), red)
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(7.8, 2.4, 9.6)
+	roof.mesh = pm
+	roof.material_override = Mats.wood(Color(0.2, 0.18, 0.16))
+	roof.position = Vector3(0, 5.7, 0)
+	barn.add_child(roof)
+	Mats.box(barn, Vector3(2.6, 3.2, 0.1), Vector3(0, 1.6, 4.52), Mats.wood(Color(0.3, 0.08, 0.06)))
+	var sb := StaticBody3D.new()
+	sb.collision_layer = GameData.L_WORLD
+	barn.add_child(sb)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(7.0, 4.5, 9.0)
+	cs.shape = bs
+	cs.position = Vector3(0, 2.25, 0)
+	sb.add_child(cs)
+	# the saucer waits high above, hidden, until the siege
+	ufo = Node3D.new()
+	add_child(ufo)
+	ufo.global_position = house.global_position + Vector3(0, 16.0, 0)   # low enough for the beam to touch down
+	if _P:
+		ufo_info = _P.ufo(ufo)
+	else:
+		Mats.cyl(ufo, 4.5, 4.5, 0.8, Vector3.ZERO, Mats.solid(Color(0.6, 0.6, 0.65), 0.4, 0.8))
+	ufo.visible = false
+
+
+## A soft glow so a story pickup stands out at night.
+func _glow_marker(n: Node3D) -> void:
+	var g := OmniLight3D.new()
+	g.light_color = Color(1.0, 0.9, 0.6)
+	g.light_energy = 0.7
+	g.omni_range = 2.2
+	g.position = Vector3(0, 0.4, 0)
+	n.add_child(g)
+
+
+func show_ufo(on: bool) -> void:
+	if ufo:
+		ufo.visible = on
+		if ufo_info.has("beam"):
+			(ufo_info["beam"] as Node3D).visible = on
+
+
+func animate(t: float) -> void:
+	if ufo and ufo.visible and _P and not ufo_info.is_empty():
+		_P.animate_ufo(ufo_info, t)
+	var f = wreck_info.get("fire")
+	if f is Node3D and is_instance_valid(f):
+		Mats.flicker(f, t + 1.7)
+
+
+## How full the tender looks (0..1 each): it fills up as everyone loads it.
+func set_tender_fill(wood: float, coal: float) -> void:
+	if _P and train_cars.size() > 1 and (train_cars[1]["info"] as Dictionary).has("wood_pile"):
+		_P.set_tender_fill(train_cars[1]["info"], clampf(wood, 0.0, 1.0), clampf(coal, 0.0, 1.0))
+
+
+func _plan_act2() -> void:
+	terrain.plan_rail()
+	var sv := Terrain.RAIL_STATION_V
+	var yard_h := terrain.rail_bed_at(sv)
+	var yard := _uv(terrain.rail_u(sv) - 6.0, sv)
+	terrain.add_pad(yard, 24.0, 12.0, yard_h)
+	_pad_list.append([yard, 25.0])
+	locations["station"] = terrain.rail_point(sv)
+	locations["tunnel"] = terrain.rail_point(Terrain.RAIL_V1 - 6.0)
+	# the helicopter came down in a hollow on the east ridge
+	var wreck := _uv(125.0, 15.0)
+	wreck.y = terrain.add_pad(wreck, 9.0, 8.0)
+	locations["wreck"] = wreck
+	_pad_list.append([wreck, 11.0])
+	# Pike Hollow farm: down the river past Silas's place
+	var farm := _uv(-70.0, -215.0)
+	farm.y = terrain.add_pad(farm, 15.0, 10.0)
+	locations["farm"] = farm
+	_pad_list.append([farm, 17.0])
+	# the old Big Laurel coal mine: cut into the west ridge, facing the valley
+	var mine := _uv(-104.0, 150.0)
+	var mh := maxf(terrain.raw_height(mine.x, mine.z), 3.0)
+	mine.y = terrain.add_pad(mine, 6.0, 7.0, mh)
+	var into := (_uv(-1.0, 0.0) - _uv(0.0, 0.0)).normalized()
+	for k: float in [4.0, 8.0, 11.0]:
+		terrain.add_pad(mine + into * k, 3.6, 3.0, mh)
+	locations["mine"] = mine
+	_pad_list.append([mine, 9.0])
+	var tipple := _uv(-98.0, 166.0)
+	tipple.y = terrain.add_pad(tipple, 7.0, 7.0, mh)
+	locations["tipple"] = tipple
+	_pad_list.append([tipple, 8.0])
 
 
 ## Gentle enough ground that you can walk up and stand there (no woodpiles on cliffs).
@@ -102,6 +499,8 @@ func _clear(x: float, z: float, extra: float = 0.0) -> bool:
 	if terrain.river_dist(x, z) < Terrain.RIVER_W * 1.25 + extra:
 		return false
 	if terrain.road_mask(x, z) > 0.05:
+		return false
+	if terrain.rail_dist(x, z) < Terrain.RAIL_HALF + 1.5 + extra:
 		return false
 	return true
 
@@ -456,6 +855,85 @@ func _spawn_npc(id: String, pos: Vector3, yaw: float) -> void:
 	n.rotation.y = yaw + PI
 	n.setup(id)
 	npcs[id] = n
+	npc_places["home_" + id] = [n.global_position, n.rotation.y]
+
+
+## Put a story NPC somewhere ("" hides them; "seat" puts them in the train's coach; "home" = where they started).
+func place_npc(id: String, place: String) -> void:
+	var n: Npc = npcs.get(id)
+	if n == null:
+		return
+	if place == "":
+		n.visible = false
+		n.process_mode = Node.PROCESS_MODE_DISABLED
+		n.set_meta("place", "")
+		return
+	n.visible = true
+	n.process_mode = Node.PROCESS_MODE_INHERIT
+	if str(n.get_meta("place", "-")) == place:
+		return
+	n.set_meta("place", place)
+	if place == "seat" and not train_seats.is_empty():
+		var i := 0
+		for other in npcs:
+			if other == id:
+				break
+			if str((npcs[other] as Npc).get_meta("place", "")) == "seat":
+				i += 1
+		var seat: Node3D = train_seats[i % train_seats.size()]
+		n.reparent(seat, false)
+		n.transform = Transform3D(Basis(), Vector3(0.0, 0.0, 0.55 * float(i / train_seats.size())))
+		n.move_to(n.global_position, n.global_rotation.y)
+		return
+	if n.get_parent() != self:
+		n.reparent(self, false)
+	var key := ("home_" + id) if place == "home" or not npc_places.has(place) else place
+	if not npc_places.has(key):
+		return
+	var pl: Array = npc_places[key]
+	n.move_to(pl[0], float(pl[1]))
+
+
+## A place for an NPC that looks toward `look_at`.
+func _npc_place(name: String, pos: Vector3, look_at: Vector3) -> void:
+	var d := look_at - pos
+	npc_places[name] = [Vector3(pos.x, pos.y, pos.z), atan2(-d.x, -d.z)]
+
+
+func _story_npcs() -> void:
+	# rescued people gather round the fire barrel in town
+	var fire: Vector3 = locations["town_fire"]
+	var town_ids := ["jo", "maya", "ben", "leo", "ruth", "dell"]
+	for i in range(town_ids.size()):
+		var a := TAU * float(i) / town_ids.size() + 0.4
+		var p := fire + Vector3(cos(a), 0, sin(a)) * 3.4
+		p.y = terrain.sample(p.x, p.z) + 0.02
+		_npc_place("town_" + town_ids[i], p, fire)
+	# everyone waits on the station platform at the end
+	var st_ids := ["sheriff", "mae", "hank", "silas", "jo", "earl", "maya", "ben", "leo", "ruth", "dell"]
+	var mid_s := park_s - 28.0
+	var side := track_side(mid_s)
+	var along := track_dir(mid_s)
+	var plat := track_at(mid_s) + side * 4.4
+	var top := track_at(mid_s).y - Terrain.RAIL_TOP + 0.92
+	for i in range(st_ids.size()):
+		var p := plat + along * (float(i) * 2.3 - 11.5) + side * (0.7 if i % 2 == 0 else -0.4)
+		p.y = top
+		_npc_place("st_" + st_ids[i], p, p - side)
+	# the hikers by the mine door once the knockers let them out
+	var m: Vector3 = locations["mine"]
+	var out := (_uv(1.0, 0.0) - _uv(0.0, 0.0)).normalized()
+	var lat := Vector3.UP.cross(out).normalized()
+	var k := 0
+	for hid: String in ["maya", "ben", "leo"]:
+		var p := m + out * 3.5 + lat * (float(k) - 1.0) * 1.6
+		p.y = terrain.sample(p.x, p.z) + 0.02
+		_npc_place("mine_" + hid, p, p + out)
+		k += 1
+	for id in Story.NPCS:
+		if not npcs.has(id):
+			_spawn_npc(str(id), town_center, 0.0)
+			place_npc(str(id), "")
 
 
 # ------------------------------------------------------------ cabins, Silas, camp, beacons
@@ -782,6 +1260,11 @@ func _add_spot(kind: String, pos: Vector3) -> void:
 	match kind:
 		"wood": Models.woodpile(node)
 		"crate", "scrap": Models.crate(node)
+		"coal":
+			if _P:
+				_P.coal_heap(node)
+			else:
+				Mats.ball(node, 0.7, Vector3(0, 0.1, 0), Mats.solid(Color(0.06, 0.06, 0.06)), Vector3(1, 0.5, 1), 6)
 		"journal":
 			Mats.box(node, Vector3(0.22, 0.04, 0.16), Vector3(0, 0.05, 0), Mats.solid(Color(0.35, 0.22, 0.12)), Vector3(0, 0.4, 0))
 			var g := OmniLight3D.new()
@@ -798,7 +1281,7 @@ func set_spot_available(id: int, v: bool) -> void:
 		return
 	var s: Dictionary = spots[id]
 	s["available"] = v
-	if s["kind"] == "journal" or s["kind"] == "wood" or s["kind"] == "scrap":
+	if s["kind"] in ["journal", "wood", "scrap", "coal"]:
 		(s["node"] as Node3D).visible = v
 
 

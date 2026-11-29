@@ -47,7 +47,7 @@ Each player's character (level, skills, money, gear, inventory) is saved on thei
 | R | Reload |
 | 1-4, mouse wheel | Weapon slots |
 | F | Flashlight (swaps in a fresh battery when it's dead) |
-| E | Interact: talk, open doors, search, skin a kill, sleep in a bed, drink from the creek, revive a friend. Tap it once: the bar fills by itself while you stay close |
+| E | Interact: talk, open doors, search, skin a kill, sleep in a bed, drink from the creek, revive a friend, load the train. Tap it once: the bar fills by itself while you stay close |
 | G | Throw a road flare (fire: monsters keep away) |
 | V | Throw a molotov (sets monsters and dry brush alight) |
 | T | Throw a rock (a noise that draws monsters away from you) |
@@ -71,11 +71,21 @@ if you go down you wake up back in town after 10 seconds.
 
 The host picks it in the lobby. It's saved with the campaign and can be changed between sessions.
 
+## The story
+
+Eleven short chapters. Find the missing hikers' journal, learn from Old Silas, light the signal fires,
+rescue the crashed helicopter pilot, find the old Big Laurel train station, make friends with the
+knockers in the mine, hold Pike Hollow farmhouse against the little grey men, fix and fuel Old Number 9,
+and ride the last train out while the monsters chase it to the tunnel. Each chapter rescues someone.
+
 ## Never lost
 
 - **NEXT:** (top left) always says what to do in plain words, with the distance.
 - A **yellow column of light** marks where to go: the person to talk to, the next signal fire, the nearest
-  deer when Silas wants a hide, Mae's shop when you need lamp oil, or the nearest cabin bed at night.
+  deer when Silas wants a hide, Mae's shop when you need lamp oil, the nearest woodpile or coal heap when
+  the train needs fuel, or the nearest cabin bed at night. The yellow diamond on the compass points there too.
+- **Every creature shows its name, a danger level and a health bar** when you can see it up close.
+  Green: easy for your level. Yellow: a fair fight. Red: run, or use fire.
 - **Sleep through the night:** in a cabin, walk to the bed and press **E** in the evening (Easy: from noon)
   to skip to morning and heal up. With friends, everyone has to be indoors first.
 - Just walking up to someone and pressing **E** completes "talk to" goals; click anywhere or press Space to
@@ -126,9 +136,9 @@ textures and recorded sound, and every sound and model is looked up by name so i
 Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
 
 `--solo` (host and start), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
-save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0`,
+save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0|wreck|station|mine|farm|tunnel`,
 `--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
-`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--exit-after=S`, `--seed=N`.
+`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--exit-after=S`, `--seed=N`.
 
 ## License
 

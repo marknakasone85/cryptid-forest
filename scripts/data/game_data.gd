@@ -4,7 +4,7 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "m1.0"
+const GAME_VERSION := "0.5"   # both computers need the same version to play together
 
 # Collision layers (bit values).
 const L_WORLD := 1
@@ -91,6 +91,14 @@ const ITEMS := {
 	"antler_wendigo": {"name": "Wendigo antler", "sell": 320},
 	"hair_bigfoot": {"name": "Bigfoot hair", "sell": 260},
 	"journal": {"name": "Torn journal", "sell": 0, "quest": true},
+	"alien_tech": {"name": "Alien gizmo", "sell": 90},
+	"moth_scale": {"name": "Mothman wing scale", "sell": 200},
+	"coal": {"name": "Coal", "sell": 1},
+	"rail_map": {"name": "Pilot's map", "sell": 0, "quest": true},
+	"bread": {"name": "Loaf of bread", "sell": 0, "quest": true},
+	"toolbox": {"name": "Engine toolbox", "sell": 0, "quest": true},
+	"brass_valve": {"name": "Brass steam valve", "sell": 0, "quest": true},
+	"lunchbox": {"name": "Old lunchbox (D. Pruitt)", "sell": 0, "quest": true},
 }
 
 # ---------------------------------------------------------------- shops
@@ -157,6 +165,19 @@ const CREATURES := {
 		"height": 2.6, "damage": 46.0, "attack_range": 2.3, "attack_cd": 2.0, "aggro": 0.0, "light_fear": 0.45,
 		"sight": 28.0, "hearing": 1.3, "knockback": 10.0, "xp": 240, "loot": {"hair_bigfoot": 1},
 		"night_only": true, "harass": ["roof", "roof", "door", "window"]},
+	# Story-only (never in the random spawns), and they work at any hour once spawned.
+	# The 1955 Kelly-Hopkinsville visitors: a pack that stalks, peers in at the windows and climbs on the
+	# roof, bolts from a flashlight, and the first time it's badly hurt it flips over backwards, scurries
+	# off and comes right back.
+	"grey": {"name": "Grey visitor", "group": "small_monster", "hp": 60.0, "walk": 2.2, "run": 5.6, "radius": 0.28,
+		"height": 1.1, "damage": 8.0, "attack_range": 1.5, "attack_cd": 1.0, "aggro": 45.0, "light_fear": 3.5,
+		"flee_time": 4.0, "xp": 35, "loot": {"alien_tech": 1}, "pack": 4,
+		"harass": ["window", "window", "roof", "window", "roof", "door"]},
+	# Perches high up as a sighting, or hunts: circles 8-14 m up, swoops, strikes and climbs away.
+	# walk = cruising flight speed, run = swoop speed. A flashlight held on it ~1.5 s drives it off for 8 s.
+	"mothman": {"name": "Mothman", "group": "stalker", "hp": 380.0, "walk": 13.0, "run": 19.0, "radius": 0.5,
+		"height": 2.3, "damage": 18.0, "attack_range": 2.4, "attack_cd": 2.0, "aggro": 160.0, "light_fear": 0.67,
+		"flee_time": 8.0, "knockback": 9.0, "xp": 260, "loot": {"moth_scale": 1}, "flying": true},
 }
 
 # ---------------------------------------------------------------- difficulty

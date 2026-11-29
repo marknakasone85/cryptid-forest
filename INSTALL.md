@@ -47,7 +47,8 @@ Local Network** (and **Network > Firewall > Options** for incoming connections).
 
 ## 5. Play together
 
-Both Macs must be on the **same Wi-Fi**.
+Both Macs must be on the **same Wi-Fi** and have the **same version** of the game. After an update,
+install the new zip on both Macs (the old one can't join the new one: it says "a different version").
 
 1. On one Mac, click **Host a game**.
 2. On the other Mac, wait a moment for the game to appear under **Games on your network** and click

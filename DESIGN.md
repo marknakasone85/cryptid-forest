@@ -48,7 +48,8 @@ of the forest try to tear it apart.
 | Prey | squirrel, deer | Flee. Hunt them for meat and fur. |
 | Predators | bobcat, black bear | Attack if you get close. Bears are very strong. |
 | Small monsters | dwarfs, fairies (later: chupacabra) | Attack in groups or swarms. |
-| Large cryptids | wendigo, bigfoot (later: grey aliens, mothman, more) | Hunt you across the map with sight, hearing and scent. |
+| Large cryptids | wendigo, bigfoot, Mothman (later: more) | Hunt you across the map with sight, hearing and scent. The Mothman flies and swoops. |
+| Visitors | grey aliens | Besiege a farmhouse in packs, hate light, tumble away when hurt and come back. |
 
 - **Everything fears fire and light.** Shine a flashlight in their eyes, wave a torch, light a flare.
 - **Deceive the big ones:** they hunt by sight, sound and scent. Go dark (flashlight off), crouch, hide
@@ -74,8 +75,21 @@ of the forest try to tear it apart.
 
 ## Story and the ending
 
-- **Structure:** stages that each last about a **week of in-game days**. Each stage is a new region,
-  with story chapters handed out through dialogue.
+- **Structure:** eleven short chapters, each one a rescue or a mystery solved, told through dialogue.
+  The players are young kids, so the story moves on every hour or so of play instead of waiting out
+  weeks of in-game days (the original plan). Every line that says what to do is short and plain.
+- **Who goes missing, and what happened to them** (Act 1 asks, Act 2 answers):
+  - the three hikers (Maya, Ben, Leo): bigfoot tore their tent, the wendigo called them in each other's
+    voices, and the knockers hid them in the mine. Found alive in chapter 7.
+  - the two hunters: Earl hid in the station house; Wade followed a voice into the dark (lost).
+  - the Pike Hollow family (Ruth and Dell Hatcher): besieged by grey aliens, rescued in chapter 8.
+  - the helicopter pilot (Jo Reyes): knocked down by the greys' light and the Mothman, rescued in chapter 5.
+  - Danny Pruitt, Hank's little brother (1979): followed the fairy lights; his lunchbox turns up in the
+    mine and comes home to Hank.
+- **Cryptid threads:** the wendigo's heart of ice melts in fire (burn it on the train ride); bigfoot is
+  territorial, not cruel (he watches the train leave his woods); the knockers become friends once you
+  leave them bread (no more dwarf attacks); the fairy lights copy the train lamp to lure you; red eyes up
+  high (the Mothman) mean trouble is coming.
 - **Characters (Hollow Creek):** Sheriff Ada Calloway, Mae Tolliver (trading post), Hank Pruitt
   (gun store), and Old Silas Ward, the hermit trapper who knows the old stories.
 - **Ending: the last train out.**
@@ -133,6 +147,27 @@ heals; co-op needs everyone indoors), the Sheriff's revolver on Normal, smarter 
 (nearest deer, Mae when you have no oil, nearest bed at night), a 10 s wake-up when downed alone, and
 plainer wording everywhere.
 
+### Update 1.5 — "The Way Out" (done)
+The story now runs all the way to the ending, in six new chapters after Signal Fires:
+5. **The Crash:** find the helicopter on the east ridge, bandage the pilot, find her map.
+6. **Big Laurel Station:** the Mothman on the water tower, Earl the hunter, Old Number 9 on the siding.
+7. **Knockers in the Mine:** bread from Mae on the knockers' stone; three knocks; the hikers come out;
+   the crew's toolbox.
+8. **Little Grey Men:** hold the Pike Hollow farmhouse while greys peek in the windows and a saucer
+   hangs overhead (an on-screen timer); Ruth gives you her granddad's steam valve.
+9. **Fuel for Number 9:** fix the engine, load wood and coal (everyone's loads add up), fill the water.
+10. **Last Train Out:** the whole town on the platform, Hank gets Danny's lunchbox, the whistle, then the
+    ride: players stand on the flatcar and shoot while the wendigo, fairies, greys and the Mothman chase
+    the train up the valley into the tunnel. You can't lose the ride (you get back up after 6 s).
+11. **The End:** an ending screen naming everyone saved and remembered.
+
+New goal types (pickup, use, deliver, siege, ride), new places (the railway with a cut track bed, the
+station, the mine and tipple, the wreck, Pike Hollow farm, the tunnel), seven new NPCs, two new
+creatures (grey alien, Mothman), and **name tags with a danger level and a health bar over every
+creature** (green = easy for your level, yellow = a fair fight, red = run or use fire). Story review
+fixes: "survive the night" only counts once you've reached it, one compass diamond (where NEXT points),
+chapter intros wait until you finish talking and stay up longer, no more Day 7 wait, plainer words.
+
 ### Milestone 2 — "Deeper Woods"
 More regions (high ridges, mines, hollows), stages 2–3 (weeks), wandering traders, traps, campfire
 cooking, sickness from untreated water, rain and storms. New creatures, in the researched priority
@@ -155,11 +190,11 @@ Replace placeholder shapes with real 3D models, textures and animations (free CC
 commissioned art), recorded sound effects and music, realistic weapon models and animations, and
 quality presets tuned for M-series MacBooks.
 
-### Milestone 4 — "The Station"
-Discovery of the abandoned station, the repair quest (wood, coal, tools, parts), fueling the train.
+### Milestone 4 — "The Station" (first version done in Update 1.5)
+Later: a longer repair quest, monsters climbing onto the cars, shovelling coal during the ride.
 
-### Milestone 5 — "Last Train Out"
-The moving-train finale with cryptids boarding and attacking, the arrival in the city, the ending.
+### Milestone 5 — "Last Train Out" (first version done in Update 1.5)
+Later: the arrival in the city as a scene, an epilogue for each rescued character.
 
 ## Tools and assets (free, open source, no account needed)
 

@@ -8,11 +8,22 @@ extends CharacterBody3D
 ##   swarm         - glowing fairies that lure from a distance, then swarm. Only fire scares them.
 ##   stalker       - wendigo / bigfoot: hunts by sight, sound and scent, can be fooled,
 ##                   never enters buildings but harasses whoever is inside.
+## Story creatures (never in the random spawns, work at any hour):
+##   grey          - small_monster pack that stalks, then rushes; terrified of flashlights. The first time
+##                   one is badly hurt it flips over backwards, scurries off for ~6 s and comes back.
+##   mothman       - flies. Set `perch` right after spawning for a sighting (sits there, takes off and is gone
+##                   when someone comes close or shines a light). Without a perch it hunts: circles 8-14 m
+##                   up, swoops, strikes and climbs away (STALK = circling, CHASE = swoop, ATTACK = climb-out).
+## Any creature: depart() (host) makes it leave and be removed after ~6 s.
 
 enum { IDLE, WANDER, FLEE, STALK, CHASE, ATTACK, SEARCH, INVESTIGATE, HARASS, LEAP, PERIMETER, DEAD }
-enum { POSE_NONE, POSE_ATTACK, POSE_PEEK, POSE_COWER, POSE_DEAD, POSE_ROAR }
+enum { POSE_NONE, POSE_ATTACK, POSE_PEEK, POSE_COWER, POSE_DEAD, POSE_ROAR, POSE_TUMBLE }
 
 const GRAVITY := 20.0
+const REACH_UP := 2.2          # a target this much higher (a train flatcar, a porch) is still in melee reach
+const TUMBLE_LEN := 0.75
+const DEPART_TIME := 6.0
+const PERCH_SPOOK := 22.0      # a perched mothman takes off when someone comes this close (flat distance)
 
 var cid := 0
 var type := ""
@@ -62,6 +73,29 @@ var _reveal_cd := 0.0
 var _creak_t := 6.0
 var _was_lit := false
 var _burn_fx: Node3D
+var _depart_t := -1.0         # host: counting down to removal after depart()
+var _tumbled := false         # grey: already did its "keep coming back" flip
+var _tumble_t := 0.0          # everyone: time left on the flip animation
+
+# mothman
+var perch := Vector3.INF      # host sets this right after spawn_creature: sit exactly here (a sighting)
+var _airborne := false        # wings spread (replicated)
+var _sighting := false        # took off from its perch: flying away to be removed
+var _home := Vector3.INF
+var _tgt_prev := Vector3.INF
+var _tgt_vel := Vector3.ZERO  # measured from positions, so riders on a moving train are led properly
+var _orbit_a := 0.0
+var _orbit_r := 15.0
+var _orbit_dir := 1.0
+var _alt := 11.0
+var _low_fled := false
+var _wing_k := 0.0
+var _flap_amp := 0.0
+var _flap_ph := 0.0
+var _pitch := 0.0
+var _vis_vy := 0.0
+var _climb_dir := Vector3.FORWARD
+var _tgt_dt := 0.0
 
 # visuals
 var model: Node3D
@@ -116,10 +150,17 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	t += delta
 	if multiplayer.is_server():
+		if _depart_t >= 0.0 and state != DEAD:
+			_depart_t -= delta
+			if _depart_t <= 0.0:
+				_depart_t = -1.0
+				game.remove_creature(cid)
+				return
 		if state == DEAD:
 			_dead_tick(delta)
 		elif not frozen:
 			_ai(delta)
+		burning = burn_t > 0.0 and state != DEAD   # so `burning` reads the same on the host as on clients
 	else:
 		_puppet(delta)
 	_animate(delta)
@@ -142,11 +183,17 @@ func _ai(delta: float) -> void:
 		_burn(delta)
 		if state == DEAD:
 			return
+	if type == "mothman":
+		_moth_ai(delta)
+		return
 	# daylight burns the night creatures off: keep running from people until out of sight and despawned
 	if bool(cfg.get("night_only", false)) and game.daylight > 0.55 and state != FLEE:
 		if not leaving:
 			leaving = true
 			game.despawn_later(self)
+		_start_flee(_nearest_player_pos(), 30.0)
+	# told to leave (depart): keep running from people until the timer removes it
+	if _depart_t >= 0.0 and state != FLEE:
 		_start_flee(_nearest_player_pos(), 30.0)
 	var hostile := group != "prey"
 	if not hostile and state != FLEE and game.fire.burning_at(global_position, 8.0).size() > 0:
@@ -286,11 +333,12 @@ func _think_pack() -> void:
 		if b:
 			_start_harass(b)
 			return
-	if group == "swarm" and d > 9.0 and state != CHASE:
+	# fairies lure from a distance; greys creep round to flank you before they rush in
+	if (group == "swarm" or type == "grey") and d > 9.0 and state != CHASE:
 		if state != STALK:
-			_set_state(STALK, randf_range(6.0, 14.0))
+			_set_state(STALK, randf_range(6.0, 14.0) if group == "swarm" else randf_range(4.0, 9.0) / game.aggression)
 			if randf() < 0.5:
-				_event("chime")
+				_event("chime" if group == "swarm" else "chitter")
 		elif st > state_len:
 			_set_state(CHASE, 12.0)
 		return
@@ -465,7 +513,7 @@ func _roam() -> void:
 
 ## A sound somewhere: gunshot, thrown rock, footsteps on a porch...
 func hear_noise(pos: Vector3, radius: float) -> void:
-	if state == DEAD or state == FLEE:
+	if state == DEAD or state == FLEE or type == "mothman":
 		return
 	var d := pos.distance_to(global_position)
 	match group:
@@ -494,6 +542,8 @@ func _act(delta: float) -> void:
 			want_speed = float(cfg["walk"])
 		FLEE:
 			want_speed = float(cfg["run"]) * 1.05
+			if stagger_t <= 0.0:
+				face_point = Vector3.INF   # (a tumbling grey faces the shooter until it lands)
 			if _flat_dist(goal) < 1.5:
 				st = state_len + 0.01
 			if st > state_len:
@@ -531,7 +581,7 @@ func _act(delta: float) -> void:
 				else:
 					goal = tp.global_position
 					last_known = goal
-				var d := tp.global_position.distance_to(global_position)
+				var d := _reach_dist(tp.global_position)
 				if d < float(cfg["attack_range"]) and atk_cd <= 0.0 and not tp.in_building:
 					_set_state(ATTACK, 0.45)
 					pose = POSE_ATTACK
@@ -546,7 +596,7 @@ func _act(delta: float) -> void:
 				goal = tp.global_position
 			if st >= 0.35 and atk_cd <= 0.0:
 				atk_cd = float(cfg["attack_cd"])
-				if tp and tp.alive() and not tp.in_building and tp.global_position.distance_to(global_position) < float(cfg["attack_range"]) + 0.9:
+				if tp and tp.alive() and not tp.in_building and _reach_dist(tp.global_position) < float(cfg["attack_range"]) + 0.9:
 					game.damage_player(target_id, float(cfg["damage"]) * game.difficulty, global_position, float(cfg.get("knockback", 0.0)))
 				_set_state(CHASE, 15.0)
 		PERIMETER:
@@ -570,6 +620,8 @@ func _act(delta: float) -> void:
 		sound_cd = randf_range(12.0, 30.0)
 		if group == "stalker" and (state == STALK or state == WANDER) and randf() < 0.6:
 			_event("howl" if type == "wendigo" else "growl")
+		elif type == "grey" and state != FLEE and randf() < 0.7:
+			_event("chitter")
 
 
 # ---------- harassing a building
@@ -577,7 +629,7 @@ func _start_harass(b: Building) -> void:
 	var kinds: Array = cfg.get("harass", ["door"])
 	if group == "swarm":
 		kinds = ["window"]
-	elif group == "small_monster":
+	elif group == "small_monster" and not cfg.has("harass"):
 		kinds = ["door", "door", "window"]
 	var kind: String = kinds[randi() % kinds.size()]
 	if b.windows.is_empty() and kind == "window":
@@ -710,6 +762,19 @@ func _flat_dist(p: Vector3) -> float:
 	return Vector2(p.x - global_position.x, p.z - global_position.z).length()
 
 
+## How far a melee swing has to reach to land on someone standing at `p`. Anyone up to REACH_UP above the
+## creature's feet (riding a train flatcar, on a porch or a boulder) counts as level, and when they're
+## clearly raised it gets an extra half metre for clawing up at them. Level ground and targets below are
+## measured as before (straight-line distance).
+func _reach_dist(p: Vector3) -> float:
+	var dy := p.y - global_position.y
+	var flat := _flat_dist(p)
+	if dy > 0.6 and dy <= REACH_UP:
+		return maxf(0.0, flat - 0.5)
+	var excess := maxf(0.0, dy - REACH_UP) if dy > 0.0 else -dy
+	return Vector2(flat, excess).length()
+
+
 func _move(delta: float) -> void:
 	if state == LEAP or (state == HARASS and (harass.get("phase", "") == "act" or harass.get("phase", "") == "roof")):
 		velocity = Vector3.ZERO
@@ -748,9 +813,13 @@ func _move(delta: float) -> void:
 	if stuck_t > 1.2:
 		var moved := global_position.distance_to(last_pos)
 		if spd > 0.8 and moved < 0.25 * spd:
-			var side := Vector3(-dir.z, 0, dir.x) * (1.0 if randf() < 0.5 else -1.0)
+			var sgn := 1.0 if randf() < 0.5 else -1.0
+			var side := Vector3(-dir.z, 0, dir.x) * sgn
 			unstick = global_position + side * 4.0 - dir * 1.5
 			unstick_t = 1.0
+			if _depart_t >= 0.0 and state == FLEE:
+				# leaving: don't keep running into the same rock, swing the escape route round
+				goal = global_position + (goal - global_position).rotated(Vector3.UP, sgn * 1.2)
 		stuck_t = 0.0
 		last_pos = global_position
 
@@ -808,6 +877,14 @@ func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO
 	if ap:
 		last_known = ap.global_position
 		last_seen_t = game.now
+	if type == "mothman":
+		_moth_hurt(ap, fire)
+		return
+	# "they keep coming back": the first bad wound flips a grey over backwards; it scurries off, then returns
+	if type == "grey" and not _tumbled and hp < max_hp * 0.35:
+		_tumbled = true
+		_grey_tumble(ap.global_position if ap else global_position - dir)
+		return
 	if fire and group != "prey":
 		_start_flee(ap.global_position if ap else global_position, 5.0)
 		_event("shriek")
@@ -832,8 +909,43 @@ func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO
 				_set_state(CHASE, 20.0)
 
 
+## Host: give up and leave. Stops hunting, runs (or flies) away from the nearest person for ~6 s, then is
+## removed everywhere through game.remove_creature. Works for every kind; a corpse is left alone.
+func depart() -> void:
+	if state == DEAD or not multiplayer.is_server() or _depart_t >= 0.0:
+		return
+	leaving = true
+	frozen = false
+	_depart_t = DEPART_TIME
+	target_id = 0
+	var from := _nearest_player_pos()
+	if type == "mothman":
+		if perch != Vector3.INF and not _sighting:
+			_moth_takeoff(from)
+		else:
+			_moth_flee(from, 30.0)
+		return
+	_start_flee(from, 30.0)
+
+
+func _grey_tumble(from: Vector3) -> void:
+	_start_flee(from, 6.5)
+	var away := global_position - from
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.1 else Vector3(-sin(yaw), 0.0, -cos(yaw))
+	goal = global_position + away * 40.0
+	velocity = away * 4.0
+	face_point = from   # keep facing the shooter so the flip goes over backwards
+	stagger_t = TUMBLE_LEN
+	pose = POSE_TUMBLE
+	pose_t = TUMBLE_LEN + 0.1
+	_event("tumble")
+
+
 func _die(attacker: int) -> void:
 	flying = false   # fairies drop to the ground when killed
+	_airborne = false
+	_depart_t = -1.0   # a corpse stays to be skinned even if it was leaving
 	state = DEAD
 	dead_t = 0.0
 	velocity = Vector3.ZERO
@@ -866,19 +978,32 @@ func apply_net(pos: Vector3, y: float, s: int, flags: int) -> void:
 	state = s
 	lit = flags & 1 != 0
 	burning = flags & 16 != 0
+	_airborne = flags & 32 != 0
 	var p := (flags >> 1) & 7
 	if state != DEAD:
+		# a grey's flip normally starts from its "tumble" event; this catches it if that came late
+		if p == POSE_TUMBLE and pose != POSE_TUMBLE and not _tumbled:
+			_start_tumble_anim()
 		pose = p
 	has_net = true
 
 
+## bit 0 lit by a flashlight, bits 1-3 pose, bit 4 burning, bit 5 wings spread (mothman airborne)
 func net_flags() -> int:
-	return (1 if lit else 0) | (pose << 1) | (16 if burn_t > 0.0 else 0)
+	return (1 if lit else 0) | (pose << 1) | (16 if burn_t > 0.0 else 0) | (32 if _airborne else 0)
+
+
+func _start_tumble_anim() -> void:
+	_tumbled = true
+	_tumble_t = TUMBLE_LEN
 
 
 ## Set alight. The wendigo's heart is ice: fire hurts it twice as much and it burns longer.
 func ignite(secs: float, by: int) -> void:
 	if state == DEAD or not multiplayer.is_server():
+		return
+	# ground fires test flat distance: a high flyer passing over burning brush doesn't catch
+	if by == 0 and flying and global_position.y - game.world.terrain.sample(global_position.x, global_position.z) > 3.0:
 		return
 	var was := burn_t > 0.0
 	burn_t = maxf(burn_t, secs * (1.5 if type == "wendigo" else 1.0))
@@ -943,12 +1068,22 @@ func on_event(ev: String, data: Variant) -> void:
 				"wendigo": Sfx.play_at("shriek", pos, 0.0, 0.6, 60.0)
 				"dwarf": Sfx.play_at("cackle", pos, -2.0, randf_range(0.8, 1.0), 30.0)
 				"fairy": Sfx.play_at("chime", pos, -6.0, randf_range(1.2, 1.6), 20.0)
+				"grey": Sfx.play_at("grey_warble", pos, -1.0, randf_range(1.35, 1.6), 30.0)
+				"mothman":
+					Sfx.play_at("swing", pos, 4.0, 0.55, 40.0)
+					Sfx.play_at("moth_screech", pos, 2.0, randf_range(1.15, 1.3), 120.0)
 				_: Sfx.play_at("growl", pos, 0.0, 1.0, 40.0)
 		"shriek":
 			pose = POSE_COWER
 			pose_t = 0.8
-			var pitch := {"wendigo": 0.8, "bigfoot": 0.5, "dwarf": 1.3, "bobcat": 1.6, "bear": 0.45}
-			Sfx.play_at("shriek", pos, 2.0, float(pitch.get(type, 1.0)), 90.0)
+			match type:
+				"mothman": Sfx.play_at("moth_screech", pos, 7.0, randf_range(0.95, 1.05), 260.0)
+				"grey":
+					Sfx.play_at("grey_warble", pos, 2.0, 1.9, 60.0)
+					Sfx.play_at("shriek", pos, -4.0, 2.1, 50.0)
+				_:
+					var pitch := {"wendigo": 0.8, "bigfoot": 0.5, "dwarf": 1.3, "bobcat": 1.6, "bear": 0.45}
+					Sfx.play_at("shriek", pos, 2.0, float(pitch.get(type, 1.0)), 90.0)
 		"howl":
 			Sfx.play_at("howl", pos, 6.0, randf_range(0.9, 1.05), 320.0)
 		"roar":
@@ -960,7 +1095,23 @@ func on_event(ev: String, data: Variant) -> void:
 		"hiss":
 			Sfx.play_at("hiss", pos, 0.0, randf_range(1.0, 1.3), 30.0)
 		"cackle":
-			Sfx.play_at("cackle", pos, 0.0, randf_range(0.8, 1.1), 50.0)
+			if type == "grey":
+				Sfx.play_at("grey_warble", pos, 0.0, randf_range(0.9, 1.15), 50.0)
+			else:
+				Sfx.play_at("cackle", pos, 0.0, randf_range(0.8, 1.1), 50.0)
+		"chitter":
+			Sfx.play_at("grey_warble", pos, -3.0, randf_range(0.75, 1.25), 45.0)
+		"tumble":
+			if _tumble_t <= 0.0:
+				_start_tumble_anim()
+			Sfx.play_at("grey_warble", pos, 2.0, 1.7, 45.0)
+			Sfx.play_at("swing", pos, -2.0, 0.8, 20.0)
+		"dive":
+			# the swoop: a screech from above, and a jolt for whoever it's diving at
+			Sfx.play_at("moth_screech", pos, 6.0, randf_range(1.05, 1.15), 220.0)
+			game.on_lunge(int(data))
+		"call":
+			Sfx.play_at("moth_screech", pos, 0.0, randf_range(0.7, 0.8), 300.0)
 		"chime":
 			Sfx.play_at("chime", pos, -4.0, randf_range(0.9, 1.3), 60.0)
 		"bolt":
@@ -976,7 +1127,10 @@ func on_event(ev: String, data: Variant) -> void:
 			pose_t = 6.0
 			var arr: Array = data
 			peek_head_y = float(arr[1])
-			Sfx.play_at("breath", pos, 2.0, 0.7 if type != "fairy" else 1.6, 18.0)
+			if type == "grey":
+				Sfx.play_at("grey_warble", pos, -2.0, 0.7, 18.0)
+			else:
+				Sfx.play_at("breath", pos, 2.0, 0.7 if type != "fairy" else 1.6, 18.0)
 			game.on_peek(int(arr[0]), self)
 		"scratch":
 			Sfx.play_at("scratch", global_position + Vector3.UP, 4.0, randf_range(0.85, 1.1), 35.0)
@@ -990,21 +1144,35 @@ func on_event(ev: String, data: Variant) -> void:
 		"hurt":
 			if voice_cd <= 0.0:
 				voice_cd = 0.6
-				Sfx.play_at("growl" if group != "prey" else "snort", pos, -2.0, randf_range(1.1, 1.4), 40.0)
+				match type:
+					"grey": Sfx.play_at("grey_warble", pos, 0.0, randf_range(1.5, 1.8), 40.0)
+					"mothman": Sfx.play_at("hiss", pos, 2.0, randf_range(0.55, 0.7), 50.0)
+					_: Sfx.play_at("growl" if group != "prey" else "snort", pos, -2.0, randf_range(1.1, 1.4), 40.0)
 			if type != "fairy":
 				var spray: Vector3 = data if data is Vector3 else Vector3.ZERO
 				Mats.gore(game, pos, spray, clampf(float(cfg["height"]) * 0.6, 0.5, 1.5))
 		"die":
 			pose = POSE_DEAD
-			Sfx.play_at("death", pos, 2.0, {"wendigo": 0.7, "bigfoot": 0.55, "bear": 0.5, "squirrel": 2.2, "fairy": 2.5}.get(type, 1.1), 80.0)
+			Sfx.play_at("death", pos, 2.0, {"wendigo": 0.7, "bigfoot": 0.55, "bear": 0.5, "squirrel": 2.2, "fairy": 2.5, "grey": 1.9, "mothman": 0.6}.get(type, 1.1), 80.0)
+			if type == "mothman":
+				Sfx.play_at("moth_screech", pos, 4.0, 0.6, 200.0)
 			if type != "fairy":
 				Mats.gore(game, pos, Vector3.ZERO, clampf(float(cfg["height"]), 0.8, 2.6))
-				Mats.decal(game, global_position + Vector3.UP * 0.2, Vector3.UP, clampf(float(cfg["height"]) * 1.2, 1.0, 3.2), Color(0.26, 0.01, 0.01, 0.95), 240.0)
+				var at := global_position + Vector3.UP * 0.2
+				if flying or type == "mothman":   # killed in the air: the stain goes on the ground below
+					at.y = game.world.terrain.sample(at.x, at.z) + 0.2
+				Mats.decal(game, at, Vector3.UP, clampf(float(cfg["height"]) * 1.2, 1.0, 3.2), Color(0.26, 0.01, 0.01, 0.95), 240.0)
 		"ignite":
 			Sfx.play_at("ignite", pos, 4.0, 0.9, 60.0)
-			Sfx.play_at("shriek", pos, 6.0, {"wendigo": 0.7, "bigfoot": 0.5, "bear": 0.45, "dwarf": 1.3}.get(type, 1.1), 120.0)
+			if type == "mothman":
+				Sfx.play_at("moth_screech", pos, 6.0, 0.9, 200.0)
+			else:
+				Sfx.play_at("shriek", pos, 6.0, {"wendigo": 0.7, "bigfoot": 0.5, "bear": 0.45, "dwarf": 1.3, "grey": 1.9}.get(type, 1.1), 120.0)
 		"burnscream":
-			Sfx.play_at("shriek", pos, 4.0, {"wendigo": 0.65, "bigfoot": 0.5, "bear": 0.45, "dwarf": 1.4, "deer": 1.6, "squirrel": 2.4}.get(type, 1.1) * randf_range(0.9, 1.1), 120.0)
+			if type == "mothman":
+				Sfx.play_at("moth_screech", pos, 4.0, randf_range(0.8, 1.0), 200.0)
+			else:
+				Sfx.play_at("shriek", pos, 4.0, {"wendigo": 0.65, "bigfoot": 0.5, "bear": 0.45, "dwarf": 1.4, "deer": 1.6, "squirrel": 2.4, "grey": 2.0}.get(type, 1.1) * randf_range(0.9, 1.1), 120.0)
 		"extinguish":
 			Sfx.play_at("hiss", pos, 0.0, 0.6, 30.0)
 		"lunge":
@@ -1027,6 +1195,7 @@ func _animate(delta: float) -> void:
 	if _burn_fx:
 		Mats.flicker(_burn_fx, t * 1.3)
 	var flat := global_position - prev_pos
+	_vis_vy = lerpf(_vis_vy, flat.y / maxf(delta, 0.001), 0.15)
 	flat.y = 0.0
 	vis_speed = lerpf(vis_speed, flat.length() / maxf(delta, 0.001), 0.15)
 	prev_pos = global_position
@@ -1046,6 +1215,8 @@ func _animate(delta: float) -> void:
 		if rig.has("light"):
 			(rig["light"] as OmniLight3D).light_energy = lerpf((rig["light"] as OmniLight3D).light_energy, 0.0, delta)
 		return
+	if type == "mothman":
+		_moth_visuals(delta)
 	Models.animate_creature(rig, anim_phase, vis_speed, t, pose)
 	# lean in so the face sits at the window
 	if pose == POSE_PEEK:
@@ -1053,9 +1224,332 @@ func _animate(delta: float) -> void:
 		model.position.y = lerpf(model.position.y, want, 1.0 - exp(-4.0 * delta))
 	else:
 		model.position.y = lerpf(model.position.y, 0.0, 1.0 - exp(-6.0 * delta))
+	if _tumble_t > 0.0:
+		# a backflip about the belly, with a little hop, landing on its feet
+		_tumble_t -= delta
+		var k := 1.0 - clampf(_tumble_t / TUMBLE_LEN, 0.0, 1.0)
+		var ang := -TAU * k * k * (3.0 - 2.0 * k)
+		var c := float(cfg["height"]) * 0.45
+		model.rotation.x = ang
+		model.position = Vector3(0.0, c - c * cos(ang) + 0.45 * sin(PI * k), -c * sin(ang))
+	elif type == "grey":
+		model.rotation.x = 0.0
+		model.position.z = 0.0
 	var eyes: StandardMaterial3D = rig["eyes"]
+	if type == "mothman":
+		# faint red eyes that flare when a flashlight catches them
+		eyes.emission_energy_multiplier = lerpf(eyes.emission_energy_multiplier, 14.0 if lit else (3.0 if state == CHASE else 1.6), 1.0 - exp(-(12.0 if lit else 3.0) * delta))
+		var el: OmniLight3D = rig["light"]
+		el.light_energy = lerpf(el.light_energy, 1.8 if lit else 0.0, 1.0 - exp(-8.0 * delta))
+		el.visible = el.light_energy > 0.02
+		return
 	var chasing := state == CHASE or state == ATTACK or pose == POSE_PEEK
 	var base := 4.0 if group == "stalker" or type == "dwarf" else 1.5
 	if type == "fairy":
 		base = 5.0
 	eyes.emission_energy_multiplier = lerpf(eyes.emission_energy_multiplier, base * (2.2 if chasing else 1.0) * (0.3 if lit else 1.0), 1.0 - exp(-6.0 * delta))
+
+
+# ------------------------------------------------------------ mothman
+## PERCH (perch set): sits exactly there with its wings folded, turning to watch the nearest person. Someone
+## within PERCH_SPOOK (flat distance), a flashlight on it, a shot or a flame: it shrieks, spreads its wings,
+## flies up and away and is removed a few seconds later. It never attacks from a perch.
+## HUNT (no perch): circles 8-14 m above the ground around its target (STALK), swoops at them (CHASE),
+## strikes and climbs back up (ATTACK). A flashlight held on it ~1.5 s drives it off for ~8 s (FLEE).
+## Flight is kinematic (no collisions) so trees can't snag it; it pulls up over buildings and terrain.
+func _moth_ai(delta: float) -> void:
+	var lo := _moth_light()
+	lit = int(lo["count"]) > 0
+	if lit and not _was_lit and _reveal_cd <= 0.0:
+		_reveal_cd = 20.0
+		_event("revealed", int(lo["pid"]))
+	_was_lit = lit
+	if perch != Vector3.INF and not _sighting:
+		_moth_perch(delta)
+		return
+	_airborne = true
+	if _home == Vector3.INF:
+		_home = global_position
+	if leaving:
+		if state != FLEE:
+			_moth_flee(_nearest_player_pos(), 30.0)
+		_moth_flee_tick(delta)
+		return
+	var aggro := float(cfg["aggro"])
+	var tp := _target()
+	if tp == null or not tp.alive() or _flat_dist(tp.global_position) > aggro * 1.5:
+		var old := target_id
+		var p := game.nearest_player(global_position, true)
+		target_id = p.peer_id if p and _flat_dist(p.global_position) < aggro else 0
+		tp = _target()
+		if target_id != old:
+			_tgt_prev = Vector3.INF
+	_track_target(tp, delta)
+	# a flashlight held on it drives it off for a while
+	var fear := float(cfg.get("light_fear", 0.0)) * float(game.diff.get("light_fear", 1.0))
+	if lit and state != FLEE:
+		exposure += delta * fear * int(lo["count"])
+		if exposure >= 1.0:
+			_moth_flee(lo["from"], float(cfg.get("flee_time", 8.0)))
+			_event("shriek")
+	elif not lit:
+		exposure = maxf(0.0, exposure - delta * 0.5)
+	if sound_cd <= 0.0:
+		sound_cd = randf_range(14.0, 30.0)
+		if state == STALK:
+			_event("call")
+	var can_dive := tp != null and tp.alive() and not tp.in_building and not game.world.in_town(tp.global_position) \
+		and game.fire_zone_at(tp.global_position, 1.0).is_empty()
+	match state:
+		FLEE:
+			_moth_flee_tick(delta)
+			if st > state_len:
+				_moth_circle_start()
+		CHASE:
+			_moth_dive_tick(delta, tp, can_dive)
+		ATTACK:
+			# climbing back up out of the swoop
+			_moth_fly(delta, _climb_dir * float(cfg["walk"]) * 0.9 + Vector3(0, 7.0, 0) + Vector3(_tgt_vel.x, 0.0, _tgt_vel.z) * 0.5, 22.0)
+			if st > state_len or global_position.y - _ground_y(global_position) > _alt - 2.0:
+				_moth_circle_start()
+		STALK:
+			_moth_circle(delta)
+			if st > state_len:
+				# only swoop from the circle, never from way out (coming back after being driven off)
+				if can_dive and _flat_dist(tp.global_position) < _orbit_r + 8.0:
+					_moth_dive_start(tp)
+				elif st > state_len * 2.0:
+					_moth_circle_start()
+		_:
+			_moth_circle_start()
+			_moth_circle(delta)
+
+
+## Like game.light_on, but out to the flashlight's full 34 m reach: up a water tower or circling overhead,
+## the mothman is often past the 24 m that counts for ground monsters.
+func _moth_light() -> Dictionary:
+	var count := 0
+	var who := 0
+	var from := Vector3.ZERO
+	var chest := global_position + Vector3(0, float(cfg["height"]) * 0.65, 0)
+	for id in game.players:
+		var p: Player = game.players[id]
+		if not p.light_on():
+			continue
+		var eye := p.eye_pos()
+		var to := chest - eye
+		var d := to.length()
+		if d > 34.0 or d < 0.1:
+			continue
+		if p.look_dir().dot(to / d) < 0.92:
+			continue
+		if not game.line_of_sight(eye, chest):
+			continue
+		count += 1
+		from = eye
+		who = int(id)
+	return {"count": count, "from": from, "pid": who}
+
+
+func _ground_y(p: Vector3) -> float:
+	return maxf(game.world.terrain.sample(p.x, p.z), Terrain.WATER)
+
+
+## The target's velocity, measured from where it actually is (riders on a moving train are moved
+## kinematically, and remote players arrive in network steps), so swoops lead it properly.
+func _track_target(tp: Player, delta: float) -> void:
+	if tp == null:
+		_tgt_prev = Vector3.INF
+		_tgt_vel = _tgt_vel.lerp(Vector3.ZERO, 1.0 - exp(-3.0 * delta))
+		return
+	if _tgt_prev == Vector3.INF:
+		_tgt_prev = tp.global_position
+		_tgt_dt = 0.0
+		return
+	_tgt_dt += delta
+	if _tgt_dt >= 0.2:
+		var v := (tp.global_position - _tgt_prev) / _tgt_dt
+		_tgt_prev = tp.global_position
+		_tgt_dt = 0.0
+		_tgt_vel = _tgt_vel.lerp(v, 0.6) if v.length() < 25.0 else Vector3.ZERO
+
+
+func _moth_perch(delta: float) -> void:
+	_airborne = false
+	velocity = Vector3.ZERO
+	global_position = perch
+	var p := game.nearest_player(perch, true)
+	if p:
+		face_point = p.global_position
+	_face(delta, Vector3.ZERO)
+	if lit or burn_t > 0.0 or hp < max_hp or (p and _flat_dist(p.global_position) < PERCH_SPOOK):
+		_moth_takeoff(p.global_position if p else perch + Vector3(1, 0, 0))
+
+
+## Off the perch with a shriek, away from `from` and up, then removed (a sighting).
+func _moth_takeoff(from: Vector3) -> void:
+	_sighting = true
+	_airborne = true
+	leaving = true
+	if _depart_t < 0.0:
+		_depart_t = 7.0
+	_moth_flee(from, 30.0)
+	velocity = Vector3(0.0, 5.0, 0.0)
+	_event("shriek")
+
+
+func _moth_flee(from: Vector3, dur: float) -> void:
+	flee_from = from
+	exposure = 0.0
+	harass = {}
+	leap = {}
+	_set_state(FLEE, dur)
+
+
+func _moth_flee_tick(delta: float) -> void:
+	var away := global_position - flee_from
+	away.y = 0.0
+	if away.length() < 0.5:
+		away = Vector3(sin(yaw), 0.0, cos(yaw))
+	var climb := clampf((_ground_y(global_position) + 26.0 - global_position.y) * 0.8, -2.0, 8.0)
+	_moth_fly(delta, away.normalized() * float(cfg["walk"]) + Vector3(0, climb, 0), 14.0)
+
+
+func _moth_circle_start() -> void:
+	_set_state(STALK, randf_range(4.5, 8.0) / game.aggression)
+	_alt = randf_range(8.0, 14.0)
+	_orbit_r = randf_range(12.0, 17.0)
+	var c := _orbit_center()
+	_orbit_a = atan2(global_position.z - c.z, global_position.x - c.x)
+	if randf() < 0.3:
+		_orbit_dir = -_orbit_dir
+
+
+func _orbit_center() -> Vector3:
+	var tp := _target()
+	return tp.global_position + Vector3(_tgt_vel.x, 0.0, _tgt_vel.z) * 0.8 if tp else _home
+
+
+func _moth_circle(delta: float) -> void:
+	var c := _orbit_center()
+	var w := _orbit_dir * 0.45
+	_orbit_a = wrapf(_orbit_a + w * delta, -PI, PI)
+	var want_pos := c + Vector3(cos(_orbit_a), 0.0, sin(_orbit_a)) * _orbit_r
+	# over town it never swoops: it hangs higher up, a shape against the sky
+	var extra := 10.0 if game.world.in_town(c) else 0.0
+	want_pos.y = maxf(_ground_y(want_pos) + _alt + extra, c.y + 6.0)
+	goal = want_pos
+	var tangent := Vector3(-sin(_orbit_a), 0.0, cos(_orbit_a)) * (w * _orbit_r)
+	var carry := Vector3(_tgt_vel.x, 0.0, _tgt_vel.z)   # keep pace with a moving target (a train)
+	var want := (want_pos - global_position) * 0.8 + tangent + carry
+	_moth_fly(delta, want.limit_length(float(cfg["walk"]) + carry.length()), 12.0)
+
+
+func _moth_dive_start(tp: Player) -> void:
+	_set_state(CHASE, 4.5)
+	target_id = tp.peer_id
+	_event("dive", tp.peer_id)
+
+
+func _moth_dive_tick(delta: float, tp: Player, can_dive: bool) -> void:
+	if not can_dive or st > state_len:
+		_moth_climb_out()
+		return
+	var chest := tp.global_position + Vector3(0, 1.0, 0)
+	var d := (global_position + Vector3(0, 1.15, 0)).distance_to(chest)
+	if d < float(cfg["attack_range"]):
+		_moth_strike(tp)
+		return
+	var spd := float(cfg["run"])
+	var aim := tp.global_position + Vector3(0, 0.35, 0) + _tgt_vel * clampf(d / spd, 0.0, 1.2)
+	goal = aim
+	var dir := (aim - global_position).normalized()
+	# far out it banks round onto the line; the last few metres it comes straight in, so it can't overshoot
+	_moth_fly(delta, dir * spd, 0.0 if d < 7.0 else 40.0)
+	if d < 9.0:
+		pose = POSE_ATTACK   # talons out
+		pose_t = 0.3
+
+
+func _moth_strike(tp: Player) -> void:
+	var dir := Vector3(velocity.x, 0.0, velocity.z)
+	if dir.length() < 0.5:
+		dir = tp.global_position - global_position
+		dir.y = 0.0
+	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
+	# knocked along the line of the swoop
+	game.damage_player(tp.peer_id, float(cfg["damage"]) * game.difficulty, tp.global_position - dir * 2.0, float(cfg.get("knockback", 0.0)))
+	pose = POSE_ATTACK
+	pose_t = 0.6
+	_event("attack")
+	_moth_climb_out()
+
+
+func _moth_climb_out() -> void:
+	var f := Vector3(velocity.x, 0.0, velocity.z)
+	if f.length() < 1.0:
+		f = Vector3(sin(yaw), 0.0, cos(yaw))
+	_climb_dir = f.normalized()
+	_set_state(ATTACK, 2.0)
+
+
+func _moth_hurt(ap: Player, fire: bool) -> void:
+	var from := ap.global_position if ap else global_position + Vector3(randf() - 0.5, 0.0, randf() - 0.5)
+	if perch != Vector3.INF and not _sighting:
+		_moth_takeoff(from)
+		return
+	if leaving:
+		return
+	if fire:
+		_moth_flee(from, 5.0)
+		_event("shriek")
+	elif hp < max_hp * 0.25 and not _low_fled:
+		_low_fled = true
+		_moth_flee(from, 15.0)
+		_event("shriek")
+	elif state == STALK and st > 1.0 and ap and ap.alive() and randf() < 0.35:
+		_moth_dive_start(ap)   # shoot at it and it may come straight for you
+
+
+## Steer toward `want` (accel 0 = take it at once), move without colliding, stay above the ground and
+## out of buildings, and face along the flight.
+func _moth_fly(delta: float, want: Vector3, accel: float) -> void:
+	if accel <= 0.0:
+		velocity = want
+	else:
+		velocity = velocity.move_toward(want, accel * delta)
+	var np := global_position + velocity * delta
+	var gy := _ground_y(np)
+	if np.y < gy + 0.4:
+		np.y = gy + 0.4
+		velocity.y = maxf(velocity.y, 0.0)
+	if game.world.building_at(np + Vector3.UP * 0.6) or game.world.building_at(np + Vector3.UP * 1.8):
+		np = Vector3(global_position.x, global_position.y + 6.0 * delta, global_position.z)
+		velocity = Vector3(velocity.x * 0.5, maxf(velocity.y, 5.0), velocity.z * 0.5)
+	global_position = np
+	_face(delta, Vector3(velocity.x, 0.0, velocity.z))
+
+
+## Everyone: wings, lean and wingbeat sounds from what's replicated (airborne flag + movement).
+func _moth_visuals(delta: float) -> void:
+	var air := _airborne
+	var diving := air and _vis_vy < -3.5
+	var want_k := (0.5 if diving else 1.0) if air else 0.0
+	_wing_k = move_toward(_wing_k, want_k, delta * 3.5)
+	var amp := 0.0
+	if air and not diving:
+		amp = clampf(0.45 + _vis_vy * 0.12 - vis_speed * 0.012, 0.15, 0.95)
+	_flap_amp = lerpf(_flap_amp, amp, 1.0 - exp(-4.0 * delta))
+	var before := sin(_flap_ph)
+	_flap_ph = wrapf(_flap_ph + delta * TAU * (1.1 + _flap_amp * 0.9), 0.0, TAU)
+	if air and _flap_amp > 0.3 and before > 0.0 and sin(_flap_ph) <= 0.0:
+		Sfx.play_at("wingflap", global_position + Vector3.UP * 1.7, 1.0 + _flap_amp * 5.0, randf_range(0.85, 1.05), 70.0)
+	var want_p := 0.12
+	if air:
+		want_p = lerpf(0.25, 0.95, clampf(vis_speed / 14.0, 0.0, 1.0)) + clampf(-_vis_vy * 0.04, -0.25, 0.45)
+	_pitch = lerpf(_pitch, want_p, 1.0 - exp(-5.0 * delta))
+	rig["air"] = air
+	rig["wing_k"] = _wing_k
+	rig["flap_amp"] = _flap_amp
+	rig["flap_ph"] = _flap_ph
+	rig["pitch"] = _pitch

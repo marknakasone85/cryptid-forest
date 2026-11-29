@@ -173,7 +173,7 @@ func _register(summary: Dictionary, tag: String, version: String) -> void:
 		return
 	var id := multiplayer.get_remote_sender_id()
 	if tag != TAG or version != GameData.GAME_VERSION:
-		_reject(id, "That host is running a different version of the game.")
+		_reject(id, "That game is a different version. Put the newest Cryptid Forest on both computers (see INSTALL.md).")
 		return
 	if players.size() >= GameData.MAX_PLAYERS:
 		_reject(id, "That camp is full (%d players)." % GameData.MAX_PLAYERS)
@@ -301,9 +301,17 @@ func start_chapter(i: int) -> void:
 	if not multiplayer.is_server():
 		return
 	var base := load_campaign()
-	var days := [1, 1, 1, 2, 6, 7]
+	var days := [1, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]
+	# everything before this chapter counts as done (people rescued, the knockers befriended...)
+	var done := {}
+	for ci in range(mini(i, Story.CHAPTERS.size())):
+		for o in Story.CHAPTERS[ci]["objectives"]:
+			done[str(o["id"])] = true
+	var fl := {}
+	if i > 6:
+		fl["truce"] = true
 	var c := {"seed": base["seed"], "day": int(days[clampi(i, 0, days.size() - 1)]), "hour": 15.0, "chapter": i,
-		"progress": {}, "flags": {}, "beacons": [true, true, true] if i >= 4 else [],
+		"progress": done, "flags": fl, "beacons": [true, true, true] if i >= 4 else [],
 		"difficulty": difficulty_id(), "best": best_chapter(), "replay": true}
 	_load_game.rpc(c)
 
