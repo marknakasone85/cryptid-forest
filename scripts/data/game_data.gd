@@ -4,7 +4,7 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.5"   # both computers need the same version to play together
+const GAME_VERSION := "0.5.1"   # both computers need the same version to play together
 
 # Collision layers (bit values).
 const L_WORLD := 1
@@ -45,8 +45,8 @@ const WEAPONS := {
 		"desc": ".30-06 with a 4x scope. Work the bolt after every shot."},
 	"bow": {"name": "Recurve Bow", "kind": "bow", "ammo": "arrows", "damage": 85.0, "pellets": 1,
 		"mag": 1, "rate": 0.4, "reload": 0.0, "hip_spread": 0.02, "ads_spread": 0.004, "recoil": 0.02,
-		"ads_fov": 60.0, "range": 90.0, "noise": 4.0, "price": 0, "draw_time": 0.9,
-		"desc": "Crafted. Silent. Hold to draw, release to loose."},
+		"ads_fov": 60.0, "range": 90.0, "noise": 4.0, "price": 90, "draw_time": 0.9,
+		"desc": "Silent. Hold to draw, release to loose. Mae sells it, or make one at a workbench."},
 }
 const WEAPON_ORDER := ["knife", "hatchet", "spear", "torch", "revolver", "shotgun", "rifle", "bow"]
 
@@ -82,17 +82,17 @@ const ITEMS := {
 	"wood": {"name": "Wood", "sell": 1},
 	"cloth": {"name": "Cloth", "sell": 1},
 	"scrap": {"name": "Scrap metal", "sell": 2},
-	"fur_squirrel": {"name": "Squirrel fur", "sell": 8},
-	"hide_deer": {"name": "Deer hide", "sell": 32},
-	"pelt_bobcat": {"name": "Bobcat pelt", "sell": 48},
-	"pelt_bear": {"name": "Bear pelt", "sell": 130},
-	"dwarf_pick": {"name": "Dwarf's pick", "sell": 26},
-	"fairy_dust": {"name": "Fairy dust", "sell": 34},
-	"antler_wendigo": {"name": "Wendigo antler", "sell": 320},
-	"hair_bigfoot": {"name": "Bigfoot hair", "sell": 260},
+	"fur_squirrel": {"name": "Squirrel fur", "sell": 8, "trophy": true},
+	"hide_deer": {"name": "Deer hide", "sell": 32, "trophy": true},
+	"pelt_bobcat": {"name": "Bobcat pelt", "sell": 48, "trophy": true},
+	"pelt_bear": {"name": "Bear pelt", "sell": 130, "trophy": true},
+	"dwarf_pick": {"name": "Dwarf's pick", "sell": 26, "trophy": true},
+	"fairy_dust": {"name": "Fairy dust", "sell": 34, "trophy": true},
+	"antler_wendigo": {"name": "Wendigo antler", "sell": 320, "trophy": true},
+	"hair_bigfoot": {"name": "Bigfoot hair", "sell": 260, "trophy": true},
 	"journal": {"name": "Torn journal", "sell": 0, "quest": true},
-	"alien_tech": {"name": "Alien gizmo", "sell": 90},
-	"moth_scale": {"name": "Mothman wing scale", "sell": 200},
+	"alien_tech": {"name": "Alien gizmo", "sell": 90, "trophy": true},
+	"moth_scale": {"name": "Mothman wing scale", "sell": 200, "trophy": true},
 	"coal": {"name": "Coal", "sell": 1},
 	"rail_map": {"name": "Pilot's map", "sell": 0, "quest": true},
 	"bread": {"name": "Loaf of bread", "sell": 0, "quest": true},
@@ -106,8 +106,8 @@ const ITEMS := {
 const SHOPS := {
 	"trading_post": {"name": "Tolliver's Trading Post", "buys_all": true,
 		"buy": [["beans", 1, 6], ["jerky", 1, 9], ["water_bottle", 1, 4], ["battery", 2, 10], ["bandage", 1, 12],
-			["medkit", 1, 40], ["flare", 2, 18], ["cloth", 2, 6], ["lamp_oil", 1, 14], ["wood", 3, 6]],
-		"weapons": ["hatchet"], "armor": []},
+			["medkit", 1, 40], ["flare", 2, 18], ["cloth", 2, 6], ["lamp_oil", 1, 14], ["wood", 3, 6], ["arrows", 6, 12]],
+		"weapons": ["hatchet", "bow"], "armor": []},
 	"gun_store": {"name": "Pruitt Guns & Tackle", "buys_all": false,
 		"buy": [["ammo_357", 12, 18], ["ammo_12ga", 8, 22], ["ammo_3006", 10, 32], ["arrows", 6, 12], ["scrap", 2, 8]],
 		"weapons": ["revolver", "shotgun", "rifle"], "armor": ["duster", "kevlar"]},
@@ -140,6 +140,7 @@ const SKILL_ORDER := ["tough", "endurance", "marksman", "hunter", "medic", "wood
 # ---------------------------------------------------------------- creatures
 # group: prey | predator | small_monster | swarm | stalker
 # light_fear: how fast a flashlight beam scares it off (0 = never).
+# bounty: dollars the Sheriff pays EVERY player when one is stopped (times the difficulty's "bounty").
 const CREATURES := {
 	"squirrel": {"name": "Squirrel", "group": "prey", "hp": 8.0, "walk": 1.6, "run": 5.5, "radius": 0.18,
 		"height": 0.3, "xp": 6, "loot": {"fur_squirrel": 1, "raw_meat": 1}, "flee_range": 9.0},
@@ -147,23 +148,23 @@ const CREATURES := {
 		"height": 1.5, "xp": 18, "loot": {"hide_deer": 1, "raw_meat": 3}, "flee_range": 22.0},
 	"bobcat": {"name": "Bobcat", "group": "predator", "hp": 55.0, "walk": 1.8, "run": 7.6, "radius": 0.35,
 		"height": 0.6, "damage": 9.0, "attack_range": 1.5, "attack_cd": 0.8, "aggro": 11.0, "light_fear": 1.2,
-		"xp": 28, "loot": {"pelt_bobcat": 1, "raw_meat": 1}},
+		"xp": 28, "loot": {"pelt_bobcat": 1, "raw_meat": 1}, "bounty": 12},
 	"bear": {"name": "Black bear", "group": "predator", "hp": 320.0, "walk": 1.6, "run": 7.2, "radius": 0.75,
 		"height": 1.3, "damage": 34.0, "attack_range": 2.2, "attack_cd": 1.6, "aggro": 13.0, "light_fear": 0.35,
-		"knockback": 8.0, "xp": 90, "loot": {"pelt_bear": 1, "raw_meat": 5}},
+		"knockback": 8.0, "xp": 90, "loot": {"pelt_bear": 1, "raw_meat": 5}, "bounty": 35},
 	"dwarf": {"name": "Hollow dwarf", "group": "small_monster", "hp": 48.0, "walk": 2.0, "run": 5.4, "radius": 0.32,
 		"height": 1.05, "damage": 10.0, "attack_range": 1.5, "attack_cd": 1.0, "aggro": 40.0, "light_fear": 1.6,
-		"xp": 30, "loot": {"dwarf_pick": 1}, "night_only": true, "pack": 3},
+		"xp": 30, "loot": {"dwarf_pick": 1}, "bounty": 15, "night_only": true, "pack": 3},
 	"fairy": {"name": "Wisp fairy", "group": "swarm", "hp": 12.0, "walk": 3.0, "run": 6.8, "radius": 0.2,
 		"height": 0.3, "damage": 4.0, "attack_range": 1.2, "attack_cd": 0.6, "aggro": 30.0, "light_fear": 0.0,
-		"xp": 12, "loot": {"fairy_dust": 1}, "night_only": true, "pack": 5, "flying": true},
+		"xp": 12, "loot": {"fairy_dust": 1}, "bounty": 8, "night_only": true, "pack": 5, "flying": true},
 	"wendigo": {"name": "Wendigo", "group": "stalker", "hp": 480.0, "walk": 2.4, "run": 7.3, "radius": 0.45,
 		"height": 2.9, "damage": 40.0, "attack_range": 2.1, "attack_cd": 1.5, "aggro": 0.0, "light_fear": 0.9,
-		"sight": 34.0, "hearing": 1.0, "xp": 220, "loot": {"antler_wendigo": 1}, "night_only": true,
+		"sight": 34.0, "hearing": 1.0, "xp": 220, "loot": {"antler_wendigo": 1}, "bounty": 150, "night_only": true,
 		"harass": ["window", "window", "door", "roof"]},
 	"bigfoot": {"name": "Bigfoot", "group": "stalker", "hp": 620.0, "walk": 2.2, "run": 6.3, "radius": 0.65,
 		"height": 2.6, "damage": 46.0, "attack_range": 2.3, "attack_cd": 2.0, "aggro": 0.0, "light_fear": 0.45,
-		"sight": 28.0, "hearing": 1.3, "knockback": 10.0, "xp": 240, "loot": {"hair_bigfoot": 1},
+		"sight": 28.0, "hearing": 1.3, "knockback": 10.0, "xp": 240, "loot": {"hair_bigfoot": 1}, "bounty": 120,
 		"night_only": true, "harass": ["roof", "roof", "door", "window"]},
 	# Story-only (never in the random spawns), and they work at any hour once spawned.
 	# The 1955 Kelly-Hopkinsville visitors: a pack that stalks, peers in at the windows and climbs on the
@@ -171,13 +172,13 @@ const CREATURES := {
 	# off and comes right back.
 	"grey": {"name": "Grey visitor", "group": "small_monster", "hp": 60.0, "walk": 2.2, "run": 5.6, "radius": 0.28,
 		"height": 1.1, "damage": 8.0, "attack_range": 1.5, "attack_cd": 1.0, "aggro": 45.0, "light_fear": 3.5,
-		"flee_time": 4.0, "xp": 35, "loot": {"alien_tech": 1}, "pack": 4,
+		"flee_time": 4.0, "xp": 35, "loot": {"alien_tech": 1}, "bounty": 20, "pack": 4,
 		"harass": ["window", "window", "roof", "window", "roof", "door"]},
 	# Perches high up as a sighting, or hunts: circles 8-14 m up, swoops, strikes and climbs away.
 	# walk = cruising flight speed, run = swoop speed. A flashlight held on it ~1.5 s drives it off for 8 s.
 	"mothman": {"name": "Mothman", "group": "stalker", "hp": 380.0, "walk": 13.0, "run": 19.0, "radius": 0.5,
 		"height": 2.3, "damage": 18.0, "attack_range": 2.4, "attack_cd": 2.0, "aggro": 160.0, "light_fear": 0.67,
-		"flee_time": 8.0, "knockback": 9.0, "xp": 260, "loot": {"moth_scale": 1}, "flying": true},
+		"flee_time": 8.0, "knockback": 9.0, "xp": 260, "loot": {"moth_scale": 1}, "bounty": 150, "flying": true},
 }
 
 # ---------------------------------------------------------------- difficulty
@@ -185,13 +186,13 @@ const CREATURES := {
 # monster_damage / monster_hp scale every hostile creature; spawn scales how often night monsters appear.
 const DIFFICULTIES := {
 	"easy": {"name": "Easy", "survival": false, "monster_damage": 0.6, "monster_hp": 0.75, "aggression": 0.8,
-		"spawn": 0.7, "bleed": 90.0, "blackout_loss": 0.0, "light_fear": 1.7, "sight": 0.7,
+		"spawn": 0.7, "bounty": 1.5, "bleed": 90.0, "blackout_loss": 0.0, "light_fear": 1.7, "sight": 0.7,
 		"desc": "No hunger or thirst. Weaker monsters, lots of time to revive friends, nothing lost if you black out."},
 	"normal": {"name": "Normal", "survival": false, "monster_damage": 1.0, "monster_hp": 1.0, "aggression": 1.0,
-		"spawn": 1.0, "bleed": 45.0, "blackout_loss": 0.2, "light_fear": 1.0, "sight": 1.0,
+		"spawn": 1.0, "bounty": 1.0, "bleed": 45.0, "blackout_loss": 0.2, "light_fear": 1.0, "sight": 1.0,
 		"desc": "No hunger or thirst. The forest as intended."},
 	"hard": {"name": "Hard", "survival": true, "monster_damage": 1.35, "monster_hp": 1.3, "aggression": 1.25,
-		"spawn": 1.3, "bleed": 30.0, "blackout_loss": 0.35, "light_fear": 0.85, "sight": 1.15,
+		"spawn": 1.3, "bounty": 1.0, "bleed": 30.0, "blackout_loss": 0.35, "light_fear": 0.85, "sight": 1.15,
 		"desc": "Hunger and thirst are on: hunt, cook, eat and drink to stay alive. Stronger, bolder monsters."},
 }
 const DIFFICULTY_ORDER := ["easy", "normal", "hard"]
@@ -208,6 +209,7 @@ const BURN_DPS_PLAYER := 7.0
 const PLAYER_SPRINT := 6.6
 const PLAYER_CROUCH := 1.8
 const START_MONEY := 60
+const CHAPTER_PAY := 40   # the Sheriff pays every player this much for each chapter finished
 const START_ITEMS := {"ammo_357": 0, "battery": 1, "bandage": 2, "beans": 1, "water_bottle": 1, "flare": 1, "molotov": 1}
 const START_WEAPONS := ["knife"]
 

@@ -30,7 +30,12 @@ func _process(_d: float) -> void:
 		me.hp = me.max_hp
 	if me and is_instance_valid(me) and me.downed != _was_down:
 		_was_down = me.downed
-		_say("  (robot %s at %s, riding=%s, hour=%.1f)" % ["went down" if me.downed else "is back up", str(me.global_position.snapped(Vector3.ONE)), me.riding, game.hour])
+		var near := ""
+		for cid in game.creatures:
+			var c: Creature = game.creatures[cid]
+			if c.state != Creature.DEAD and c.global_position.distance_to(me.global_position) < 12.0:
+				near += " %s@%.0fm" % [c.type, c.global_position.distance_to(me.global_position)]
+		_say("  (robot %s at %s, riding=%s, hour=%.1f, last hurt: %s, near:%s)" % ["went down" if me.downed else "is back up", str(me.global_position.snapped(Vector3.ONE)), me.riding, game.hour, me.last_hurt, near])
 
 
 func _wait(s: float) -> void:
@@ -204,7 +209,7 @@ func _get_deer_hide() -> void:
 	if not Profile.weapons.has("revolver") and not Profile.weapons.has("rifle") and not Profile.weapons.has("shotgun"):
 		Profile.money = maxi(Profile.money, 300)   # the robot can't grind for money; buy a gun like a kid would
 		await _buy_at("hank", ".357 Revolver", 1)
-		await _buy_at("hank", ".357", 2)
+		await _buy_at("hank", ".357 rounds", 2)
 	var gun := "revolver"
 	for s in range(4):
 		if str(Profile.slots[s]) == gun:
@@ -361,6 +366,38 @@ func _do_objective(o: Dictionary) -> void:
 	await _wait(1.0)
 
 
+## At a bed: press E, the rest menu opens, click the answer containing `pick`.
+func _rest_pick(pick: String) -> bool:
+	await _press("interact")
+	await _wait(0.6)
+	if hud._open != "dialogue" or hud.dlg_node_id != "_rest":
+		_say("  the rest menu didn't open (open='%s')" % hud._open)
+		return false
+	if hud._typing:
+		await _click_anywhere()
+		await _wait(0.2)
+	if not _click(hud.dlg_choices, pick):
+		_say("  no '%s' in the rest menu" % pick)
+		hud.close_all()
+		return false
+	return true
+
+
+## Walks to the nearest cabin bed.
+func _go_to_bed() -> void:
+	var cab: Building = null
+	for b in game.world.buildings:
+		if (b as Building).has_bed and (cab == null or (b as Building).global_position.distance_to(me.global_position) < cab.global_position.distance_to(me.global_position)):
+			cab = b
+	var bw := cab.bed_world()
+	var mid := cab.global_position
+	mid.y = bw.y
+	var stand := bw + (mid - bw).normalized() * 1.1
+	stand.y = cab.global_position.y + 0.1
+	await _walk_to(stand)
+	await _wait(0.4)
+
+
 ## Waits for evening (skips the clock ahead), walks to a cabin bed, presses E once.
 func _sleep_once() -> void:
 	game.hour = 18.0
@@ -378,10 +415,11 @@ func _sleep_once() -> void:
 	await _wait(0.4)
 	var d0 := game.day
 	var pr: String = me.interact_text
-	if "Sleep" not in pr:
-		_say("  no sleep prompt at the bed (prompt '%s')" % pr)
+	if "Rest" not in pr:
+		_say("  no rest prompt at the bed (prompt '%s')" % pr)
 		return
-	await _press("interact")
+	if not await _rest_pick("Sleep"):
+		return
 	await _wait(3.0)
 	var friend_outside := false
 	for pid in game.players:
@@ -418,6 +456,92 @@ func _campaign() -> void:
 		"reached the last chapter '%s'" % str(Story.CHAPTERS[game.chapter]["title"]))
 	if hud._open != "":
 		hud.close_all()
+
+
+# ------------------------------------------------------------ resting, bounties, shops
+func _rest_and_money() -> void:
+	# wait until dark in a cabin bed
+	game.hour = 9.0
+	game._clock.rpc(game.day, game.hour)
+	await _go_to_bed()
+	var pr: String = me.interact_text
+	_check("wait until dark" in pr.to_lower(), "a bed in the daytime offers to wait until dark (prompt '%s')" % pr)
+	var d0 := game.day
+	if await _rest_pick("Wait until dark"):
+		await _wait(3.0)
+		var friend_outside := false
+		for pid in game.players:
+			var p: Player = game.players[pid]
+			if p != me and game.world.building_at(p.global_position + Vector3.UP * 0.5) == null:
+				friend_outside = true
+		if friend_outside:
+			_check(game.hour < 12.0, "waiting is refused while a friend is outside")
+		else:
+			_check(game.hour >= game.NIGHT_START - 0.3 and game.day == d0, "waited until dark (now %.1f o'clock, Day %d)" % [game.hour, game.day])
+			_check(not game.can_sleep() and "sleep" not in me.interact_text.to_lower(), "no sleeping straight after waiting until dark (prompt '%s')" % me.interact_text)
+	else:
+		_check(false, "the rest menu offers Wait until dark")
+	game.hour = 11.0
+	game._clock.rpc(game.day, game.hour)
+	await _wait(0.5)
+	# the Sheriff's bounty: stop a monster, everyone gets paid
+	await _walk_to(game.world.town_spawn)
+	var m0 := Profile.money
+	var dw: Creature = game.spawn_creature("dwarf", me.global_position + me.look_dir() * 6.0)
+	var cid := dw.cid if dw else -1
+	await _wait(0.5)
+	if game.creatures.has(cid):
+		game.request_hit(cid, 9999.0, false)
+		await _wait(0.8)
+	var want := roundi(float(GameData.CREATURES["dwarf"]["bounty"]) * float(game.diff.get("bounty", 1.0)))
+	_check(Profile.money == m0 + want, "the Sheriff paid a $%d bounty for a dwarf (money %d -> %d)" % [want, m0, Profile.money])
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	# Hank always offers to trade, even when the story has him say something else
+	hud.dlg_npc = "hank"
+	hud._set_open("dialogue")
+	hud._show_node("hank_lunchbox2")
+	hud._finish_typing()
+	_click(hud.dlg_choices, "trade")
+	await _wait(0.3)
+	_check(hud._open == "shop", "Hank's story lines still offer Let's trade (open='%s')" % hud._open)
+	hud.close_all()
+	# not enough money: the button says how much more you need
+	var keep := Profile.money
+	Profile.money = 10
+	hud.open_shop("gun_store")
+	await _wait(0.2)
+	var need := false
+	for b in _buttons(hud.shop_list):
+		if b.disabled and b.text.begins_with("Need $"):
+			need = true
+	_check(need, "the shop says how much more money a gun needs")
+	hud.close_all()
+	Profile.money = keep
+	# Mae buys everything from the woods with one click
+	Profile.add_item("pelt_bobcat", 1)
+	Profile.add_item("fur_squirrel", 2)
+	var worth := int(GameData.ITEMS["pelt_bobcat"]["sell"]) + 2 * int(GameData.ITEMS["fur_squirrel"]["sell"])
+	for k in Profile.items.keys():
+		if bool(GameData.ITEMS.get(str(k), {}).get("trophy", false)) and str(k) != "pelt_bobcat" and str(k) != "fur_squirrel":
+			worth += Profile.count(str(k)) * int(GameData.ITEMS[str(k)]["sell"])
+	var m1 := Profile.money
+	hud.open_shop("trading_post")
+	await _wait(0.2)
+	_click(hud.shop_list, "Sell them all")
+	await _wait(0.2)
+	_check(Profile.money == m1 + worth and Profile.count("pelt_bobcat") == 0, "Mae's Sell them all sold the furs and pelts for $%d" % worth)
+	hud.close_all()
+	# Mae sells a bow
+	Profile.money = maxi(Profile.money, 200)
+	var had_bow := Profile.weapons.has("bow")
+	hud.open_shop("trading_post")
+	await _wait(0.2)
+	_click(hud.shop_list, "Buy", "Recurve Bow")
+	await _wait(0.2)
+	_check(had_bow or Profile.weapons.has("bow"), "bought a bow at Mae's")
+	hud.close_all()
+	await _wait(0.3)
 
 
 # ------------------------------------------------------------ everything else
@@ -495,8 +619,9 @@ func _features() -> void:
 	# buy at Hank's
 	Profile.money += 50
 	var am := Profile.count("ammo_357")
-	await _buy_at("hank", ".357", 1)
+	await _buy_at("hank", ".357 rounds", 1)
 	_check(Profile.count("ammo_357") > am, "bought ammo at Hank's by clicking Buy")
+	await _rest_and_money()
 	# workbench: craft a molotov
 	Profile.add_item("lamp_oil", 1)
 	Profile.add_item("cloth", 2)

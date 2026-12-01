@@ -86,8 +86,9 @@ and ride the last train out while the monsters chase it to the tunnel. Each chap
   the train needs fuel, or the nearest cabin bed at night. The yellow diamond on the compass points there too.
 - **Every creature shows its name, a danger level and a health bar** when you can see it up close.
   Green: easy for your level. Yellow: a fair fight. Red: run, or use fire.
-- **Sleep through the night:** in a cabin, walk to the bed and press **E** in the evening (Easy: from noon)
-  to skip to morning and heal up. With friends, everyone has to be indoors first.
+- **No waiting around:** in a cabin, walk to the bed and press **E**. In the daytime pick **Wait until
+  dark** (the monsters come out at night); in the evening (Easy: from noon) pick **Sleep until morning**
+  to skip the night and heal up. After waiting for the dark you can sleep from 10 at night. With friends, everyone has to be indoors first.
 - Just walking up to someone and pressing **E** completes "talk to" goals; click anywhere or press Space to
   read on.
 
@@ -100,8 +101,11 @@ the main campaign.
 
 - **Hunger and thirst** (Hard only) drain over time. Hunt deer and squirrels, skin them with E, cook the meat at a
   workbench stove, and drink from the creek (E at the water's edge).
-- **Money**: sell furs, hides, meat and monster trophies to Mae at the trading post. Buy guns, ammo and
-  armor from Hank.
+- **Money**: the Sheriff pays a **reward** to everyone for every monster stopped (half as much again on
+  Easy) and $40 for every chapter finished. Skin what you kill (E) and sell the furs, hides and monster
+  parts to Mae: her **Sell them all** button does it in one click. Buy guns, ammo and armor from Hank, and
+  a hatchet or a bow from Mae. A price you can't pay yet says how much more you need. Ask Hank or Mae
+  "How do I get money?" any time.
 - **Workbenches** in cabins craft torches, spears, a bow, arrows, bandages, flares, and cook meat.
 - **Fire is your best weapon, and it doesn't take sides.** Craft molotovs (lamp oil + cloth) and throw
   them with V, or press E with a torch to set a thicket alight. Burning monsters run screaming (the
@@ -138,7 +142,7 @@ Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
 `--solo` (host and start), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
 save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0|wreck|station|mine|farm|tunnel`,
 `--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
-`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--exit-after=S`, `--seed=N`.
+`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--exit-after=S`, `--seed=N`.
 
 ## License
 

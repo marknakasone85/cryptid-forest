@@ -150,6 +150,13 @@ func _ready() -> void:
 		get_tree().create_timer(float(Settings.arg("test-return")), true).timeout.connect(func() -> void: Net.return_to_lobby())
 	if Settings.has_arg("open-pause"):
 		get_tree().create_timer(float(Settings.arg("open-pause")), true).timeout.connect(func() -> void: hud.toggle_pause())
+	if Settings.has_arg("open-panel"):   # screenshots of a menu: shop:gun_store, shop:trading_post, rest
+		get_tree().create_timer(4.0, true).timeout.connect(func() -> void:
+			var what := Settings.arg("open-panel")
+			if what.begins_with("shop:"):
+				hud.open_shop(what.substr(5))
+			else:
+				hud.open_rest())
 	if Settings.has_arg("probe"):
 		var probe := Node.new()
 		probe.set_script(load("res://scripts/dev/probe.gd"))
@@ -245,7 +252,8 @@ func _mark_loaded(id: int) -> void:
 	var state := {"day": day, "hour": hour, "chapter": chapter, "progress": progress, "flags": flags,
 		"beacons": _beacon_states(), "spots": world.spots.map(func(s): return s["available"]),
 		"doors": world.buildings.map(func(b): return b.door_open),
-		"fire": _fire_states(), "now": now, "siege": siege_left, "ride": ride_t if ride_on else -1.0}
+		"fire": _fire_states(), "now": now, "siege": siege_left, "ride": ride_t if ride_on else -1.0,
+		"waited": _waited_day}
 	_world_state.rpc_id(id, state)
 	for cid in creatures:
 		var cr: Creature = creatures[cid]
@@ -275,6 +283,7 @@ func _world_state(s: Dictionary) -> void:
 	for e in s.get("fire", []):
 		fire.apply_cell(int(e[0]), int(e[1]), float(e[2]) - float(s.get("now", now)) + now)
 	siege_left = float(s.get("siege", -1.0))
+	_waited_day = int(s.get("waited", -1))
 	world.show_ufo(siege_left >= 0.0)
 	_begin()
 	if float(s.get("ride", -1.0)) >= 0.0:
@@ -508,33 +517,59 @@ func _ambience(delta: float) -> void:
 		Sfx.play_at("chirp", p, -14.0, randf_range(1.6, 2.2), 50.0)
 
 
-# ------------------------------------------------------------ sleeping
-## Evening and night (Easy: any time after noon). Sleeping skips to the next morning.
+# ------------------------------------------------------------ resting in a cabin bed
+## Press E at a bed: "Wait until dark" (any time in the day, to hunt the night monsters) or
+## "Sleep until morning" (evening and night; Easy: any time after noon). Everyone has to be inside.
 func can_sleep() -> bool:
+	if _waited_day == day and hour >= 12.0 and hour < SLEEP_AFTER_WAIT:
+		return false   # you waited for the dark to go hunting: some of the night has to pass first
 	var from := 12.0 if diff_id == "easy" else 17.0
 	return hour >= from or hour < DAWN - 0.2
 
 
+const SLEEP_AFTER_WAIT := 22.0
+var _waited_day := -1
+
+
+func can_wait_dark() -> bool:
+	return hour >= DAWN and hour < NIGHT_START - 1.0
+
+
 func request_sleep() -> void:
-	_sleep_req.rpc_id(1)
+	request_rest("morning")
+
+
+## mode: "morning" (sleep until dawn) or "dark" (wait until nightfall).
+func request_rest(mode: String) -> void:
+	_rest_req.rpc_id(1, mode)
 
 
 @rpc("any_peer", "call_local", "reliable")
-func _sleep_req() -> void:
+func _rest_req(mode: String) -> void:
 	if not multiplayer.is_server() or not started:
 		return
 	var who := _sender()
-	if not can_sleep():
-		_sleep_msg.rpc_id(who, "It's too early to sleep.")
+	if siege_left >= 0.0 or ride_on:
+		_sleep_msg.rpc_id(who, "You can't rest now. Not with them out there!")
+		return
+	if mode == "dark" and not can_wait_dark():
+		_sleep_msg.rpc_id(who, "It's already getting dark.")
+		return
+	if mode != "dark" and not can_sleep():
+		_sleep_msg.rpc_id(who, "It's too early to sleep. You can sleep from 10 at night." if _waited_day == day else "It's too early to sleep. You can wait until dark instead.")
 		return
 	for pid in players:
 		var p: Player = players[pid]
 		if not p.downed and world.building_at(p.global_position + Vector3.UP * 0.5) == null:
 			_sleep_msg.rpc_id(who, "Everyone has to be inside first. %s is still outside." % p.player_name)
 			return
-	_sleep_fx.rpc()
-	# just before dawn: the normal sunrise code then starts the new day, saves, and refills the crates
-	hour = DAWN - 0.02
+	_rest_fx.rpc(mode)
+	if mode == "dark":
+		# a little before nightfall: the normal clock then brings the night (and its warning)
+		hour = NIGHT_START - 0.25
+	else:
+		# just before dawn: the normal sunrise code then starts the new day, saves, and refills the crates
+		hour = DAWN - 0.02
 	_clock.rpc(day, hour)
 
 
@@ -544,11 +579,46 @@ func _sleep_msg(text: String) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _sleep_fx() -> void:
-	hud.sleep_fade()
+func _rest_fx(mode: String) -> void:
+	if mode == "dark":
+		_waited_day = day
+	hud.rest_fade(mode)
 	if local_player and not local_player.downed:
-		local_player.hp = local_player.max_hp   # a night's sleep heals you
 		local_player.stamina = local_player.stamina_max
+		if mode != "dark":
+			local_player.hp = local_player.max_hp   # a night's sleep heals you
+
+
+# ------------------------------------------------------------ money from the Sheriff
+## Everyone gets paid (not just whoever fired the last shot), so friends never fight over a kill.
+@rpc("authority", "call_local", "reliable")
+func _paid(amount: int, reason: String) -> void:
+	if amount <= 0:
+		return
+	Profile.money += amount
+	Profile.save_profile()
+	Profile.changed.emit()   # an open shop updates its money and "Need $X"
+	Sfx.play("coin", -8.0)
+	if reason == "bounty" and not _bounty_told:
+		_bounty_told = true
+		hud.message("+$%d  The Sheriff pays a reward for every monster you stop. Spend it at Hank's and Mae's." % amount, Color(0.6, 0.95, 0.55), 8.0)
+	else:
+		hud.message("+$%d  %s" % [amount, "Reward from the Sheriff" if reason == "bounty" else reason], Color(0.6, 0.95, 0.55), 3.5)
+
+
+var _bounty_told := false
+
+
+## True if an unfinished goal of this chapter still needs this item (Silas's deer hide): never sell it.
+func story_keeps(item: String) -> bool:
+	for o in _chapter()["objectives"]:
+		if progress.get(o["id"], false) == true:
+			continue
+		if item in o.get("keep", []) or item in o.get("needs", []) or item in o.get("consume", []):
+			return true
+	return false
+
+var _trophy_told := false
 
 
 # ------------------------------------------------------------ clock & day events
@@ -699,6 +769,8 @@ func _complete(id: String, by: int) -> void:
 	if all_done and chapter < Story.CHAPTERS.size() - 1:
 		chapter += 1
 		_award.rpc(150, "Chapter complete")
+		if not replay:
+			_paid.rpc(GameData.CHAPTER_PAY, "The Sheriff pays you for your help")
 		_story.rpc(chapter, progress, flags)
 		_new_chapter.rpc(chapter)
 	else:
@@ -890,9 +962,9 @@ func _next_step() -> Dictionary:
 				else:
 					hint = ""
 				if can_sleep():
-					hint += "Go into a cabin (yellow light), walk to the bed and press E to sleep until morning."
+					hint += "Go into a cabin (yellow light), press E at the bed and pick Sleep until morning."
 				else:
-					hint += "When evening comes, sleep in a cabin bed (yellow light). " + ("You can sleep after noon." if diff_id == "easy" else "Explore until then.")
+					hint += "Go into a cabin (yellow light), press E at the bed and pick Wait until dark. You can sleep from 10 at night." if can_wait_dark() else "You can sleep in a cabin bed from 10 at night. Stay near a fire or indoors until then."
 				pos = _nearest_bed(lp)
 		var text := hint
 		if pos != Vector3.INF:
@@ -1745,6 +1817,9 @@ func on_creature_died(c: Creature, attacker: int) -> void:
 		announce("The wendigo burns! Its heart of ice is melting!", Color(1.0, 0.6, 0.3))
 	if attacker > 0 and players.has(attacker):
 		_award.rpc_id(attacker, int(c.cfg["xp"]), "Killed: %s" % str(c.cfg["name"]))
+		var bounty := roundi(float(c.cfg.get("bounty", 0)) * float(diff.get("bounty", 1.0)))
+		if bounty > 0:
+			_paid.rpc(bounty, "bounty")
 		if c.group == "stalker":
 			announce("%s brought down the %s!" % [Net.player_name(attacker), str(c.cfg["name"]).to_lower()], Color(1.0, 0.6, 0.3))
 
@@ -1856,6 +1931,12 @@ func _give(items: Dictionary, reason: String) -> void:
 	Profile.save_profile()
 	if local_player:
 		local_player.refresh_loadout()
+	if not _trophy_told:
+		for k in items:
+			if bool(GameData.ITEMS.get(k, {}).get("trophy", false)) and not story_keeps(str(k)):
+				_trophy_told = true
+				hud.message("Mae at the trading post buys this for money. Then buy guns and bullets at Hank's.", Color(0.6, 0.95, 0.55), 8.0)
+				break
 
 
 func request_spot(id: int) -> void:

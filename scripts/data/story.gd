@@ -82,7 +82,7 @@ const CHAPTERS := [
 		"objectives": [
 			{"id": "talk_silas", "type": "talk", "text": "Find Old Silas across the river", "npc": "silas",
 				"hint": "Cross the footbridge, find Old Silas (yellow light) and press E."},
-			{"id": "hunt_deer", "type": "give", "text": "Bring Silas a deer hide", "npc": "silas", "easy_auto": true,
+			{"id": "hunt_deer", "type": "give", "text": "Bring Silas a deer hide", "npc": "silas", "easy_auto": true, "keep": ["hide_deer"],
 				"hint": "Follow the yellow light to a deer. Shoot it, walk up to it and press E to skin it.",
 				"hint_easy": "Talk to Old Silas again (yellow light)."},
 			{"id": "survive_1", "type": "survive", "text": "Survive the night",
@@ -330,8 +330,12 @@ const NODES := {
 		"text": "Back again, and in one piece! Let's see what you've got.",
 		"choices": [
 			{"text": "Let's trade.", "do": ["shop:trading_post"]},
+			{"text": "How do I get money?", "next": "mae_money"},
 			{"text": "Heard anything lately?", "next": "mae_rumor"},
 			{"text": "Bye, Mae.", "next": ""}]},
+	"mae_money": {"speaker": "mae",
+		"text": "Hunt! Skin what you shoot: walk up to it and press E. Bring me the furs, hides and anything strange from the monsters, and I'll pay cash. And the Sheriff pays a reward for every monster you stop.",
+		"choices": [{"text": "Let's trade.", "do": ["shop:trading_post"]}, {"text": "Thanks, Mae.", "next": ""}]},
 	"mae_rumor": {"speaker": "mae", "rumors": true,
 		"text": "Dell Hatcher saw a man with antlers on the Pike Hollow road. Then his whole family stopped coming to town.",
 		"choices": [{"text": "Let's trade.", "do": ["shop:trading_post"]}, {"text": "Bye, Mae.", "next": ""}]},
@@ -352,6 +356,7 @@ const NODES := {
 		"text": "Hank Pruitt. (He doesn't shake your hand.) The revolver is for things that bite. The shotgun is for lots of things that bite. The rifle is for things you never want to see up close.",
 		"choices": [
 			{"text": "Show me what you've got.", "do": ["obj:visit_hank", "shop:gun_store"]},
+			{"text": "How do I get money for a gun?", "do": ["obj:visit_hank"], "next": "hank_money"},
 			{"text": "What's out there?", "next": "hank_things"}]},
 	"hank_things": {"speaker": "hank",
 		"text": "I don't know. It's not a man, and it's not a bear. Light hurts it. Fire hurts it more. I shot it three times last week. It ran away. It didn't fall down.",
@@ -362,9 +367,13 @@ const NODES := {
 		"text": "Back. Need bullets? The rifle's on the wall if you've got the money. The vest is in the back if you've got the sense.",
 		"choices": [
 			{"text": "Let's do business.", "do": ["shop:gun_store"]},
+			{"text": "How do I get money for a gun?", "next": "hank_money"},
 			{"text": "Any tips?", "next": "hank_tips"},
 			{"text": "Mae said a Pruitt boy got lost in the woods...", "next": "hank_brother", "if": "ch>=1&ch<9"},
 			{"text": "Not today.", "next": ""}]},
+	"hank_money": {"speaker": "hank",
+		"text": "Two ways. The Sheriff pays a reward for every monster you stop, so wait for dark and go hunting. And skin what you kill (press E on it) and sell it to Mae. Come back with cash.",
+		"choices": [{"text": "Let's do business.", "do": ["shop:gun_store"]}, {"text": "Thanks.", "next": ""}]},
 	"hank_brother": {"speaker": "hank",
 		"text": "That was my little brother, Danny. 1979. He saw lights dancing in the woods and went to look. We never found him. (He looks away.) Don't ask me again."},
 	"hank_tips": {"speaker": "hank", "rumors": true,

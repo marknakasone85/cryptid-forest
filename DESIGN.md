@@ -58,7 +58,8 @@ of the forest try to tear it apart.
 
 ## Economy, gear and crafting
 
-- **Money** from selling **fur, meat and trophies** at the trading post or to traders.
+- **Money** from the Sheriff's **reward** (paid to every player for every monster stopped, x1.5 on Easy),
+  $40 a chapter (not in replays), and selling **fur, meat and trophies** at the trading post ("Sell them all").
 - **Gun store:** guns, ammunition and armor.
 - **General store / trading post:** food, water, batteries, medkits, flares, tools and equipment.
 - **Workbench** (in cabins and town): craft weapons and tools from wood, hide, cloth, scrap, etc.
@@ -167,6 +168,20 @@ creatures (grey alien, Mothman), and **name tags with a danger level and a healt
 creature** (green = easy for your level, yellow = a fair fight, red = run or use fire). Story review
 fixes: "survive the night" only counts once you've reached it, one compass diamond (where NEXT points),
 chapter intros wait until you finish talking and stay up longer, no more Day 7 wait, plainer words.
+
+### Update 1.6 — "No dead time" (done)
+Playtest feedback (Dec 2026): the story is much easier to follow, but there was lots of waiting for
+night, and guns were too hard to buy because nothing said how to get money.
+- **Rest at a cabin bed:** "Wait until dark" (daytime, to go hunting) or "Sleep until morning". After
+  waiting for the dark, sleep opens at 22:00, so you can't skip a whole day in seconds (each new day
+  makes the monsters stronger).
+- **The Sheriff's reward** for every monster, paid to everyone; $40 for each chapter.
+- **Shops:** Hank and Mae always offer to trade, "Need $X" instead of a greyed-out Buy, a line saying
+  how to earn money, Mae's "Sell them all", a bow and arrows at Mae's, ammo says which gun it fits,
+  "How do I get money?" answers, a tip the first time you skin something worth selling. Items a goal
+  still needs (Silas's deer hide) are never sold by "Sell them all".
+- **Fall damage counts the real drop:** getting wedged between two steep banks no longer builds up
+  "fall speed" that hurt you badly on a tiny landing (the test robot found it).
 
 ### Milestone 2 — "Deeper Woods"
 More regions (high ridges, mines, hollows), stages 2–3 (weeks), wandering traders, traps, campfire

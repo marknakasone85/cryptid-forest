@@ -111,6 +111,7 @@ var _bow_tip := false
 var _hold_key := ""
 var target := {}
 var fall_speed := 0.0
+var air_top_y := 0.0   # highest point since you last stood on the ground (fall damage counts the drop)
 var stamina_lock := 0.0
 var rock_cd := 0.0
 var flicker_t := 0.0
@@ -455,15 +456,21 @@ func _local_physics(delta: float) -> void:
 		velocity.x = move_vel.x + knock.x
 		velocity.z = move_vel.z + knock.z
 		if is_on_floor():
-			if fall_speed > 12.5:
-				_hurt_self((fall_speed - 12.5) * 9.0)
+			# hurt only by a real drop: wedged between two steep banks you keep "falling" without going
+			# anywhere, and the speed alone would do huge damage on a tiny landing
+			var drop := maxf(air_top_y - global_position.y, 0.0)
+			var v := minf(fall_speed, sqrt(2.0 * GRAVITY * drop))
+			if v > 12.5:
+				_hurt_self((v - 12.5) * 9.0)
 			fall_speed = 0.0
+			air_top_y = global_position.y
 			if act and Input.is_action_just_pressed("jump") and stamina > 8.0:
 				velocity.y = 5.2
 				stamina -= 8.0
 		else:
 			velocity.y -= GRAVITY * delta
 			fall_speed = maxf(fall_speed, -velocity.y)
+			air_top_y = maxf(air_top_y, global_position.y)
 		if in_water:
 			velocity.y = maxf(velocity.y, -2.5)
 			fall_speed = 0.0
@@ -984,8 +991,14 @@ func _scan() -> void:
 			_set_target({"key": "c%d" % cid, "kind": "harvest", "id": cid, "hold": _hold(1.5)}, "Press E  Skin and butcher the %s" % str(c.cfg["name"]).to_lower())
 			return
 	var inside := game.world.building_at(pos + Vector3.UP * 0.5)
-	if inside and inside.has_bed and game.can_sleep() and inside.bed_world().distance_to(pos + Vector3.UP * 0.5) < 2.0:
-		_set_target({"key": "bed", "kind": "sleep"}, "E  Sleep until morning")
+	# standing at the bed: rest wins over the crate beside it
+	if inside and inside.has_bed and inside.bed_world().distance_to(pos + Vector3.UP * 0.5) < 2.0:
+		var opts: Array[String] = []
+		if game.can_wait_dark():
+			opts.append("wait until dark")
+		if game.can_sleep():
+			opts.append("sleep until morning")
+		_set_target({"key": "bed", "kind": "rest"}, "E  Rest" + (": " + ", or ".join(opts) if not opts.is_empty() else ""))
 		return
 	# something you can do wins over "you need X first" (wood and coal share the coal car)
 	var lack_text := ""
@@ -1023,9 +1036,6 @@ func _scan() -> void:
 		if fuel >= 0:
 			_set_target({"key": "burn%d" % fuel, "kind": "ignite", "id": fuel, "hold": _hold(0.5)}, "Press E  Set the brush alight")
 			return
-	if inside and inside.has_bed and not game.can_sleep() and inside.bed_world().distance_to(pos + Vector3.UP * 0.5) < 2.0:
-		_set_target({"key": "bed_day", "kind": "none"}, "A bed. You can sleep here " + ("after noon." if game.diff_id == "easy" else "in the evening."))
-		return
 	if inside and inside.has_workbench and inside.workbench_world().distance_to(pos + Vector3.UP) < 2.2:
 		_set_target({"key": "wb", "kind": "workbench"}, "E  Use the workbench")
 		return
@@ -1051,7 +1061,7 @@ func _do_interact() -> void:
 			if game.diff_id == "easy" or Profile.take_item("lamp_oil", 1):
 				game.request_beacon(int(target["id"]))
 		"workbench": game.hud.open_workbench()
-		"sleep": game.request_sleep()
+		"rest": game.hud.open_rest()
 		"ignite":
 			game.request_ignite(game.fire.cells[int(target["id"])]["pos"])
 		"door": game.request_door(int(target["id"]))
@@ -1089,6 +1099,7 @@ func take_damage(amount: float, from_pos: Vector3, knockback: float) -> void:
 	if downed or not is_local:
 		return
 	var dmg := amount * (1.0 - GameData.armor_reduction(summary))
+	last_hurt = "hit for %.0f from %.0f m" % [dmg, from_pos.distance_to(global_position)]
 	hp -= dmg
 	shake = minf(1.0, shake + 0.35 + dmg / 60.0)
 	game.hud.hurt_flash(clampf(dmg / 35.0, 0.2, 1.0))
@@ -1104,9 +1115,13 @@ func take_damage(amount: float, from_pos: Vector3, knockback: float) -> void:
 	_send_status()
 
 
+var last_hurt := ""   # what hurt you last (the test robot prints it when it goes down)
+
+
 func _hurt_self(amount: float) -> void:
 	if downed:
 		return
+	last_hurt = "self %.1f (fall/hunger/fire)" % amount
 	hp -= amount
 	if hp <= 0.0:
 		_go_down()

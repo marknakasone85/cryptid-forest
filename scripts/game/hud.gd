@@ -150,6 +150,8 @@ func close_all() -> void:
 	_hide_panels()
 	_open = ""
 	_typing = false
+	if msg_box:
+		msg_box.visible = true
 	_closed_at = Time.get_ticks_msec()
 	get_tree().paused = false
 	if was == "pause":
@@ -198,7 +200,7 @@ func big_title(title: String, subtitle: String = "") -> void:
 
 func narrate(text: String) -> void:
 	_narr_queue.append(text)
-	if not _narr_active and _open != "dialogue":
+	if not _narr_active and _open == "":
 		_next_narration()
 
 
@@ -207,7 +209,7 @@ func hurt_flash(amount: float) -> void:
 	_shake = maxf(_shake, clampf(amount / 60.0, 0.05, 0.3))
 
 
-func sleep_fade() -> void:
+func rest_fade(mode: String) -> void:
 	if flash_rect == null:
 		return
 	flash_rect.color = Color(0, 0, 0, 0)
@@ -215,7 +217,61 @@ func sleep_fade() -> void:
 	tw.tween_property(flash_rect, "color", Color(0, 0, 0, 1), 0.6)
 	tw.tween_interval(1.2)
 	tw.tween_property(flash_rect, "color", Color(0, 0, 0, 0), 1.2)
-	message("You sleep until morning...", Color(0.8, 0.85, 1.0), 4.0)
+	if mode == "dark":
+		message("You wait until dark... Night is when the monsters come out.", Color(0.8, 0.85, 1.0), 5.0)
+	else:
+		message("You sleep until morning...", Color(0.8, 0.85, 1.0), 4.0)
+
+
+## The bed menu: wait until dark (to hunt) or sleep until morning. Uses the dialogue panel.
+func open_rest() -> void:
+	if game == null:
+		return
+	var h: float = float(game.get("hour"))
+	var choices: Array = []
+	var text := "It's %s." % _time_words(h)
+	if game.can_wait_dark():
+		choices.append({"text": "Wait until dark", "do": ["rest:dark"]})
+		text += " Monsters come out at night, and the Sheriff pays a reward for every one you stop."
+	if game.can_sleep():
+		choices.append({"text": "Sleep until morning", "do": ["rest:morning"]})
+		text += " A night's sleep heals you, and the night goes by safely."
+	if choices.is_empty():
+		text += " Morning is almost here." if h < DAWN_H else " It's too early to sleep. You can sleep from 10 at night."
+	choices.append({"text": "Not now", "next": ""})
+	dlg_npc = ""
+	_set_open("dialogue")
+	dlg_node_id = "_rest"
+	dlg_node = {"choices": choices}
+	dlg_name.text = "Rest"
+	dlg_name.add_theme_color_override("font_color", ACCENT)
+	dlg_role.text = "Cabin bed"
+	dlg_text.text = text
+	dlg_text.visible_characters = 0
+	_type_chars = 0.0
+	_typing = true
+	_clear(dlg_choices)
+	_dlg_choices_shown = []
+	Sfx.play("ui", -10.0)
+
+
+const DAWN_H := 6.0
+
+
+static func _time_words(h: float) -> String:
+	var hh := int(h) % 24
+	var mm := int((h - floorf(h)) * 4.0) * 15
+	var part := "at night"
+	if hh >= 5 and hh < 12:
+		part = "in the morning"
+	elif hh >= 12 and hh < 17:
+		part = "in the afternoon"
+	elif hh >= 17 and hh < 21:
+		part = "in the evening"
+	var h12 := hh % 12
+	if h12 == 0:
+		h12 = 12
+	return "%d:%02d %s" % [h12, mm, part]
 
 
 func jumpscare() -> void:
@@ -951,6 +1007,8 @@ func _set_open(which: String) -> void:
 	_hide_panels()
 	_open = which
 	_opened_at = Time.get_ticks_msec()
+	if msg_box:
+		msg_box.visible = which == "dialogue"   # the wide panels would sit on top of the messages
 	match which:
 		"dialogue":
 			dlg_panel.visible = true
@@ -1008,7 +1066,7 @@ func _input(event: InputEvent) -> void:
 				return
 			if event is InputEventKey:
 				var k: int = (event as InputEventKey).physical_keycode
-				if k >= KEY_1 and k <= KEY_4:
+				if k >= KEY_1 and k <= KEY_5:
 					var i := k - KEY_1
 					if not _typing and i < _dlg_choices_shown.size():
 						_choose(_dlg_choices_shown[i])
@@ -1044,7 +1102,7 @@ func _process(delta: float) -> void:
 	_update_center(p)
 	# messages and story text wait while a solo game is paused, so nothing is missed
 	var live := 0.0 if get_tree().paused else delta
-	_update_messages(live)
+	_update_messages(live if msg_box.visible else 0.0)   # hidden behind a shop: keep them for later
 	_update_narration(live)
 	_update_dialogue(delta)
 	_slow -= delta
@@ -1282,8 +1340,12 @@ func _next_narration() -> void:
 func _update_narration(delta: float) -> void:
 	if not _narr_active:
 		# a chapter intro that arrived while you were still talking to someone starts once you're done
-		if not _narr_queue.is_empty() and _open != "dialogue":
+		if not _narr_queue.is_empty() and _open == "":
 			_next_narration()
+		return
+	# a shop or the pack covers the top of the screen: hold the story text until it's closed
+	narr_panel.visible = _open == "" or _open == "dialogue"
+	if not narr_panel.visible:
 		return
 	_narr_chars += delta * 38.0
 	if _narr_chars >= narr_label.text.length():
@@ -1434,6 +1496,18 @@ func _build_choices() -> void:
 		if cond != "" and not Story.check(cond, ctx):
 			continue
 		_dlg_choices_shown.append(ch)
+	# Hank and Mae always offer to trade when a conversation ends, whatever the story had them say
+	var trade_id := str(Story.NPCS.get(dlg_npc, {}).get("shop", "")) if dlg_npc != "" else ""
+	if trade_id != "" and str(dlg_node.get("next", "")) == "":
+		var has_shop := false
+		for ch in _dlg_choices_shown:
+			for a in (ch as Dictionary).get("do", []):
+				if str(a).begins_with("shop:"):
+					has_shop = true
+		if not has_shop:
+			if _dlg_choices_shown.is_empty():
+				_dlg_choices_shown.append({"text": "Bye.", "next": "", "auto": true})
+			_dlg_choices_shown.append({"text": "Let's trade.", "do": ["shop:" + trade_id]})
 	if _dlg_choices_shown.is_empty():
 		var nxt: String = str(dlg_node.get("next", ""))
 		var b := _button("Continue" if nxt != "" else "Goodbye", _advance, true, 200)
@@ -1454,6 +1528,8 @@ func _advance() -> void:
 		_finish_typing()
 		return
 	if not _dlg_choices_shown.is_empty():
+		if bool((_dlg_choices_shown[0] as Dictionary).get("auto", false)):
+			_choose(_dlg_choices_shown[0])   # E / Space still say goodbye
 		return
 	var nxt: String = str(dlg_node.get("next", ""))
 	if nxt != "":
@@ -1498,6 +1574,11 @@ func _do_action(a: String) -> bool:
 			if parts.size() > 1:
 				open_shop(parts[1])
 				return true
+		"rest":
+			if parts.size() > 1 and game:
+				game.request_rest(parts[1])
+			close_all()
+			return true
 		"get":
 			# someone hands you something: "get:<item>:<count>" (only once per item while you still have it)
 			if parts.size() >= 3 and Profile.count(parts[1]) == 0:
@@ -1526,13 +1607,14 @@ func _rebuild_shop() -> void:
 	shop_sell_btn.disabled = shop_tab == "sell"
 	_clear(shop_list)
 	if shop_tab == "buy":
-		_header(shop_list, "SUPPLIES")
-		for e in shop["buy"]:
-			var item: String = str(e[0])
-			var cnt: int = int(e[1])
-			var price: int = int(e[2])
-			_row(shop_list, "%s x%d    (have %d)" % [_item_name(item), cnt, Profile.count(item)], "$%d" % price,
-				"Buy", Profile.money >= price, _buy_item.bind(item, cnt, price))
+		# money first: what you have, and (at Mae's) one button to sell everything from the woods
+		var worth := _trophy_worth()
+		if bool(shop.get("buys_all", false)) and worth > 0:
+			_row(shop_list, "Your furs, hides and monster parts are worth $%d" % worth, "", "Sell them all", true, _sell_trophies)
+		var how := _label("You have $%d. Get more: stop monsters at night (the Sheriff pays a reward), finish chapters, and sell furs and hides to Mae." % Profile.money, 15, DIM, false)
+		how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		how.custom_minimum_size = Vector2(600, 0)
+		shop_list.add_child(how)
 		var weps: Array = shop.get("weapons", [])
 		if not weps.is_empty():
 			_header(shop_list, "WEAPONS")
@@ -1540,10 +1622,18 @@ func _rebuild_shop() -> void:
 			var w: Dictionary = GameData.WEAPONS[wid]
 			var price: int = int(w.get("price", 0))
 			var owned: bool = Profile.weapons.has(wid)
-			var r := _row(shop_list, str(w["name"]), "$%d" % price, "Owned" if owned else "Buy",
+			var r := _row(shop_list, str(w["name"]), "$%d" % price, "Owned" if owned else _buy_word(price),
 				not owned and Profile.money >= price, _buy_weapon.bind(str(wid), price))
 			r.tooltip_text = str(w.get("desc", ""))
 			shop_list.add_child(_label("      " + str(w.get("desc", "")), 13, DIM, false))
+		_header(shop_list, "SUPPLIES")
+		for e in shop["buy"]:
+			var item: String = str(e[0])
+			var cnt: int = int(e[1])
+			var price: int = int(e[2])
+			var gun := _ammo_for(item)
+			_row(shop_list, "%s x%d%s    (have %d)" % [_item_name(item), cnt, ("  for the " + gun) if gun != "" else "", Profile.count(item)], "$%d" % price,
+				_buy_word(price), Profile.money >= price, _buy_item.bind(item, cnt, price))
 		var arms: Array = shop.get("armor", [])
 		if not arms.is_empty():
 			_header(shop_list, "ARMOR")
@@ -1558,7 +1648,7 @@ func _rebuild_shop() -> void:
 			elif Profile.level < lvl:
 				_row(shop_list, title, "$%d" % price, "Need Lv %d" % lvl, false, func(): pass)
 			else:
-				_row(shop_list, title, "$%d" % price, "Buy", Profile.money >= price, _buy_armor.bind(str(aid), price))
+				_row(shop_list, title, "$%d" % price, _buy_word(price), Profile.money >= price, _buy_armor.bind(str(aid), price))
 	else:
 		var buys_all: bool = bool(shop.get("buys_all", false))
 		var keys: Array = Profile.items.keys()
@@ -1600,9 +1690,53 @@ func _row(parent: Node, title: String, info: String, btn_text: String, enabled: 
 	i.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	h.add_child(l)
 	h.add_child(i)
-	h.add_child(_button(btn_text, cb, enabled, 96))
+	h.add_child(_button(btn_text, cb, enabled, 130))
 	parent.add_child(h)
 	return h
+
+
+## "Buy", or how much more money you need (a greyed-out "Buy" just looks broken).
+func _buy_word(price: int) -> String:
+	return "Buy" if Profile.money >= price else "Need $%d" % (price - Profile.money)
+
+
+## ".357 rounds" -> "revolver": which of your guns a box of ammo is for.
+func _ammo_for(item: String) -> String:
+	for wid in GameData.WEAPON_ORDER:
+		var w: Dictionary = GameData.WEAPONS[wid]
+		if str(w.get("ammo", "")) == item:
+			var n := str(w["name"]).to_lower()
+			return n.substr(n.find(" ") + 1) if n.begins_with(".") else n
+	return ""
+
+
+func _sellable_trophy(id: String) -> bool:
+	if not bool(GameData.ITEMS.get(id, {}).get("trophy", false)):
+		return false
+	return not (game and game.has_method("story_keeps") and game.story_keeps(id))
+
+
+func _trophy_worth() -> int:
+	var total := 0
+	for k in Profile.items.keys():
+		var info: Dictionary = GameData.ITEMS.get(str(k), {})
+		if _sellable_trophy(str(k)):
+			total += Profile.count(str(k)) * int(info.get("sell", 0))
+	return total
+
+
+func _sell_trophies() -> void:
+	var total := 0
+	for k in Profile.items.keys().duplicate():
+		var id := str(k)
+		var info: Dictionary = GameData.ITEMS.get(id, {})
+		var n := Profile.count(id)
+		if _sellable_trophy(id) and n > 0 and Profile.take_item(id, n):
+			total += n * int(info.get("sell", 0))
+	if total <= 0:
+		return
+	Profile.money += total
+	_after_purchase("Sold everything from the woods for $%d" % total)
 
 
 func _after_purchase(text: String) -> void:
