@@ -211,11 +211,7 @@ func _get_deer_hide() -> void:
 		await _buy_at("hank", ".357 Revolver", 1)
 		await _buy_at("hank", ".357 rounds", 2)
 	var gun := "revolver"
-	for s in range(4):
-		if str(Profile.slots[s]) == gun:
-			me.equip_slot(s)
-	if me.weapon_id != gun:
-		me.equip_slot(1)
+	await _press("slot_%d" % GameData.weapon_key(gun))   # like a kid: the number under the revolver icon
 	await _wait(0.6)
 	var at := me.global_position + me.look_dir() * 9.0
 	at.y = game.world.terrain.sample(at.x, at.z)
@@ -325,9 +321,7 @@ func _do_objective(o: Dictionary) -> void:
 					if c.state != Creature.DEAD and c.group != "prey" and (best == null or c.global_position.distance_to(me.global_position) < best.global_position.distance_to(me.global_position)):
 						best = c
 				if best and best.global_position.distance_to(me.global_position) < 30.0:
-					for sl in range(4):
-						if str(Profile.slots[sl]) == "revolver":
-							me.equip_slot(sl)
+					me.equip_weapon("revolver")
 					_look_at(best.global_position + Vector3.UP * 0.8)
 					await _press("fire", 0.05)
 					shots += 1
@@ -459,6 +453,239 @@ func _campaign() -> void:
 
 
 # ------------------------------------------------------------ resting, bounties, shops
+# ------------------------------------------------------------ walking over the footbridge
+## The robot normally jumps from place to place, so it never noticed the footbridge's broken ramps.
+## Here it really walks, holding W like a kid, from one bank over the river to the other and back.
+func _cross_bridge() -> void:
+	var a: Vector3 = game.world.locations.get("bridge_a", Vector3.INF)
+	var b: Vector3 = game.world.locations.get("bridge_b", Vector3.INF)
+	if a == Vector3.INF or b == Vector3.INF:
+		_check(false, "the footbridge has an end on each bank")
+		return
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	for leg in [[a, b, "to Silas's side"], [b, a, "back to town"]]:
+		var from: Vector3 = leg[0]
+		var to: Vector3 = leg[1]
+		from.y = game.world.terrain.sample(from.x, from.z)
+		if leg[2] == "back to town":
+			from = me.global_position   # walk back from where the first crossing ended
+		else:
+			await _walk_to(from)
+		if hud._open != "":
+			_say("  (a '%s' panel was open before the walk: closing it)" % hud._open)
+			hud.close_all()
+			await _wait(0.3)
+		var wet := false
+		var fell := false
+		var air := 0.0
+		var t := 0.0
+		Input.action_press("move_forward")
+		while t < 25.0 and Vector2(me.global_position.x - to.x, me.global_position.z - to.z).length() > 2.5:
+			_look_at(Vector3(to.x, me.eye_pos().y, to.z))   # keep facing the far end, eyes level
+			await _wait(0.1)
+			t += 0.1
+			if absf(t - 3.0) < 0.05 and Vector2(me.global_position.x - from.x, me.global_position.z - from.z).length() < 0.5:
+				_say("  (not moving after 3 s: panel='%s' ui_open=%s downed=%s riding=%s vel=%s hp=%.0f)" % [hud._open, hud.is_ui_open(), me.downed, me.riding, me.velocity.snapped(Vector3.ONE * 0.1), me.hp])
+			if Settings.has_arg("pt-bridge") and fmod(t, 1.0) < 0.1:
+				_say("  walk %s t=%.0f pos=%s floor=%s vel=%s left=%.1f" % [leg[2], t, me.global_position.snapped(Vector3.ONE * 0.01), me.is_on_floor(), me.velocity.snapped(Vector3.ONE * 0.1), Vector2(me.global_position.x - to.x, me.global_position.z - to.z).length()])
+			if me.global_position.y < Terrain.WATER + 0.2:
+				wet = true
+			air = air + 0.1 if not me.is_on_floor() else 0.0
+			if air > 0.45:
+				fell = true   # dropped off a ledge (a step too tall to walk)
+		Input.action_release("move_forward")
+		var left := Vector2(me.global_position.x - to.x, me.global_position.z - to.z).length()
+		_check(left <= 2.5 and not wet and not fell, "walked over the footbridge %s without a drop or falling in (%.1f m short, %.0f s%s%s)" % [leg[2], left, t, ", fell off a ledge" if fell else "", ", in the water" if wet else ""])
+## Walk in through the station house door to where Earl stands, like a kid would (it used to be half
+## buried in the riverbank in about one world in three).
+func _walk_into_station() -> void:
+	var st: Building = game.world.station_house
+	if st == null:
+		_check(false, "the station house exists")
+		return
+	st.set_door(true)
+	var dw := st.door_world()
+	var out := dw + (dw - st.global_position).normalized() * 4.0
+	out.y = game.world.terrain.sample(out.x, out.z)
+	var to := st.to_global(Vector3(1.0, 0.0, -1.0))
+	var step_out := dw + (dw - st.global_position).normalized() * 0.8
+	var lip := game.world.terrain.sample(step_out.x, step_out.z) - st.global_position.y
+	_check(lip < 0.12, "the ground at the station door is level with the floor (%.2f m above it)" % lip)
+	await _walk_to(out)
+	Input.action_press("move_forward")
+	var t := 0.0
+	var via_door := true
+	while t < 12.0 and Vector2(me.global_position.x - to.x, me.global_position.z - to.z).length() > 1.2:
+		# straight at the door first, then on to the spot inside
+		var goal := dw if via_door else to
+		if via_door and Vector2(me.global_position.x - dw.x, me.global_position.z - dw.z).length() < 0.6:
+			via_door = false
+		_look_at(Vector3(goal.x, me.eye_pos().y, goal.z))
+		await _wait(0.1)
+		t += 0.1
+	Input.action_release("move_forward")
+	var left := Vector2(me.global_position.x - to.x, me.global_position.z - to.z).length()
+	var inside := game.world.building_at(me.global_position + Vector3.UP * 0.5) == st
+	_check(left <= 1.2 and inside, "walked in through the station house door to Earl (%.1f m short, inside=%s)" % [left, inside])
+
+
+## Every gun against a target that stands still, the way a kid would shoot: point at it and click.
+## Each one has to kill in the number of shots it should, or the test fails.
+func _gun_range() -> void:
+	for g in ["revolver", "shotgun", "rifle", "bow"]:
+		Profile.give_weapon(g)
+	Profile.add_item("ammo_357", 12)
+	Profile.add_item("ammo_12ga", 10)
+	Profile.add_item("ammo_3006", 10)
+	Profile.add_item("arrows", 8)
+	me.refresh_loadout()
+	if not await _range_lane():
+		_check(false, "found an open spot for the shooting range")
+		return
+	var markers: int = hud.hit_markers
+	await _range("revolver", "squirrel", 6.0, 3, "hip")
+	await _range("shotgun", "squirrel", 5.0, 2, "hip")
+	await _range("shotgun", "dwarf", 8.0, 3, "hip")
+	await _range("rifle", "deer", 40.0, 2, "scope")
+	await _range("bow", "deer", 15.0, 2, "draw")
+	await _range("knife", "squirrel", 1.7, 3, "hip")
+	await _range("revolver", "deer", 12.0, 1, "head")
+	_check(hud.hit_markers > markers, "a hit flashes a hit marker on the crosshair")
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+
+
+var _lane_dir := Vector3.FORWARD
+
+
+## Aim in or out like a player: one click (Q works too) turns aiming on, the next turns it off.
+func _aim(on: bool) -> void:
+	if Settings.hold_to_aim:
+		if on:
+			Input.action_press("aim")
+		else:
+			Input.action_release("aim")
+		return
+	if me.aim_toggled != on:
+		await _press("aim")
+
+
+## Somewhere with a clear, fairly flat 45 m line of sight (no trees, walls or hills in the way).
+func _range_lane() -> bool:
+	var spots: Array = [me.global_position, game.world.town_spawn, game.world.locations.get("bridge", Vector3.INF),
+		game.world.locations.get("silas", Vector3.INF)]
+	for loc in ["town", "hiker_camp", "cabin_0", "cabin_1", "cabin_2", "cabin_3", "cabin_4", "cabin_5", "farm", "wreck"]:
+		spots.append(game.world.locations.get(loc, Vector3.INF))   # flattened areas: level ground
+	var space := me.get_world_3d().direct_space_state
+	for s in spots:
+		if s == Vector3.INF:
+			continue
+		var base: Vector3 = s
+		base.y = game.world.terrain.sample(base.x, base.z)
+		if game.world.terrain.normal_at(base.x, base.z).y < 0.96:
+			continue   # stand on level ground: sliding even a little counts as walking (more spread)
+		for k in range(16):
+			var dir := Vector3(sin(k * TAU / 16.0), 0.0, cos(k * TAU / 16.0))
+			var ok := true
+			for dist: float in [1.7, 5.0, 8.0, 12.0, 15.0, 40.0]:
+				var t := base + dir * dist
+				t.y = game.world.terrain.sample(t.x, t.z)
+				if absf(t.y - base.y) > dist * 0.25 + 0.5 or game.world.building_at(t + Vector3.UP) != null:
+					ok = false
+					break
+				var q := PhysicsRayQueryParameters3D.create(base + Vector3.UP * 1.62, t + Vector3.UP * 0.4, GameData.L_WORLD | GameData.L_DOOR)
+				q.exclude = [me.get_rid()]
+				if not space.intersect_ray(q).is_empty():
+					ok = false
+					break
+			if ok:
+				await _walk_to(base)
+				_lane_dir = dir
+				return true
+	return false
+
+
+func _range(gun: String, kind: String, dist: float, max_shots: int, how: String) -> void:
+	if game.diff_id != "easy" and how == "hip":
+		max_shots += 2   # no aim help: a few unlucky misses in a row with the normal spread are fair
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	me.velocity = Vector3.ZERO
+	var at := me.global_position + _lane_dir * dist
+	at.y = game.world.terrain.sample(at.x, at.z)
+	var c: Creature = game.spawn_creature(kind, at)
+	if c == null:
+		_check(false, "spawned a %s for the shooting range" % kind)
+		return
+	c.set_physics_process(false)   # a target that stands still
+	await _press("slot_%d" % GameData.weapon_key(gun))
+	await _wait(0.6)
+	var aim_at := func() -> Vector3:
+		if how == "head" and c.head_hit:
+			return (c.head_hit.get_child(0) as Node3D).global_position
+		return c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.5
+	_look_at(aim_at.call())
+	var hp0 := c.hp
+	if how == "scope" or how == "head":
+		await _aim(true)
+		await _wait(0.8)
+		if how == "scope":
+			_check(me.scoped and hud.scope_view.visible and not me.vm_root.visible,
+				"right mouse looks through the rifle scope (scope drawn, gun model hidden)")
+	var shots := 0
+	while shots < max_shots and is_instance_valid(c) and c.state != Creature.DEAD:
+		for i in range(10):   # stand still on the ground first, like aiming properly
+			if me.is_on_floor() and me.velocity.length() < 0.3:
+				break
+			await _wait(0.1)
+		_look_at(aim_at.call())
+		if how == "draw":
+			Input.action_press("fire")
+			await _wait(1.0)
+			Input.action_release("fire")
+			await _wait(0.1)
+		else:
+			await _press("fire", 0.05)
+		shots += 1
+		await _wait(1.6)
+	await _aim(false)
+	await _wait(0.3)
+	if how == "head":
+		_check(is_instance_valid(c) and c.hp < hp0, "a revolver shot at a deer's head at %d m hits it (hp %d -> %d)" % [int(dist), int(hp0), int(c.hp) if is_instance_valid(c) else -1])
+	else:
+		_check(is_instance_valid(c) and c.state == Creature.DEAD,
+			"the %s stops a %s at %d m within %d shots (took %d)" % [gun, kind, int(dist), max_shots, shots])
+
+
+func _goggles() -> void:
+	Profile.money += 200
+	var m0 := Profile.money
+	await _buy_at("hank", "Night-vision goggles", 1)
+	_check(Profile.count("goggles") == 1 and Profile.money == m0 - 200, "bought night-vision goggles at Hank's for $200")
+	game.hour = 11.0
+	game._clock.rpc(game.day, game.hour)
+	await _wait(0.5)
+	await _press("night_vision")
+	await _wait(0.3)
+	_check(not me.goggles_on, "the goggles stay off in daylight (it's %.1f o'clock)" % game.hour)
+	game.hour = 22.0
+	game._clock.rpc(game.day, game.hour)
+	await _wait(0.5)
+	await _press("night_vision")
+	await _wait(0.4)
+	_check(me.goggles_on and hud.nv_layer.visible and game.world.env.ambient_light_energy >= 0.55,
+		"N puts the goggles on at night (green view, ambient %.2f)" % game.world.env.ambient_light_energy)
+	await _press("night_vision")
+	await _wait(0.3)
+	_check(not me.goggles_on and not hud.nv_layer.visible, "N takes the goggles off")
+	await _press("night_vision")
+	game.hour = 11.0
+	game._clock.rpc(game.day, game.hour)
+	await _wait(0.6)
+	_check(not me.goggles_on and not hud.nv_layer.visible, "the goggles come off by themselves when it's light")
+
+
 func _rest_and_money() -> void:
 	# wait until dark in a cabin bed
 	game.hour = 9.0
@@ -481,6 +708,37 @@ func _rest_and_money() -> void:
 			_check(not game.can_sleep() and "sleep" not in me.interact_text.to_lower(), "no sleeping straight after waiting until dark (prompt '%s')" % me.interact_text)
 	else:
 		_check(false, "the rest menu offers Wait until dark")
+	# at night the monsters come to the edge of town (they can't come in), and a message says so
+	game.hour = 21.0
+	game._clock.rpc(game.day, game.hour)
+	await _walk_to(game.world.town_spawn)
+	game._prowl_told = -1
+	game._t_prowl = 0.1
+	var prowling := 0
+	for i in range(14):
+		await _wait(0.5)
+		prowling = 0
+		for cid in game.creatures:
+			if (game.creatures[cid] as Creature).seek_id != 0:
+				prowling += 1
+		if prowling > 0:
+			break
+	_check(prowling > 0, "at night, monsters come to the edge of town (%d coming)" % prowling)
+	await _wait(0.5)
+	var told := false
+	for m in hud._msgs:
+		if is_instance_valid(m["label"]) and "edge of town" in (m["label"] as Label).text:
+			told = true
+	_check(told, "a message says the monsters are at the edge of town")
+	await _wait(5.0)
+	var inside := 0
+	for cid in game.creatures:
+		var c: Creature = game.creatures[cid]
+		if c.group != "prey" and c.state != Creature.DEAD and game.world.in_town(c.global_position, -2.0):
+			inside += 1
+	_check(inside == 0, "the town stays safe: no monster came in (%d inside)" % inside)
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
 	game.hour = 11.0
 	game._clock.rpc(game.day, game.hour)
 	await _wait(0.5)
@@ -597,11 +855,36 @@ func _features() -> void:
 	_check(Profile.count("molotov") < mol, "V throws a molotov")
 	await _press("throw_rock")
 	_check(true, "T throws a rock (no error)")
-	# weapon slots
-	var before := me.weapon_id
-	for s in range(4):
-		await _press("slot_%d" % (s + 1))
-	_check(me.weapon_id != "" , "number keys switch weapons (now %s, was %s)" % [me.weapon_id, before])
+	# weapons: fixed number keys, the mouse wheel, and the weapon bar at the top right
+	Profile.give_weapon("hatchet")
+	Profile.give_weapon("revolver")
+	me.refresh_loadout()
+	await _wait(0.3)
+	await _press("slot_%d" % GameData.weapon_key("revolver"))
+	var on5 := me.weapon_id
+	await _press("slot_1")
+	_check(on5 == "revolver" and me.weapon_id == "knife", "5 holds the revolver and 1 the knife (got %s, %s)" % [on5, me.weapon_id])
+	await _press("next_weapon")
+	_check(me.weapon_id == "hatchet", "the mouse wheel goes to the next weapon you own (now %s)" % me.weapon_id)
+	await _press("prev_weapon")
+	await _press("prev_weapon")
+	_check(me.weapon_id == me.owned_weapons()[-1], "the wheel wraps round from the first to the last (now %s)" % me.weapon_id)
+	await _wait(0.3)
+	var cells: int = hud.weapon_bar.get_child_count()
+	_check(cells == me.owned_weapons().size() and hud.weapon_bar_lit() == me.weapon_id,
+		"the weapon bar shows %d weapons and lights up the one in your hands (%s)" % [cells, hud.weapon_bar_lit()])
+	# aiming is a click (or Q) to zoom in and another to zoom out, so a trackpad can aim and shoot
+	await _press("slot_%d" % GameData.weapon_key("revolver"))
+	await _wait(0.4)
+	await _press("aim_toggle")
+	await _wait(0.4)
+	var zoomed := me.ads
+	await _press("aim")
+	await _wait(0.4)
+	_check(zoomed and not me.ads, "Q zooms in and a right click zooms out again (no holding needed)")
+	await _gun_range()
+	await _cross_bridge()
+	await _walk_into_station()
 	# selling at Mae's
 	Profile.add_item("raw_meat", 2)
 	var money0 := Profile.money
@@ -621,6 +904,7 @@ func _features() -> void:
 	var am := Profile.count("ammo_357")
 	await _buy_at("hank", ".357 rounds", 1)
 	_check(Profile.count("ammo_357") > am, "bought ammo at Hank's by clicking Buy")
+	await _goggles()
 	await _rest_and_money()
 	# workbench: craft a molotov
 	Profile.add_item("lamp_oil", 1)
@@ -639,6 +923,7 @@ func _features() -> void:
 		if bench.kind == "cabin":
 			bench.set_door(true)
 		await _walk_to(stand)
+		_look_at(wb + Vector3.UP * 0.2)   # face it, like a kid would, so a junk pile nearby isn't picked
 		await _wait(0.3)
 		var pr: String = me.interact_text
 		await _press("interact")
@@ -661,6 +946,7 @@ func _features() -> void:
 		out.y = game.world.terrain.sample(out.x, out.z)
 		var was := door_b.door_open
 		await _walk_to(out)
+		_look_at(dw + Vector3.UP * 1.0)   # face the door
 		await _wait(0.3)
 		var pr2: String = me.interact_text
 		await _press("interact")
@@ -703,8 +989,27 @@ func _run() -> void:
 	if hud._open != "":
 		hud.close_all()
 	_say("start: difficulty=%s chapter=%d players=%d" % [game.diff_id, game.chapter, game.players.size()])
-	await _campaign()
-	await _features()
+	if Settings.has_arg("pt-walk"):   # --pt-walk: only the walking checks (bridge, station door), quick
+		await _cross_bridge()
+		await _walk_into_station()
+	elif Settings.has_arg("pt-bridge"):   # --pt-bridge: only walk over the footbridge (quick)
+		var a: Vector3 = game.world.locations["bridge_a"]
+		var b: Vector3 = game.world.locations["bridge_b"]
+		var mid := (a + b) * 0.5
+		var dir := (b - a).normalized()
+		dir.y = 0.0
+		dir = dir.normalized()
+		var space := me.get_world_3d().direct_space_state
+		for k in range(-24, 25):
+			var p := mid + dir * float(k)
+			var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, 40.0, p.z), Vector3(p.x, -10.0, p.z), GameData.L_WORLD)
+			var hit := space.intersect_ray(q)
+			_say("  profile %+d m: ground %.2f  top %.2f %s" % [k, game.world.terrain.sample(p.x, p.z), float(hit["position"].y) if not hit.is_empty() else -99.0, "" if hit.is_empty() else str(hit["collider"].get_class())])
+		await _cross_bridge()
+	else:
+		if not Settings.has_arg("pt-features"):   # --pt-features: only the feature checks (quick)
+			await _campaign()
+		await _features()
 	_say("RESULT %d/%d passed" % [passed, passed + failed.size()])
 	for f in failed:
 		_say("  failed: " + f)

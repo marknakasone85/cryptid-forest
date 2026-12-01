@@ -38,7 +38,28 @@ var _refresh_t := 0.0
 var _autostart := 0
 
 
+static var _app_menu_done := false
+
+
+## The Mac's menu bar: "Cryptid Forest" > the version, and a link to the downloads page.
+func _add_app_menu() -> void:
+	if _app_menu_done or not NativeMenu.has_feature(NativeMenu.FEATURE_GLOBAL_MENU):
+		return
+	_app_menu_done = true
+	var app := NativeMenu.get_system_menu(NativeMenu.APPLICATION_MENU_ID)
+	var i := NativeMenu.add_item(app, "Cryptid Forest version %s" % GameData.GAME_VERSION, Callable(), Callable(), null, KEY_NONE, 0)
+	NativeMenu.set_item_disabled(app, i, true)
+	NativeMenu.add_item(app, "Download the latest version...", func(_tag: Variant) -> void:
+		OS.shell_open("https://github.com/marknakasone85/cryptid-forest/releases/latest"), Callable(), null, KEY_NONE, 1)
+	NativeMenu.add_separator(app, 2)
+
+
 func _ready() -> void:
+	_add_app_menu()
+	if Settings.has_arg("screenshot") and not Settings.has_arg("solo") and not Settings.has_arg("host") and not Settings.has_arg("join"):
+		get_tree().create_timer(float(Settings.arg("shot-delay", "4")), true).timeout.connect(func() -> void:
+			get_viewport().get_texture().get_image().save_png(Settings.arg("screenshot"))
+			get_tree().quit())
 	# A solo game paused from its menu must never leave the lobby frozen.
 	get_tree().paused = false
 	if Settings.has_arg("probe"):
@@ -234,7 +255,13 @@ func _build_main() -> void:
 	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	left.add_child(title)
 	left.add_child(_label("A co-op survival horror in the hollows of Appalachia", 24, DIM))
-	left.add_child(_spacer(24))
+	left.add_child(_label("Version %s" % GameData.GAME_VERSION, 20, ACCENT))
+	var news := _label(GameData.WHATS_NEW, 16, DIM)
+	news.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	news.custom_minimum_size = Vector2(580, 0)
+	news.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	left.add_child(news)
+	left.add_child(_spacer(16))
 
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(580, 0)
@@ -540,28 +567,21 @@ func _build_character() -> void:
 
 	char_box.add_child(_spacer(6))
 	char_box.add_child(_label("Weapons", 26, ACCENT))
-	char_box.add_child(_label("Keys 1-4 switch between the weapons in your slots.", 16, DIM))
-	for w in Profile.weapons:
+	char_box.add_child(_label("Each weapon has its own number key, shown under its picture at the top right of the screen. The mouse wheel goes through them all.", 16, DIM))
+	for w in GameData.WEAPON_ORDER:
 		var wid := str(w)
-		if not GameData.WEAPONS.has(wid):
+		if not Profile.weapons.has(wid):
 			continue
 		var wd: Dictionary = GameData.WEAPONS[wid]
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		char_box.add_child(row)
+		var kl := _label("Key %d" % GameData.weapon_key(wid), 20, ACCENT)
+		kl.custom_minimum_size = Vector2(80, 0)
+		row.add_child(kl)
 		var nl := _label(str(wd["name"]), 20, TEXT)
 		nl.custom_minimum_size = Vector2(220, 0)
 		row.add_child(nl)
-		var ob := OptionButton.new()
-		ob.add_item("Not equipped", 0)
-		for i in range(4):
-			ob.add_item("Slot %d" % (i + 1), i + 1)
-		ob.select(Profile.slots.find(wid) + 1)
-		if wid == "knife":
-			ob.set_item_disabled(0, true)
-		ob.custom_minimum_size = Vector2(170, 0)
-		ob.item_selected.connect(func(idx: int): _assign_slot(wid, idx))
-		row.add_child(ob)
 		var dl := _label(str(wd.get("desc", "")), 16, DIM)
 		dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -618,35 +638,6 @@ func _build_character() -> void:
 	))
 
 
-func _assign_slot(wid: String, idx: int) -> void:
-	var prev := Profile.slots.find(wid)
-	if idx == 0:
-		if wid == "knife":
-			return
-		if prev >= 0:
-			Profile.slots[prev] = ""
-		_after_profile_change()
-		return
-	var target := idx - 1
-	var occupant := str(Profile.slots[target])
-	if occupant == "knife" and wid != "knife":
-		# The knife always stays equipped: swap it into this weapon's old slot or an empty one.
-		var dest := prev
-		if dest < 0:
-			dest = Profile.slots.find("")
-		if dest < 0:
-			_on_status("The knife always stays equipped. Free up another slot first.")
-			_build_character.call_deferred()
-			return
-		Profile.slots[target] = wid
-		Profile.slots[dest] = "knife"
-	else:
-		Profile.set_slot(target, wid)
-	_after_profile_change()
-
-
-# ------------------------------------------------------------ settings
-# ------------------------------------------------------------ chapter select
 func _build_chapters() -> void:
 	var root := _screen("chapters")
 	var center := CenterContainer.new()
@@ -728,6 +719,12 @@ func _build_settings() -> void:
 	fog.button_pressed = Settings.volumetric_fog
 	fog.toggled.connect(func(on: bool): Settings.volumetric_fog = on)
 	v.add_child(fog)
+
+	var hold := CheckBox.new()
+	hold.text = "Hold right click to aim (for a mouse). Off: click once to zoom in, again to zoom out (best on a trackpad)"
+	hold.button_pressed = Settings.hold_to_aim
+	hold.toggled.connect(func(on: bool): Settings.hold_to_aim = on)
+	v.add_child(hold)
 
 	var qrow := HBoxContainer.new()
 	qrow.add_theme_constant_override("separation", 12)

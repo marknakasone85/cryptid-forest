@@ -4,7 +4,9 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.5.1"   # both computers need the same version to play together
+const GAME_VERSION := "0.5.2"   # both computers need the same version to play together
+## Shown on the main menu under the version, so you can see at a glance which update you have.
+const WHATS_NEW := "New: a picture of each weapon (keys 1-8), a real rifle scope (two-finger click or Q to zoom, click to shoot), better shotgun and aiming, night-vision goggles and molotovs at Hank's, monsters at the edge of town at night, a fixed bridge to Silas."
 
 # Collision layers (bit values).
 const L_WORLD := 1
@@ -40,15 +42,20 @@ const WEAPONS := {
 		"recoil": 0.1, "ads_fov": 60.0, "range": 35.0, "noise": 85.0, "price": 380,
 		"desc": "12 gauge, pump action. Loads one shell at a time. Devastating up close."},
 	"rifle": {"name": "Bolt-Action Rifle", "kind": "gun", "ammo": "ammo_3006", "damage": 125.0, "pellets": 1,
-		"mag": 5, "rate": 1.35, "reload": 3.0, "reload_each": false, "hip_spread": 0.05, "ads_spread": 0.0012,
+		"mag": 5, "rate": 1.35, "reload": 3.0, "reload_each": false, "hip_spread": 0.025, "ads_spread": 0.0012,
 		"recoil": 0.12, "ads_fov": 22.0, "range": 250.0, "noise": 95.0, "price": 560, "scope": true,
-		"desc": ".30-06 with a 4x scope. Work the bolt after every shot."},
+		"desc": ".30-06 with a 4x scope: hold the right mouse button to look through it. Hits hard and far."},
 	"bow": {"name": "Recurve Bow", "kind": "bow", "ammo": "arrows", "damage": 85.0, "pellets": 1,
 		"mag": 1, "rate": 0.4, "reload": 0.0, "hip_spread": 0.02, "ads_spread": 0.004, "recoil": 0.02,
 		"ads_fov": 60.0, "range": 90.0, "noise": 4.0, "price": 90, "draw_time": 0.9,
 		"desc": "Silent. Hold to draw, release to loose. Mae sells it, or make one at a workbench."},
 }
 const WEAPON_ORDER := ["knife", "hatchet", "spear", "torch", "revolver", "shotgun", "rifle", "bow"]
+
+
+## Every weapon has its own number key that never changes: 1 knife ... 5 revolver ... 8 bow.
+static func weapon_key(id: String) -> int:
+	return WEAPON_ORDER.find(id) + 1
 
 # ---------------------------------------------------------------- armor
 const ARMORS := {
@@ -91,6 +98,9 @@ const ITEMS := {
 	"antler_wendigo": {"name": "Wendigo antler", "sell": 320, "trophy": true},
 	"hair_bigfoot": {"name": "Bigfoot hair", "sell": 260, "trophy": true},
 	"journal": {"name": "Torn journal", "sell": 0, "quest": true},
+	# gear: bought once at Hank's, never sold
+	"goggles": {"name": "Night-vision goggles", "sell": 0, "price": 200,
+		"desc": "See in the dark without a light, so the monsters don't see you coming. Press N when it's dark."},
 	"alien_tech": {"name": "Alien gizmo", "sell": 90, "trophy": true},
 	"moth_scale": {"name": "Mothman wing scale", "sell": 200, "trophy": true},
 	"coal": {"name": "Coal", "sell": 1},
@@ -109,8 +119,8 @@ const SHOPS := {
 			["medkit", 1, 40], ["flare", 2, 18], ["cloth", 2, 6], ["lamp_oil", 1, 14], ["wood", 3, 6], ["arrows", 6, 12]],
 		"weapons": ["hatchet", "bow"], "armor": []},
 	"gun_store": {"name": "Pruitt Guns & Tackle", "buys_all": false,
-		"buy": [["ammo_357", 12, 18], ["ammo_12ga", 8, 22], ["ammo_3006", 10, 32], ["arrows", 6, 12], ["scrap", 2, 8]],
-		"weapons": ["revolver", "shotgun", "rifle"], "armor": ["duster", "kevlar"]},
+		"buy": [["ammo_357", 12, 18], ["ammo_12ga", 8, 22], ["ammo_3006", 10, 32], ["arrows", 6, 12], ["molotov", 2, 30], ["scrap", 2, 8]],
+		"weapons": ["revolver", "shotgun", "rifle"], "gear": ["goggles"], "armor": ["duster", "kevlar"]},
 }
 
 # ---------------------------------------------------------------- crafting (workbench)

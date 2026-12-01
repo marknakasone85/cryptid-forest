@@ -5,6 +5,10 @@ extends Node
 const SAVE_PATH := "user://settings.cfg"
 
 var mouse_sensitivity := 0.0022
+## Aiming: by default a right click (a two-finger click on a trackpad) or Q zooms in and the next one
+## zooms out, because on a trackpad you can't hold a right click and click at the same time.
+## Mouse players can switch to holding the right button instead.
+var hold_to_aim := false
 var volumetric_fog := true
 var master_volume := 0.85
 var music_volume := 0.7
@@ -66,6 +70,8 @@ func _setup_inputs() -> void:
 	_add_key("crouch", [KEY_C])
 	_add_key("jump", [KEY_SPACE])
 	_add_key("flashlight", [KEY_F])
+	_add_key("night_vision", [KEY_N])
+	_add_key("aim_toggle", [KEY_Q])
 	_add_key("interact", [KEY_E])
 	_add_key("reload", [KEY_R])
 	_add_key("throw_flare", [KEY_G])
@@ -76,6 +82,10 @@ func _setup_inputs() -> void:
 	_add_key("slot_2", [KEY_2])
 	_add_key("slot_3", [KEY_3])
 	_add_key("slot_4", [KEY_4])
+	_add_key("slot_5", [KEY_5])
+	_add_key("slot_6", [KEY_6])
+	_add_key("slot_7", [KEY_7])
+	_add_key("slot_8", [KEY_8])
 	_add_key("quick_heal", [KEY_H])
 	_add_key("pause", [KEY_ESCAPE])
 	_add_mouse("fire", MOUSE_BUTTON_LEFT)
@@ -89,6 +99,7 @@ func _load() -> void:
 	if cfg.load(SAVE_PATH) != OK:
 		return
 	mouse_sensitivity = float(cfg.get_value("input", "mouse_sensitivity", mouse_sensitivity))
+	hold_to_aim = bool(cfg.get_value("input", "hold_to_aim", hold_to_aim))
 	volumetric_fog = bool(cfg.get_value("video", "volumetric_fog", volumetric_fog))
 	quality = int(cfg.get_value("video", "quality", quality))
 	master_volume = float(cfg.get_value("audio", "master", master_volume))
@@ -98,6 +109,7 @@ func _load() -> void:
 func save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("input", "mouse_sensitivity", mouse_sensitivity)
+	cfg.set_value("input", "hold_to_aim", hold_to_aim)
 	cfg.set_value("video", "volumetric_fog", volumetric_fog)
 	cfg.set_value("video", "quality", quality)
 	cfg.set_value("audio", "master", master_volume)

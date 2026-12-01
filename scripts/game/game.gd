@@ -104,6 +104,8 @@ func _ready() -> void:
 		hour = float(Settings.arg("hour"))
 	if Settings.has_arg("chapter"):
 		chapter = int(Settings.arg("chapter"))
+	if Settings.has_arg("day"):
+		day = int(Settings.arg("day"))
 	if Settings.has_arg("hour-seconds"):
 		hour_seconds_day = float(Settings.arg("hour-seconds"))
 		hour_seconds_night = hour_seconds_day
@@ -161,6 +163,10 @@ func _ready() -> void:
 		var probe := Node.new()
 		probe.set_script(load("res://scripts/dev/probe.gd"))
 		add_child(probe)
+	if Settings.has_arg("census"):
+		var census := Node.new()
+		census.set_script(load("res://scripts/dev/census.gd"))
+		add_child(census)
 	if Settings.has_arg("playthrough"):
 		var bot := Node.new()
 		bot.set_script(load("res://scripts/dev/playthrough.gd"))
@@ -192,7 +198,7 @@ func _spawn_player(id: int) -> void:
 	var spawn := world.town_spawn + Vector3(cos(i * 1.3) * 2.0, 0.5, sin(i * 1.3) * 2.0)
 	if p.is_local and Settings.has_arg("teleport") and world.locations.has(Settings.arg("teleport")):
 		var at: Vector3 = world.locations[Settings.arg("teleport")]
-		spawn = at + Vector3(0, 0.0, 9.0)
+		spawn = at if Settings.has_arg("exact") else at + Vector3(0, 0.0, 9.0)   # --exact: right on the spot
 		spawn.y = world.terrain.sample(spawn.x, spawn.z) + 0.5
 	p.global_position = spawn
 	p.net_pos = spawn
@@ -203,6 +209,10 @@ func _spawn_player(id: int) -> void:
 		p.yaw = atan2(-face.x, -face.z)
 		if Settings.has_arg("look"):
 			p.yaw = deg_to_rad(float(Settings.arg("look")))
+		if Settings.has_arg("face") and world.locations.has(Settings.arg("face")):   # screenshots: look at a place
+			var d: Vector3 = world.locations[Settings.arg("face")] - spawn
+			p.yaw = atan2(-d.x, -d.z)
+			p.pitch = asin(clampf(d.normalized().y, -1.0, 1.0))
 		if Settings.has_arg("pitch"):
 			p.pitch = deg_to_rad(float(Settings.arg("pitch")))
 
@@ -459,7 +469,14 @@ func _fog_at(d: int, h: float) -> float:
 	return clampf(maxf(morning, bank), 0.0, 1.0)
 
 
+func refresh_night_vision() -> void:
+	_update_env(false)
+
+
 func _update_env(force: bool) -> void:
+	var nv := local_player != null and local_player.goggles_on
+	world.night_vision = nv
+	hud.set_night_vision(nv)
 	var target_fog := _fog_at(day, hour)
 	fog_amount = target_fog if force else lerpf(fog_amount, target_fog, 0.05)
 	visibility = lerpf(0.6, 1.25, daylight) * (1.0 - fog_amount * 0.5)
@@ -647,6 +664,7 @@ func _new_day(d: int) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _nightfall() -> void:
+	_t_prowl = 15.0   # the first pack comes looking soon after dark
 	hud.message("Night is coming. Go inside, or stay near a fire.", Color(0.7, 0.75, 1.0), 6.0)
 	if chapter == 8:
 		_later(8.0, func() -> void:
@@ -1561,8 +1579,7 @@ func _easy_kit() -> void:
 	Profile.mags["revolver"] = 6
 	Profile.save_profile()
 	local_player.refresh_loadout()
-	var key := Profile.slots.find("revolver") + 1
-	hud.message(("The Sheriff gives you a revolver and two molotovs." if easy else "The Sheriff lends you her spare revolver.") + (" Press %d to hold it." % key if key > 0 else " Press Tab to put it on a number key."), Color(0.95, 0.8, 0.4), 10.0)
+	hud.message(("The Sheriff gives you a revolver and two molotovs." if easy else "The Sheriff lends you her spare revolver.") + " Press %d to hold it." % GameData.weapon_key("revolver"), Color(0.95, 0.8, 0.4), 10.0)
 
 
 # ------------------------------------------------------------ fear: light, fire, sight
@@ -1699,6 +1716,8 @@ func _spawn_tick() -> void:
 		remove_creature(cid)
 	if creatures.size() >= 45:
 		return
+	if daylight < 0.35:
+		_prowl_tick(2.5, living)
 	var n := players.size()
 	var night := daylight < 0.35
 	var p: Player = living[randi() % living.size()]
@@ -1725,6 +1744,93 @@ func _spawn_tick() -> void:
 			_spawn_near(p, "wendigo", 90.0, 130.0, 1)
 		if (day >= 3 or chapter >= 3) and int(counts.get("bigfoot", 0)) < 1 and randf() < 0.4 * float(diff["spawn"]):
 			_spawn_near(p, "bigfoot", 90.0, 130.0, 1)
+
+
+# ------------------------------------------------------------ night prowlers
+## Monsters never come into town, so a night spent in town (where the nearest beds are) used to be empty:
+## they spawn out in the woods and never notice anyone. Every 30-45 s at night, for someone in town, the
+## night monsters around are called to the edge of town, and if there are few, a small pack comes. They
+## give up once nobody they're after is in town, so the woods are left as they were.
+var _t_prowl := 15.0
+var _prowl_told := -1   # the day the "edge of town" message was last shown
+
+
+func _prowl_tick(dt: float, living: Array) -> void:
+	_t_prowl -= dt
+	if _t_prowl > 0.0:
+		return
+	_t_prowl = randf_range(30.0, 45.0)
+	var in_town_now := living.filter(func(q: Player) -> bool: return not q.in_building and world.in_town(q.global_position))
+	if in_town_now.is_empty():
+		return
+	var p: Player = in_town_now[randi() % in_town_now.size()]
+	var limit := 4 if diff_id == "easy" else 6   # for the whole town edge, however many are in town
+	var truce := flags.has("truce")
+	var coming := 0
+	var idle: Array = []   # night monsters close by that aren't after anyone yet, nearest first
+	for cid in creatures:
+		var c: Creature = creatures[cid]
+		if c.state == Creature.DEAD or c.leaving or not bool(c.cfg.get("night_only", false)) or c.group == "stalker":
+			continue
+		if c.seek_id != 0:
+			coming += 1
+		elif not (truce and c.type == "dwarf") and c.global_position.distance_to(p.global_position) < 140.0:
+			idle.append(c)
+	idle.sort_custom(func(x: Creature, y: Creature) -> bool:
+		return x.global_position.distance_squared_to(p.global_position) < y.global_position.distance_squared_to(p.global_position))
+	for c in idle:
+		if coming >= limit:
+			break
+		(c as Creature).seek_id = p.peer_id
+		coming += 1
+	var kinds: Array[String] = []
+	if (day >= 2 or chapter >= 1) and not truce:
+		kinds.append("dwarf")
+	if day >= 2 or chapter >= 2:
+		kinds.append("fairy")
+	if not kinds.is_empty() and coming < limit:
+		var kind := kinds[randi() % kinds.size()]
+		var count := (3 if kind == "dwarf" else 4) if diff_id == "easy" else (3 if kind == "dwarf" else 5)
+		count = mini(count, limit - coming)
+		var at := _edge_point(p)
+		if at != Vector3.INF:
+			for i in range(count):
+				var c := spawn_creature(kind, at + Vector3(randf_range(-2.5, 2.5), 0, randf_range(-2.5, 2.5)))
+				if c:
+					c.seek_id = p.peer_id
+					coming += 1
+	if coming > 0 and _prowl_told != day:
+		for q in living:
+			if world.in_town((q as Player).global_position, 12.0):
+				_prowl_told = day
+				_night_msg.rpc_id((q as Player).peer_id, "Monsters are at the edge of town! They can't come in. Go out and stop them to get the Sheriff's reward.")
+
+
+## Just past the edge of town on this player's side, and never close to anyone (nobody walking home
+## gets a pack popping up in front of them).
+func _edge_point(p: Player) -> Vector3:
+	var out := p.global_position - world.town_center
+	out.y = 0.0
+	if out.length() < 2.0:
+		out = Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))
+	out = out.normalized()
+	for attempt in range(8):
+		var dir := out.rotated(Vector3.UP, randf_range(-0.6, 0.6) * (1.0 + attempt * 0.35))
+		var at := world.random_point(world.town_center + dir * (World.TOWN_RADIUS + 16.0), 0.0, 6.0)
+		if at == Vector3.INF:
+			continue
+		var clear := true
+		for id in players:
+			if (players[id] as Player).global_position.distance_to(at) < 35.0:
+				clear = false
+		if clear:
+			return at
+	return Vector3.INF
+
+
+@rpc("authority", "call_local", "reliable")
+func _night_msg(text: String) -> void:
+	hud.message(text, Color(0.75, 0.85, 1.0), 8.0)
 
 
 func _spawn_near(p: Player, kind: String, rmin: float, rmax: float, count: int) -> void:
@@ -2352,8 +2458,12 @@ func _debug_spawns() -> void:
 			get_tree().create_timer(3.0 + i * 2.0, true).timeout.connect(on_talk.bind(who[i]))
 	if Settings.has_arg("flashlight") and local_player:
 		local_player.flashlight_on = true
+	if Settings.has_arg("goggles") and local_player:   # screenshots of night vision
+		if Profile.count("goggles") <= 0:
+			Profile.add_item("goggles", 1)
+		local_player.goggles_on = true
 	if Settings.has_arg("rich"):
-		for k in ["revolver", "shotgun", "rifle", "torch", "bow"]:
+		for k in ["hatchet", "spear", "revolver", "shotgun", "rifle", "torch", "bow"]:
 			Profile.give_weapon(k)
 		Profile.add_item("ammo_357", 30)
 		Profile.add_item("ammo_12ga", 20)
@@ -2361,7 +2471,7 @@ func _debug_spawns() -> void:
 		Profile.add_item("arrows", 12)
 		Profile.add_item("lamp_oil", 3)
 		local_player.refresh_loadout()
-		local_player.equip_slot(1)
+		local_player.equip_weapon("revolver")
 
 
 ## Walks up to one of each searchable thing (and a signal fire), taps E once, lets go,

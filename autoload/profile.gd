@@ -196,7 +196,8 @@ func give_weapon(id: String) -> void:
 				slots[i] = id
 				break
 	if GameData.WEAPONS[id].has("mag"):
-		mags[id] = int(mags.get(id, 0))
+		# a gun you just got comes loaded, so the first click shoots (kids never think to press R first)
+		mags[id] = int(mags[id]) if mags.has(id) else int(GameData.WEAPONS[id]["mag"])
 	if id == "torch":
 		torch_burn = float(GameData.WEAPONS["torch"]["burn"]) * (1.0 + 0.25 * skill_rank("firekeeper"))
 	changed.emit()

@@ -36,7 +36,7 @@ of the forest try to tear it apart.
 - **Time of day and fog:** a full day/night cycle with a **day survived counter**. Dusk and night are
   dangerous; fog banks roll through the valleys and make it hard to see.
 - **Small towns:** safe(ish) havens with cabins to rest in, shops and traders. Monsters don't come into
-  the lit town.
+  the lit town, but at night they gather at its edge to be hunted.
 - **Cabins and dwellings:** monsters **won't come inside**, but they stalk them: faces at the windows,
   scratching at the door, thumping on the roof.
 - **Rivers:** drink, refill a canteen, and break your scent trail so stalkers lose you.
@@ -182,6 +182,60 @@ night, and guns were too hard to buy because nothing said how to get money.
   still needs (Silas's deer hide) are never sold by "Sell them all".
 - **Fall damage counts the real drop:** getting wedged between two steep banks no longer builds up
   "fall speed" that hurt you badly on a tiny landing (the test robot found it).
+- **Monsters come to the edge of town at night (v0.5.2):** the next playtest found fewer monsters at
+  night. The cause: monsters never come into town, and "Wait until dark" sends you to the nearest bed,
+  which is a town house, so the kids stepped out into the one place monsters never go. Every 30-45 s at
+  night, for a player in town, the night monsters nearby are called in to the edge of town (4 at a time
+  on Easy, 6 otherwise, for the whole town), and if there are few, a small pack comes, never within 35 m
+  of anyone. They give up once that player leaves town, and dwarves stay away after the truce. A message
+  says they're at the edge and can't come in. The town stays safe; the woods are unchanged. `--census`
+  measures it.
+- **Night-vision goggles (v0.5.2, the user's idea):** $200 at Hank's (GEAR). Press N in the dark for a
+  green, grainy view that lights up the woods without a flashlight, so monsters don't see you coming.
+  No batteries (simple for kids); too bright to use by day, and they come off at dawn. Only your own
+  screen changes.
+- **Weapon bar (v0.5.2):** the kids found keys 1-4 hard: switching was confusing and "programming"
+  the slots in the Pack was harder. Now every weapon has a fixed number (1 knife, 2 hatchet, 3 spear,
+  4 torch, 5 revolver, 6 shotgun, 7 rifle, 8 bow), and the top right shows a picture of each weapon you
+  own (its 3D model drawn side-on as a silhouette) with its number; the one in your hands lights up.
+  No slots to set up any more. The team list moved down under the bar. Each gun shows its ammo
+  under its picture (red when out).
+- **Guns that work (v0.5.2):** "the shotgun couldn't kill a squirrel at 5 m" and "the rifle scope
+  shows nothing". An audit found no single bug but a stack of them, all fixed:
+  - Clicks during the pump, bolt or a shell going in are remembered for 0.35 s instead of lost; an
+    empty gun starts loading on the click (no dry click), reloads by itself when emptied, and the
+    shotgun goes back to loading after a shot that cut its reload short. New guns come loaded.
+  - Easy: half the spread, no walking penalty, and a small aim help (3.5 degrees, wider up close)
+    for shots and swings. Rifle hip spread 0.05 -> 0.025. Bow quick-click power 0.3 -> 0.55. Melee
+    reaches 0.4 m further (a squirrel at your feet is ~2 m from your eyes).
+  - The rifle scope: zoom was right (4x) but the scope tube's eyepiece sat on the camera and filled
+    the screen. Now the gun model hides when zoomed and the HUD draws a scope (black ring, crosshairs,
+    red dot); recoil is halved and settles back on target.
+  - Four-legged animals get a head hitbox (an Area3D only shots look for): head shots on deer used to
+    pass straight through the upright capsule.
+  - A clearer crosshair (a plus with a dot), kept while aiming, and a hit marker (red when it kills).
+  - The robot has a shooting range: each gun must kill a still target in the expected shots.
+- **Walking fixes (v0.5.2):** the robot used to teleport, so it never noticed things you can't walk.
+  Now it walks over the footbridge both ways and in through the station door, in many worlds.
+  - The footbridge to Silas: the end ramps were tilted the wrong way and the banks can be 2-4 m
+    steeper than walkable. The deck height is now planned before the ground is built, and the ground
+    at each end is graded into a 16-degree path to it.
+  - The station house sat in the riverbank (track_side pointed at the river): in about one world in
+    three its door was half buried and nobody could get in to talk to Earl. The station side now
+    points away from the river, onto the flat yard.
+  - Flattened areas (town, camp, cabins...) had 50-75 degree banks round their edges: walking straight
+    at the yellow light hit a wall. Their edges now slope at most 35 degrees.
+  - The station platform has steps and a ramp at both ends.
+- **Clear shops (v0.5.2):** Hank's has a lit wall of rifles and shotguns behind him, revolvers on the
+  counter, ammo boxes, and a "GUNS & AMMO" street sign with a rifle on top; Mae's has barrels and crates
+  on the porch and a "FOOD & SUPPLIES / MAE BUYS FURS & HIDES" sign. Shop names moved to the front of
+  the porch roofs, where they can be read. Molotovs are sold at Hank's (2 for $30).
+- **Aiming on a trackpad (v0.5.2):** "two-finger click zooms the rifle, but how do I shoot?" You can't
+  hold a two-finger click and click at the same time, so aiming is now a toggle: a right click (or Q)
+  zooms in and stays in, a normal click shoots, another right click zooms out. Switching weapons,
+  sprinting or opening a menu ends it. "Hold right click to aim" is a setting for mouse players.
+- **Version shown (v0.5.2):** on the main menu (with a "New:" line), in the pause menu, and in the
+  Mac's menu bar (Cryptid Forest > version, and a link to the latest download).
 
 ### Milestone 2 — "Deeper Woods"
 More regions (high ridges, mines, hollows), stages 2–3 (weeks), wandering traders, traps, campfire

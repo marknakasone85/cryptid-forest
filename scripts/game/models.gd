@@ -585,6 +585,9 @@ static func weapon_view(id: String) -> Dictionary:
 			Mats.ball(root, 0.05, Vector3(0, -0.06, 0), glove, Vector3(1.0, 1.2, 1.0))
 		_:
 			pass
+	for c in root.get_children():
+		if c is MeshInstance3D and ((c as MeshInstance3D).material_override == glove or (c as MeshInstance3D).material_override == skin):
+			c.set_meta("hand", true)   # the weapon bar icons leave the hands out
 	return {"root": root, "muzzle": muzzle, "sight_y": sight_y}
 
 

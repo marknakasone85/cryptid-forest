@@ -218,7 +218,7 @@ func rest_fade(mode: String) -> void:
 	tw.tween_interval(1.2)
 	tw.tween_property(flash_rect, "color", Color(0, 0, 0, 0), 1.2)
 	if mode == "dark":
-		message("You wait until dark... Night is when the monsters come out.", Color(0.8, 0.85, 1.0), 5.0)
+		message("You wait until dark... Night is when the monsters come out. They can't come into town: hunt them at the edge of town and in the woods.", Color(0.8, 0.85, 1.0), 7.0)
 	else:
 		message("You sleep until morning...", Color(0.8, 0.85, 1.0), 4.0)
 
@@ -514,7 +514,254 @@ func _make_theme() -> Theme:
 
 
 # ================================================================ build
+var nv_layer: CanvasLayer   # night-vision goggles: green, grainy, under the rest of the HUD
+var scope_view: ColorRect   # the rifle scope: black all round a circle, with crosshairs
+var _hit_t := 0.0           # hit marker: time left, and whether that hit killed
+var _hit_kill := false
+
+const SCOPE_SHADER := """
+shader_type canvas_item;
+void fragment() {
+	vec2 px = 1.0 / SCREEN_PIXEL_SIZE;
+	vec2 p = (SCREEN_UV - 0.5) * px;   // pixels from the middle of the screen
+	float r = length(p);
+	float R = px.y * 0.46;
+	float outside = smoothstep(R - 1.5, R + 1.5, r);
+	float edge = smoothstep(R - 14.0, R, r) * 0.7;   // the dark rim of the lens
+	float thin = 1.0 - smoothstep(0.6, 1.4, min(abs(p.x), abs(p.y)));
+	float post = (abs(p.x) < 3.5 && abs(p.y) > R * 0.42) || (abs(p.y) < 3.5 && abs(p.x) > R * 0.42) ? 1.0 : 0.0;
+	float lines = max(thin, post) * (1.0 - outside);
+	float a = max(max(outside, edge), lines * 0.92);
+	vec3 col = vec3(0.0);
+	if (r < 2.6) { col = vec3(1.0, 0.25, 0.2); a = 1.0; }   // a red dot in the middle
+	COLOR = vec4(col, a);
+}
+"""
+
+
+var hit_markers := 0   # how many hit markers have flashed (the test robot counts them)
+
+
+func hit_marker(kill: bool) -> void:
+	hit_markers += 1
+	_hit_t = 0.22 if kill else 0.14
+	_hit_kill = kill
+	crosshair.queue_redraw()
+
+
+func _draw_crosshair() -> void:
+	var c := Vector2(20, 20)
+	var shadow := Color(0, 0, 0, 0.55)
+	var white := Color(1, 1, 1, 0.9)
+	for d: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+		crosshair.draw_line(c + d * 4.0, c + d * 10.0, shadow, 3.5)
+		crosshair.draw_line(c + d * 4.0, c + d * 10.0, white, 1.6)
+	crosshair.draw_circle(c, 2.0, shadow)
+	crosshair.draw_circle(c, 1.2, white)
+	if _hit_t > 0.0:
+		var hc := Color(1.0, 0.3, 0.25) if _hit_kill else Color(1, 1, 1)
+		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			crosshair.draw_line(c + d * 6.0, c + d * 13.0, shadow, 4.0)
+			crosshair.draw_line(c + d * 6.0, c + d * 13.0, hc, 2.2)
+
+# ---------------------------------------------------------------- weapon bar (top right)
+var weapon_bar: HBoxContainer
+var _wbar_ids: Array[String] = []
+var _wbar_lit := ""
+var _wicons := {}   # weapon id -> texture: the weapon's own 3D model, drawn once side-on as a silhouette
+var _icon_shader: Shader
+
+
+func weapon_bar_lit() -> String:
+	return _wbar_lit
+
+
+func _update_weapon_bar(p) -> void:
+	if weapon_bar == null:
+		return
+	weapon_bar.visible = p != null
+	if p == null:
+		return
+	var owned: Array[String] = p.owned_weapons()
+	if owned != _wbar_ids:
+		_wbar_ids = owned
+		_clear(weapon_bar)
+		for wid in owned:
+			weapon_bar.add_child(_weapon_cell(wid))
+		_wbar_lit = "-"
+	for cell in weapon_bar.get_children():
+		if cell.has_meta("ammo"):
+			var n := _weapon_ammo(str(cell.get_meta("wid")))
+			var al: Label = cell.get_meta("ammo")
+			al.text = str(n)
+			al.add_theme_color_override("font_color", Color(1.0, 0.4, 0.35) if n <= 0 else DIM)
+	var lit := str(p.weapon_id)
+	if lit == _wbar_lit:
+		return
+	_wbar_lit = lit
+	for cell in weapon_bar.get_children():
+		var on: bool = str(cell.get_meta("wid", "")) == lit
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.05, 0.05, 0.05, 0.62 if on else 0.4)
+		sb.border_color = ACCENT if on else Color(1, 1, 1, 0.12)
+		sb.set_border_width_all(2 if on else 1)
+		sb.set_corner_radius_all(6)
+		sb.set_content_margin_all(3)
+		(cell as PanelContainer).add_theme_stylebox_override("panel", sb)
+		var icon: TextureRect = cell.get_meta("icon")
+		(icon.material as ShaderMaterial).set_shader_parameter("tint", ACCENT if on else Color(TEXT.r, TEXT.g, TEXT.b, 0.7))
+		var num: Label = cell.get_meta("num")
+		num.add_theme_color_override("font_color", ACCENT if on else DIM)
+
+
+func _weapon_cell(wid: String) -> PanelContainer:
+	var cell := PanelContainer.new()
+	cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.custom_minimum_size = Vector2(46, 58)
+	cell.set_meta("wid", wid)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(v)
+	var icon := TextureRect.new()
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.texture = _weapon_icon(wid)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(40, 32)
+	var m := ShaderMaterial.new()
+	m.shader = _icon_shader
+	icon.material = m
+	v.add_child(icon)
+	# bottom line: the number key, and for guns and the bow how much ammo you have (red when out)
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 2)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(line)
+	var num := _label(str(GameData.weapon_key(wid)), 16, DIM)
+	num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	num.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(num)
+	if GameData.WEAPONS[wid].has("ammo"):
+		cell.custom_minimum_size = Vector2(58, 58)
+		var am := _label("", 13, DIM)
+		am.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		line.add_child(am)
+		cell.set_meta("ammo", am)
+	cell.set_meta("icon", icon)
+	cell.set_meta("num", num)
+	return cell
+
+
+func _weapon_ammo(wid: String) -> int:
+	var w: Dictionary = GameData.WEAPONS[wid]
+	var reserve := Profile.count(str(w.get("ammo", "")))
+	return reserve if str(w.get("kind", "")) == "bow" else reserve + int(Profile.mags.get(wid, 0))
+
+
+func _weapon_icon(wid: String) -> Texture2D:
+	if _wicons.has(wid):
+		return _wicons[wid]
+	if _icon_shader == null:
+		_icon_shader = Shader.new()
+		_icon_shader.code = """
+shader_type canvas_item;
+uniform vec4 tint : source_color = vec4(1.0);
+void fragment() {
+	float a = 0.0;
+	for (int i = -1; i <= 1; i++) {
+		for (int j = -1; j <= 1; j++) {
+			a = max(a, texture(TEXTURE, UV + vec2(float(i), float(j)) * TEXTURE_PIXEL_SIZE * 2.5).a);
+		}
+	}
+	COLOR = vec4(tint.rgb, smoothstep(0.02, 0.5, a) * tint.a);
+}
+"""
+	var sv := SubViewport.new()
+	sv.size = Vector2i(184, 128)
+	sv.transparent_bg = true
+	sv.own_world_3d = true
+	sv.msaa_3d = Viewport.MSAA_4X
+	sv.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(sv)
+	var model: Node3D = Models.weapon_view(wid)["root"]
+	if model.has_meta("fire"):
+		(model.get_meta("fire") as Node).free()
+		model.remove_meta("fire")
+	for c in model.get_children():
+		if c.has_meta("hand"):
+			c.free()
+	sv.add_child(model)
+	# side on, muzzle to the right, fitted to the model's size
+	var box := _model_box(model, Transform3D.IDENTITY)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(box.size.y * 1.15, box.size.z * 1.15 * 128.0 / 184.0)
+	sv.add_child(cam)
+	var c3 := box.get_center()
+	cam.look_at_from_position(c3 + Vector3(3.0, 0, 0), c3, Vector3.UP)
+	cam.current = true
+	var tex := sv.get_texture()
+	_wicons[wid] = tex
+	return tex
+
+
+static func _model_box(n: Node3D, xf: Transform3D) -> AABB:
+	var out := AABB()
+	var first := true
+	for c in n.get_children():
+		if not c is Node3D:
+			continue
+		var cx: Transform3D = xf * (c as Node3D).transform
+		var b := AABB()
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh:
+			b = cx * (c as MeshInstance3D).mesh.get_aabb()
+		else:
+			b = _model_box(c as Node3D, cx)
+			if b.size == Vector3.ZERO:
+				continue
+		out = b if first else out.merge(b)
+		first = false
+	return out
+
+
+func set_night_vision(on: bool) -> void:
+	if nv_layer and nv_layer.visible != on:
+		nv_layer.visible = on
+
+
+func _build_night_vision() -> void:
+	nv_layer = CanvasLayer.new()
+	nv_layer.layer = 5
+	nv_layer.visible = false
+	add_child(nv_layer)
+	var r := ColorRect.new()
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
+void fragment() {
+	vec3 c = texture(screen_tex, SCREEN_UV).rgb;
+	float l = dot(c, vec3(0.3, 0.59, 0.11));
+	l = 1.0 - exp(-l * 3.2);
+	float n = fract(sin(dot(floor(SCREEN_UV * vec2(480.0, 270.0)) + floor(TIME * 24.0) * 7.1, vec2(12.9898, 78.233))) * 43758.5453);
+	l = l * 0.92 + (n - 0.5) * 0.07 + 0.03;
+	vec2 d = (SCREEN_UV - 0.5) * vec2(1.5, 1.0);
+	float vig = smoothstep(0.78, 0.42, length(d));
+	float lines = 0.94 + 0.06 * sin(SCREEN_UV.y * 540.0);
+	COLOR = vec4(vec3(0.3, 1.0, 0.4) * l * vig * lines, 1.0);
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	r.material = m
+	nv_layer.add_child(r)
+
+
 func _build() -> void:
+	_build_night_vision()
 	root = Control.new()
 	root.name = "HudRoot"
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -602,17 +849,35 @@ func _build() -> void:
 	# top-right: team
 	team_box = _vbox(4)
 	root.add_child(team_box)
-	_place(team_box, Control.PRESET_TOP_RIGHT, -290, 16, -22, 320)
+	_place(team_box, Control.PRESET_TOP_RIGHT, -290, 84, -22, 388)
+
+	# top-right: a picture of every weapon you own, with its number key; the one in your hands lights up
+	weapon_bar = HBoxContainer.new()
+	weapon_bar.add_theme_constant_override("separation", 4)
+	weapon_bar.alignment = BoxContainer.ALIGNMENT_END
+	weapon_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(weapon_bar)
+	_place(weapon_bar, Control.PRESET_TOP_RIGHT, -520, 12, -22, 72)
+	weapon_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	team_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 	# centre
 	crosshair = Control.new()
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(crosshair)
-	_place(crosshair, Control.PRESET_CENTER, -4, -4, 4, 4)
-	crosshair.draw.connect(func():
-		crosshair.draw_circle(Vector2(4, 4), 2.2, Color(0, 0, 0, 0.6))
-		crosshair.draw_circle(Vector2(4, 4), 1.4, Color(1, 1, 1, 0.85)))
+	_place(crosshair, Control.PRESET_CENTER, -20, -20, 20, 20)
+	crosshair.draw.connect(_draw_crosshair)
+	scope_view = ColorRect.new()
+	scope_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scope_view.visible = false
+	root.add_child(scope_view)
+	scope_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var ssh := Shader.new()
+	ssh.code = SCOPE_SHADER
+	var smat := ShaderMaterial.new()
+	smat.shader = ssh
+	scope_view.material = smat
+	root.move_child(scope_view, 0)   # under everything else on the HUD
 	prompt_label = _label("", 19, TEXT)
 	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(prompt_label)
@@ -820,8 +1085,8 @@ func _build_pause() -> void:
 	cols.add_child(keys)
 	keys.add_child(_label("CONTROLS", 22, ACCENT, false))
 	for line in [["W A S D", "Move"], ["Mouse", "Look"], ["Shift", "Sprint"], ["C", "Crouch / sneak (hide in bushes)"],
-			["Space", "Jump"], ["Left click", "Shoot / swing (hold for bow)"], ["Right click", "Aim down sights"],
-			["R", "Reload"], ["1-4, wheel", "Switch weapon"], ["F", "Flashlight"], ["E", "Talk, open, search, skin, drink, revive"],
+			["Space", "Jump"], ["Left click", "Shoot / swing (hold for bow)"], ["Right click / Q", "Aim (the rifle: its scope). Click again to stop"],
+			["R", "Reload"], ["1-8, wheel", "Switch weapon (its number is under its picture, top right)"], ["F", "Flashlight"], ["N", "Night-vision goggles"], ["E", "Talk, open, search, skin, drink, revive"],
 			["G", "Throw flare"], ["V", "Throw molotov"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["Tab", "Pack, gear and skills"], ["Esc", "This menu"]]:
 		var row := _hbox(10)
 		var k := _label(str(line[0]), 15, ACCENT, false)
@@ -830,6 +1095,7 @@ func _build_pause() -> void:
 		row.add_child(_label(str(line[1]), 15, TEXT, false))
 		keys.add_child(row)
 	v.add_child(_label("PAUSED", 34, ACCENT, false))
+	v.add_child(_label("Cryptid Forest version %s" % GameData.GAME_VERSION, 14, DIM, false))
 	_pause_note = _label("", 14, DIM, false)
 	_pause_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_pause_note.custom_minimum_size = Vector2(480, 0)
@@ -837,6 +1103,14 @@ func _build_pause() -> void:
 	v.add_child(_button("Resume", close_all, true, 480))
 	v.add_child(_slider_row("Mouse sensitivity", 0.0005, 0.006, Settings.mouse_sensitivity, func(x: float):
 		Settings.mouse_sensitivity = x))
+	var hold := CheckBox.new()
+	hold.text = "Hold right click to aim (for a mouse; off = click to zoom in, click again to zoom out)"
+	hold.button_pressed = Settings.hold_to_aim
+	hold.focus_mode = Control.FOCUS_NONE
+	hold.toggled.connect(func(on: bool):
+		Settings.hold_to_aim = on
+		Settings.save())
+	v.add_child(hold)
 	v.add_child(_slider_row("Volume", 0.0, 1.0, Settings.master_volume, func(x: float):
 		Settings.master_volume = x
 		Settings.apply_audio()))
@@ -1194,6 +1468,7 @@ func _update_center(p) -> void:
 	var ui := _open != ""
 	if p == null:
 		crosshair.visible = false
+		scope_view.visible = false
 		prompt_label.visible = false
 		prompt_bar.visible = false
 		hidden_label.visible = false
@@ -1201,7 +1476,13 @@ func _update_center(p) -> void:
 		down_label.visible = false
 		return
 	var downed: bool = bool(_pf(p, "downed", false))
-	crosshair.visible = not ui and not downed and not bool(_pf(p, "ads", false))
+	var scoped: bool = bool(_pf(p, "scoped", false)) and not ui and not downed
+	scope_view.visible = scoped
+	# the crosshair stays up while aiming (it lines up with the sights), except in the scope
+	crosshair.visible = not ui and not downed and not scoped
+	if _hit_t > 0.0:
+		_hit_t -= get_process_delta_time()
+		crosshair.queue_redraw()
 	var it: String = str(_pf(p, "interact_text", ""))
 	prompt_label.visible = it != "" and not ui
 	prompt_label.text = it
@@ -1220,6 +1501,7 @@ func _update_center(p) -> void:
 
 
 func _update_slow(p) -> void:
+	_update_weapon_bar(p)
 	clock_label.text = str(_gcall("clock_text", ""))
 	chapter_label.text = str(_gcall("chapter_title", ""))
 	if p == null:
@@ -1250,7 +1532,7 @@ func _update_slow(p) -> void:
 		status_label.text = ""
 	flare_label.text = "Flares: %d   Molotovs: %d" % [Profile.count("flare"), Profile.count("molotov")]
 	var sp := Profile.skill_points()
-	hint_label.text = "F light   G flare   V molotov   T rock   H heal   TAB pack" + ("   (TAB: you have a skill point!)" if sp > 0 else "")
+	hint_label.text = "F light   " + ("N goggles   " if Profile.count("goggles") > 0 else "") + "G flare   V molotov   T rock   H heal   TAB pack" + ("   (TAB: you have a skill point!)" if sp > 0 else "")
 	hint_label.add_theme_color_override("font_color", ACCENT if sp > 0 else DIM)
 
 
@@ -1626,6 +1908,16 @@ func _rebuild_shop() -> void:
 				not owned and Profile.money >= price, _buy_weapon.bind(str(wid), price))
 			r.tooltip_text = str(w.get("desc", ""))
 			shop_list.add_child(_label("      " + str(w.get("desc", "")), 13, DIM, false))
+		var gear: Array = shop.get("gear", [])
+		if not gear.is_empty():
+			_header(shop_list, "GEAR")
+		for gid in gear:
+			var gi: Dictionary = GameData.ITEMS[gid]
+			var gprice: int = int(gi.get("price", 0))
+			var have := Profile.count(str(gid)) > 0
+			_row(shop_list, str(gi["name"]), "$%d" % gprice, "Owned" if have else _buy_word(gprice),
+				not have and Profile.money >= gprice, _buy_gear.bind(str(gid), gprice))
+			shop_list.add_child(_label("      " + str(gi.get("desc", "")), 13, DIM, false))
 		_header(shop_list, "SUPPLIES")
 		for e in shop["buy"]:
 			var item: String = str(e[0])
@@ -1764,6 +2056,16 @@ func _buy_weapon(wid: String, price: int) -> void:
 	_weapon_key_tip(wid)
 
 
+func _buy_gear(gid: String, price: int) -> void:
+	if Profile.money < price or Profile.count(gid) > 0:
+		return
+	Profile.money -= price
+	Profile.add_item(gid, 1)
+	_after_purchase("Bought %s" % str(GameData.ITEMS[gid]["name"]))
+	if gid == "goggles":
+		message("Press N to put on the night-vision goggles when it's dark.", ACCENT, 6.0)
+
+
 func _buy_armor(aid: String, price: int) -> void:
 	if Profile.money < price:
 		return
@@ -1857,13 +2159,9 @@ func _craft(r: Dictionary) -> void:
 	_dirty = true
 
 
-## Tells you which number key a new weapon is on, or how to put it on one.
+## Tells you the number key of a new weapon (each weapon always has the same one).
 func _weapon_key_tip(wid: String) -> void:
-	var k := Profile.slots.find(wid)
-	if k >= 0:
-		message("Press %d to hold it." % (k + 1), ACCENT, 4.0)
-	else:
-		message("All 4 number keys are full. Press TAB and put it on a key.", ACCENT, 6.0)
+	message("Press %d to hold it. Its number is under its picture at the top right." % GameData.weapon_key(wid), ACCENT, 5.0)
 
 
 # ================================================================ inventory / character
@@ -1905,23 +2203,13 @@ func _rebuild_inventory() -> void:
 	if not any:
 		inv_items.add_child(_label("Your pack is empty.", 15, DIM, false))
 	# --- gear
-	_header(inv_gear, "WEAPONS   (choose a slot 1-4)")
+	_header(inv_gear, "WEAPONS   (press the number to hold one)")
+	var held := str(_gget("local_player", null).weapon_id) if _gget("local_player", null) != null else ""
 	for wid in GameData.WEAPON_ORDER:
 		if not Profile.weapons.has(wid):
 			continue
-		var row := _hbox(4)
-		var l := _label(str(GameData.WEAPONS[wid]["name"]), 16, TEXT, false)
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(l)
-		for i in range(4):
-			var in_slot: bool = i < Profile.slots.size() and str(Profile.slots[i]) == wid
-			var b := _button(str(i + 1), _assign_slot.bind(i, str(wid)), true, 36)
-			if in_slot:
-				b.add_theme_color_override("font_color", ACCENT)
-				b.add_theme_color_override("font_hover_color", ACCENT)
-				b.text = "[%d]" % (i + 1)
-			row.add_child(b)
-		inv_gear.add_child(row)
+		_row(inv_gear, "%d    %s" % [GameData.weapon_key(wid), str(GameData.WEAPONS[wid]["name"])], "",
+			"Holding" if held == wid else "Hold", held != wid, _hold_weapon.bind(str(wid)))
 	inv_gear.add_child(HSeparator.new())
 	_header(inv_gear, "ARMOR")
 	for aid in GameData.ARMOR_ORDER:
@@ -1967,10 +2255,10 @@ func _use_item(id: String) -> void:
 	_dirty = true
 
 
-func _assign_slot(i: int, wid: String) -> void:
-	Profile.set_slot(i, wid)
-	Profile.save_profile()
-	_refresh_player()
+func _hold_weapon(wid: String) -> void:
+	var p = _gget("local_player", null)
+	if p != null and is_instance_valid(p):
+		p.equip_weapon(wid)
 	Sfx.play("ui")
 	_dirty = true
 

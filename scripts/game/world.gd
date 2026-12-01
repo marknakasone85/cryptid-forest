@@ -67,6 +67,34 @@ func _uv(u: float, v: float) -> Vector3:
 	return terrain.from_uv(u, v)
 
 
+## The footbridge: its deck is level with the higher bank (and always clear of the water), and at each
+## end the ground is graded into a gentle path down or up to the deck. The river banks can be steep, so
+## without this the deck could end against a 4 m wall of earth (the playtest found one).
+var _bridge_deck_top := 0.0
+var station_house: Building   # Earl's station house at Big Laurel (the tests walk in through its door)
+
+
+func _plan_bridge(bv: float) -> void:
+	var a := _uv(terrain.river_u(bv) + 10.0, bv)
+	var bb := _uv(terrain.river_u(bv) - 10.0, bv)
+	_bridge_deck_top = maxf(maxf(terrain.height(a.x, a.z), terrain.height(bb.x, bb.z)), Terrain.WATER + 1.5)
+	var mid := (a + bb) * 0.5
+	var span := bb - a
+	span.y = 0.0
+	var half := span.length() * 0.5 + 1.0   # the deck is 2 m longer than the gap between the banks
+	span = span.normalized()
+	for e: float in [-1.0, 1.0]:
+		var start := mid + span * e * half
+		var run := 6.0
+		var hn := 0.0
+		for i in range(4):   # a bigger height difference needs a longer path, which ends on other ground
+			var end := mid + span * e * (half + run)
+			hn = terrain.height(end.x, end.z)
+			# Silas's side stops short of his cabin's foundation (it's ~30 m from the river)
+			run = clampf(absf(hn - _bridge_deck_top) / tan(deg_to_rad(16.0)), 6.0, 14.0 if e > 0.0 else 30.0)
+		terrain.add_ramp(start, mid + span * e * (half + run), _bridge_deck_top - 0.02, hn, 2.0, 3.5)
+
+
 func _plan_layout() -> void:
 	var tv := -150.0
 	town_center = _uv(terrain.river_u(tv) + 60.0, tv)
@@ -83,6 +111,7 @@ func _plan_layout() -> void:
 	silas.y = terrain.add_pad(silas, 9.0, 8.0)
 	locations["silas"] = silas
 	_pad_list.append([silas, 11.0])
+	_plan_bridge(bv)   # after Silas's yard, so the path on his side ends on his flat ground
 	var camp := _uv(150.0, 70.0)
 	camp.y = terrain.add_pad(camp, 9.0, 8.0)
 	locations["hiker_camp"] = camp
@@ -170,9 +199,11 @@ func track_dir(s: float) -> Vector3:
 	return d.normalized() if d.length() > 0.01 else Vector3.FORWARD
 
 
-## The way "left" of the direction of travel (toward the station side: the west bank).
+## The station side of the track: away from the river, where the flat yard is (rail_u - 6).
+## (It used to point at the river, so the station house sat in the riverbank and in about one world
+## in three its door was half buried: nobody could get in to talk to Earl.)
 func track_side(s: float) -> Vector3:
-	return Vector3.UP.cross(track_dir(s)).normalized()
+	return track_dir(s).cross(Vector3.UP).normalized()
 
 
 ## A node at p whose local -Z (front) points along dir.
@@ -273,7 +304,7 @@ func _build_station() -> void:
 	# platform along the coach and flatcar, on the west side
 	var pp := mid + side * 3.55
 	pp.y = ground
-	var plat := _prop_node(pp, track_dir(mid_s))
+	var plat := _prop_node(pp, -track_dir(mid_s))   # the prop puts the track at its local +X
 	if _P:
 		_P.station_platform(plat, 26.0)
 	else:
@@ -285,6 +316,8 @@ func _build_station() -> void:
 		"wall": Color(0.38, 0.3, 0.22), "roof": Color(0.22, 0.12, 0.1)})
 	var inside := st.to_global(Vector3(1.6, 0, -1.3))
 	_npc_place("station", inside, st.door_world())
+	station_house = st
+	locations["station_house"] = st.global_position + Vector3(0, 1.5, 0)   # screenshots and tests
 	# the water tower by the tender, its spout swinging over the track
 	var ws := park_s - 12.0
 	var wpos := track_at(ws) - side * 5.2
@@ -301,11 +334,15 @@ func _build_station() -> void:
 	locations["tower_top"] = tower.to_global(tinfo.get("top", Vector3(0, 10.5, 0)))
 	# an old coal stage across the tracks: three heaps
 	for k in range(3):
-		var cp := track_at(mid_s + 6.0 - k * 7.0) - side * 7.5
+		var ts := track_at(mid_s + 6.0 - k * 7.0)
+		# across the tracks, but never down on the riverbank where the river is close
+		var off := clampf(terrain.river_dist(ts.x, ts.z) - 13.0, 4.5, 7.5)
+		var cp := ts - side * off
 		cp.y = terrain.sample(cp.x, cp.z)
 		_add_spot("coal", cp)
 	for k in range(2):
-		var wp := hp + side * 4.0 + track_dir(mid_s) * (k * 5.0 - 2.5)
+		# one woodpile at each end of the station house, on the flat yard
+		var wp := hp + track_dir(mid_s) * ((k * 2.0 - 1.0) * 6.8)
 		wp.y = terrain.sample(wp.x, wp.z)
 		_add_spot("wood", wp)
 
@@ -644,6 +681,9 @@ static func daylight_at(hour: float) -> float:
 	return 1.0 - smoothstep(18.0, 20.5, hour)
 
 
+var night_vision := false   # the local player wears night-vision goggles: light up the dark
+
+
 func set_time(hour: float, fog_amount: float) -> void:
 	var day := daylight_at(hour)
 	var dusk := clampf(maxf(1.0 - absf(hour - 19.0) / 1.6, 1.0 - absf(hour - 6.4) / 1.3), 0.0, 1.0)
@@ -676,6 +716,13 @@ func set_time(hour: float, fog_amount: float) -> void:
 	sky_mat.set_shader_parameter("horizon", hor)
 	sky_mat.set_shader_parameter("stars", (1.0 - day) * (1.0 - fog_amount))
 	sky_mat.set_shader_parameter("moon", 1.0 if day < 0.05 else 0.0)
+	if night_vision:
+		# the goggles amplify what little light there is: the green screen tint comes from the HUD
+		env.ambient_light_color = Color(0.8, 0.85, 0.8)
+		env.ambient_light_energy = maxf(env.ambient_light_energy, 0.6)
+		env.fog_density *= 0.35
+		env.volumetric_fog_density *= 0.3
+		env.fog_light_color = Color(0.06, 0.08, 0.06)
 
 
 # ------------------------------------------------------------ town
@@ -703,10 +750,12 @@ func _town() -> void:
 	var right := func(v: float) -> Vector3: return _uv(su + 11.5, tv + v)
 	var mae := _add_building("store", left.call(-20.0), across, 12.0, 9.0, 3.4,
 		{"sign": "TOLLIVER'S TRADING POST", "door_x": 0.0, "front_windows": [-3.6, 3.6], "back_windows": [-2.5, 2.5],
-		"side_windows": [0.0], "porch": true, "wall": Color(0.4, 0.27, 0.16)})
+		"side_windows": [0.0], "porch": true, "wall": Color(0.4, 0.27, 0.16),
+		"street_sign": ["FOOD & SUPPLIES", "MAE BUYS FURS & HIDES"], "street_color": Color(0.55, 0.9, 0.45)})
 	var hank := _add_building("gunshop", left.call(2.0), across, 9.0, 8.0, 3.2,
 		{"sign": "PRUITT GUNS & TACKLE", "door_x": 0.0, "front_windows": [-2.6, 2.6], "back_windows": [],
-		"side_windows": [0.0], "porch": true, "wall": Color(0.3, 0.26, 0.22), "light_color": Color(1.0, 0.85, 0.65)})
+		"side_windows": [0.0], "porch": true, "wall": Color(0.3, 0.26, 0.22), "light_color": Color(1.0, 0.85, 0.65),
+		"street_sign": ["GUNS & AMMO", "MOLOTOVS  ·  GOGGLES"], "street_color": Color(0.95, 0.4, 0.3)})
 	var office := _add_building("office", left.call(22.0), across, 9.0, 7.0, 3.0,
 		{"sign": "SHERIFF", "door_x": 0.0, "front_windows": [-2.6, 2.6], "porch": true, "wall": Color(0.42, 0.36, 0.3)})
 	var house_a := _add_building("house", right.call(-14.0), -across, 8.0, 7.0, 2.9,
@@ -716,6 +765,13 @@ func _town() -> void:
 		{"door_x": 1.6, "front_windows": [-1.5], "porch": true, "wall": Color(0.34, 0.25, 0.2)})
 	town_spawn = office.to_global(Vector3(0, 0.2, office.d * 0.5 + 4.0))
 	town_spawn.y = terrain.sample(town_spawn.x, town_spawn.z) + 0.3
+	# places in front of and inside the two shops (screenshots and tests)
+	for sh in [["gunshop", hank], ["store", mae]]:
+		var b: Building = sh[1]
+		locations[str(sh[0]) + "_street"] = b.to_global(Vector3(-b.w * 0.15, 0.0, b.d * 0.5 + 9.0))
+		locations[str(sh[0]) + "_front"] = b.to_global(Vector3(0.0, 2.0, b.d * 0.5))
+		locations[str(sh[0]) + "_inside"] = b.to_global(Vector3(-0.8, 0.0, b.d * 0.5 - 0.8))
+		locations[str(sh[0]) + "_wall"] = b.to_global(Vector3(0.0, 1.3, -b.d * 0.5))
 	_spawn_npc("mae", mae.npc_world(), mae.global_rotation.y)
 	_spawn_npc("hank", hank.npc_world(), hank.global_rotation.y)
 	_spawn_npc("sheriff", office.npc_world(), office.global_rotation.y)
@@ -789,7 +845,7 @@ func _town() -> void:
 	bridge.collision_layer = GameData.L_WORLD
 	add_child(bridge)
 	var mid := (a + bb) * 0.5
-	mid.y = maxf(a.y, bb.y) - 0.15
+	mid.y = _bridge_deck_top - 0.1   # planned with the ground graded to meet it (see _plan_bridge)
 	bridge.global_position = mid
 	bridge.rotation.y = _face_yaw(bb - a)
 	var len := a.distance_to(bb) + 2.0
@@ -808,16 +864,35 @@ func _town() -> void:
 		rcs.shape = rbs
 		rcs.position = Vector3(sx, 0.5, 0)
 		bridge.add_child(rcs)
-	# ramps so you can walk up onto the bridge from either bank
+	# A ramp at each end, from the deck straight down (or up) to the real ground on that bank. The banks
+	# aren't the same height and the deck is level with the higher one, so each ramp is fitted to its own
+	# bank. (They used to be fixed and tilted the wrong way: the deck ended in a step nobody could climb.)
+	var span := (bb - a)
+	span.y = 0.0
+	span = span.normalized()
 	for e: float in [-1.0, 1.0]:
+		var run := 3.5
+		var rise := 0.0
+		for i in range(3):   # a steeper bank needs a longer ramp, which lands on different ground
+			var outer := mid + span * e * (len * 0.5 + run)
+			rise = terrain.sample(outer.x, outer.z) + 0.03 - (mid.y + 0.1)
+			run = clampf(absf(rise) / tan(deg_to_rad(26.0)), 3.5, 9.0)
+		var slope := atan2(rise, run)
+		var ramp_len := sqrt(run * run + rise * rise) + 0.4
+		var rot := Vector3(-e * slope, 0.0, 0.0)
+		var normal := Basis.from_euler(rot) * Vector3.UP
+		# centre of the ramp's top surface, then half its thickness down
+		var top := Vector3(0.0, 0.1 + rise * 0.5, e * (len * 0.5 + run * 0.5))
 		var ramp := CollisionShape3D.new()
 		var rb := BoxShape3D.new()
-		rb.size = Vector3(2.4, 0.2, 3.0)
+		rb.size = Vector3(2.4, 0.2, ramp_len)
 		ramp.shape = rb
-		ramp.position = Vector3(0, -0.45, e * (len * 0.5 + 1.2))
-		ramp.rotation.x = -e * 0.3
+		ramp.position = top - normal * 0.1
+		ramp.rotation = rot
 		bridge.add_child(ramp)
-		Mats.box(bridge, Vector3(2.4, 0.2, 3.0), ramp.position, Mats.wood(Color(0.33, 0.24, 0.16)), ramp.rotation)
+		Mats.box(bridge, Vector3(2.4, 0.2, ramp_len), ramp.position, Mats.wood(Color(0.33, 0.24, 0.16)), ramp.rotation)
+	locations["bridge_a"] = mid + span * -(len * 0.5 + 6.0)   # just off each end, on the ground (for tests)
+	locations["bridge_b"] = mid + span * (len * 0.5 + 6.0)
 
 
 func _lamp(p: Vector3) -> void:
@@ -1302,10 +1377,18 @@ func _scatter_spots() -> void:
 		if bl.has_workbench:
 			_add_spot("crate", bl.supply_world())
 	for k in range(5):
-		var p := town_center + _uv(rng.randf_range(-30.0, 30.0), 0.0) + _uv(0.0, rng.randf_range(-40.0, 40.0)) - _uv(0.0, 0.0)
-		p += _uv(26.0 if k % 2 == 0 else -26.0, 0.0) - _uv(0.0, 0.0)
-		p.y = terrain.sample(p.x, p.z)
-		_add_spot("scrap", p)
+		# junk piles round the edge of town, never inside or right against a building (one could land
+		# inside the Boarding House, by its workbench, so E searched the junk instead of opening the bench)
+		var p := Vector3.INF
+		for attempt in range(25):
+			var q := town_center + _uv(rng.randf_range(-30.0, 30.0), 0.0) + _uv(0.0, rng.randf_range(-40.0, 40.0)) - _uv(0.0, 0.0)
+			q += _uv(26.0 if k % 2 == 0 else -26.0, 0.0) - _uv(0.0, 0.0)
+			q.y = terrain.sample(q.x, q.z)
+			if _clear_of_buildings(q, 2.0):
+				p = q
+				break
+		if p != Vector3.INF:
+			_add_spot("scrap", p)
 	var c: Vector3 = locations["hiker_camp"]
 	_add_spot("journal", Vector3(c.x - 0.5, terrain.sample(c.x - 0.5, c.z + 1.6), c.z + 1.6))
 
@@ -1325,6 +1408,16 @@ func _river_sounds() -> void:
 # ------------------------------------------------------------ queries
 func in_town(p: Vector3, margin: float = 0.0) -> bool:
 	return Vector2(p.x, p.z).distance_to(Vector2(town_center.x, town_center.z)) < TOWN_RADIUS + margin
+
+
+## True if p is at least `margin` metres outside every building's walls.
+func _clear_of_buildings(p: Vector3, margin: float) -> bool:
+	for b in buildings:
+		var bl: Building = b
+		var lp := bl.to_local(p)
+		if absf(lp.x) < bl.w * 0.5 + margin and absf(lp.z) < bl.d * 0.5 + margin:
+			return false
+	return true
 
 
 func building_at(p: Vector3) -> Building:

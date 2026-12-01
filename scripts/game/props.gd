@@ -1414,6 +1414,12 @@ static func station_platform(parent: Node3D, length: float) -> Dictionary:
 	b.cyl(iron, 0.025, 0.025, 0.95, Vector3(sx - 0.85, 0.475, ln * 0.5 + 0.75), Vector3.ZERO, 6)
 	var run := 1.0
 	_shape(sb, Vector3(1.6, 0.06, sqrt(h * h + run * run)), Vector3(sx, h * 0.5 - 0.03, ln * 0.5 + run * 0.5), Vector3(atan2(h, run), 0, 0))
+	# and the same off the -Z end (by the engine, where the yellow light leads). Mirrored, so the
+	# ramp's tilt is the opposite sign: it has to go DOWN away from the platform.
+	for k in range(2):
+		var top := h - (k + 1) * 0.3
+		b.box(deck, Vector3(1.6, top, 0.36), Vector3(sx, top * 0.5, -(ln * 0.5 + k * 0.36 + 0.18)))
+	_shape(sb, Vector3(1.6, 0.06, sqrt(h * h + run * run)), Vector3(sx, h * 0.5 - 0.03, -(ln * 0.5 + run * 0.5)), Vector3(-atan2(h, run), 0, 0))
 	# station name board on two posts, readable from both sides
 	var sgx := -0.9
 	for z: float in [-1.6, 1.6]:

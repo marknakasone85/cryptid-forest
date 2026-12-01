@@ -43,10 +43,11 @@ Each player's character (level, skills, money, gear, inventory) is saved on thei
 | C | Crouch (quieter, harder to spot; crouch in thick brush to hide) |
 | Space | Jump |
 | Left mouse | Fire / swing (hold longer to shoot the bow harder) |
-| Right mouse | Aim down the sights |
+| Right click (two-finger click on a trackpad) or Q | Aim: click once to zoom in (the rifle: its 4x scope), then shoot with a normal click; click again to zoom out. Mouse players can choose "Hold right click to aim" in Settings |
 | R | Reload |
-| 1-4, mouse wheel | Weapon slots |
+| 1-8, mouse wheel | Weapons. Each one always has the same number, shown under its picture at the top right: 1 knife, 2 hatchet, 3 spear, 4 torch, 5 revolver, 6 shotgun, 7 rifle, 8 bow. The wheel goes through the ones you own |
 | F | Flashlight (swaps in a fresh battery when it's dead) |
+| N | Night-vision goggles, if you bought them ($200 at Hank's): a green view that sees in the dark, no light needed |
 | E | Interact: talk, open doors, search, skin a kill, sleep in a bed, drink from the creek, revive a friend, load the train. Tap it once: the bar fills by itself while you stay close |
 | G | Throw a road flare (fire: monsters keep away) |
 | V | Throw a molotov (sets monsters and dry brush alight) |
@@ -116,8 +117,9 @@ the main campaign.
   flare, or stay near the town's lights and lit signal fires.
 - **Fool the big ones.** They hunt by sight, sound and scent. Turn your light off, crouch, hide in the
   rhododendron thickets, throw a rock, or wade through the river to break your scent trail.
-- **Buildings are safe.** Monsters never come inside, but they'll press their faces to the glass,
-  scratch at the door and pound on the roof.
+- **Buildings and the town are safe.** Monsters never come inside, but they'll press their faces to the
+  glass, scratch at the door and pound on the roof. At night they gather at the edge of town: step out
+  to hunt them for the Sheriff's reward.
 - If you go down, a friend can revive you. If not, you'll wake up back in town, a little poorer.
 
 ## Project layout
@@ -142,7 +144,7 @@ Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
 `--solo` (host and start), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
 save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0|wreck|station|mine|farm|tunnel`,
 `--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
-`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--exit-after=S`, `--seed=N`.
+`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--goggles` (start with night-vision goggles on), `--face=<place>` (start looking at a place, for screenshots), `--pt-features` (with `--playthrough`: skip the story, only check the features and the shooting range), `--pt-walk` (only walk over the footbridge and into the station house), `--exact` (with `--teleport`: right on the spot), `--census` (the player stands still and can't be hurt; prints how many monsters spawned, came within 45 m and within 12 m each game hour, then quits at `--census-until=H`, default 23), `--day=N`, `--exit-after=S`, `--seed=N`.
 
 ## License
 

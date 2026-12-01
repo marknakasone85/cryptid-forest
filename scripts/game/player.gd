@@ -38,9 +38,14 @@ var stamina := 100.0
 var stamina_max := 100.0
 var battery := 100.0
 var flashlight_on := false
+var goggles_on := false   # night vision: only on this computer's screen
 var crouching := false
 var sprinting := false
 var ads := false
+var aim_toggled := false   # aiming switched on by a click (or Q), until the next click
+var scoped := false     # looking through the rifle scope: the HUD draws the scope, the gun model hides
+var _fire_buf := 0.0    # a click a moment too early still fires as soon as the gun is ready
+var _reload_more := false   # the shotgun goes back to loading shells after a shot that cut a reload short
 var hidden := false
 var in_water := false
 var in_building := false
@@ -253,15 +258,13 @@ func refresh_loadout() -> void:
 	max_hp = GameData.max_hp(summary)
 	stamina_max = GameData.stamina_max(summary)
 	hp = minf(hp, max_hp)
-	if not Profile.weapons.has(weapon_id) or not Profile.slots.has(weapon_id):
+	if not Profile.weapons.has(weapon_id):
 		weapon_id = ""
-		for i in range(4):
-			if str(Profile.slots[i]) != "":
-				equip_slot(i)
-				break
+		var owned := owned_weapons()
+		if not owned.is_empty():
+			_set_weapon(owned[0])
 	else:
 		# Same weapon still equipped: refresh counts without rebuilding it (keeps a reload or aim going).
-		slot = maxi(0, Profile.slots.find(weapon_id))
 		if vm.is_empty():
 			var cur := weapon_id
 			weapon_id = ""
@@ -271,20 +274,37 @@ func refresh_loadout() -> void:
 	Net.update_my_summary()
 
 
-func equip_slot(i: int) -> void:
-	var id := str(Profile.slots[i])
-	if id == "" or not Profile.weapons.has(id):
-		return
-	slot = i
+## The weapons you own, in number-key order (the weapon bar at the top right shows the same).
+func owned_weapons() -> Array[String]:
+	var out: Array[String] = []
+	for w in GameData.WEAPON_ORDER:
+		if Profile.weapons.has(w):
+			out.append(str(w))
+	return out
+
+
+func equip_weapon(id: String) -> bool:
+	if not Profile.weapons.has(id):
+		return false
 	_set_weapon(id)
+	return true
+
+
+## Number key i+1: always the same weapon (1 knife ... 5 revolver ... 8 bow).
+func equip_slot(i: int) -> void:
+	if i < 0 or i >= GameData.WEAPON_ORDER.size():
+		return
+	var id := str(GameData.WEAPON_ORDER[i])
+	if not equip_weapon(id) and is_local:
+		game.hud.message("You don't have the %s yet." % str(GameData.WEAPONS[id]["name"]), Color(1, 0.7, 0.4), 2.5)
 
 
 func _cycle_weapon(dir: int) -> void:
-	for k in range(1, 5):
-		var i := posmod(slot + dir * k, 4)
-		if str(Profile.slots[i]) != "":
-			equip_slot(i)
-			return
+	var owned := owned_weapons()
+	if owned.is_empty():
+		return
+	var i := owned.find(weapon_id)
+	_set_weapon(owned[posmod((i if i >= 0 else 0) + dir, owned.size())])
 
 
 func _set_weapon(id: String) -> void:
@@ -292,7 +312,10 @@ func _set_weapon(id: String) -> void:
 		return
 	weapon_id = id
 	ads = false
+	aim_toggled = false
 	reloading = false
+	_fire_buf = 0.0
+	_reload_more = false
 	draw_t = 0.0
 	swing_t = 1.0
 	if vm.has("root"):
@@ -407,6 +430,7 @@ func _local_physics(delta: float) -> void:
 	var act := _can_act()
 	fire_cd -= delta
 	cycle_t -= delta
+	_fire_buf -= delta
 	rock_cd -= delta
 	stamina_lock -= delta
 	# menus (while a panel is open the HUD handles Esc / Tab itself)
@@ -482,6 +506,8 @@ func _local_physics(delta: float) -> void:
 		_weapons(delta)
 		if Input.is_action_just_pressed("flashlight"):
 			_toggle_flashlight()
+		if Input.is_action_just_pressed("night_vision"):
+			_toggle_goggles()
 		if Input.is_action_just_pressed("throw_flare"):
 			_throw_flare()
 		if Input.is_action_just_pressed("throw_rock"):
@@ -490,7 +516,7 @@ func _local_physics(delta: float) -> void:
 			_throw_molotov()
 		if Input.is_action_just_pressed("quick_heal"):
 			_quick_heal()
-		for i in range(4):
+		for i in range(GameData.WEAPON_ORDER.size()):
 			if Input.is_action_just_pressed("slot_%d" % (i + 1)):
 				equip_slot(i)
 		if Input.is_action_just_pressed("next_weapon"):
@@ -500,6 +526,8 @@ func _local_physics(delta: float) -> void:
 	else:
 		ads = false
 		draw_t = 0.0
+		_fire_buf = 0.0   # a click made just before a menu opened (or you went down) doesn't fire later
+		aim_toggled = false
 	_interaction(delta, act)
 	_footsteps(delta)
 	# network
@@ -593,6 +621,10 @@ func _survival(delta: float) -> void:
 			battery = 0.0
 			flashlight_on = false
 			game.hud.message("Flashlight battery is dead. Press F with spare batteries to swap.", Color(1, 0.7, 0.4))
+	if goggles_on and is_local and (downed or game.daylight > 0.55):
+		set_goggles(false)
+		if not downed:
+			game.hud.message("It's light now. You take off the night-vision goggles.", Color(0.6, 0.95, 0.55))
 	torch_lit = weapon_id == "torch" and not downed
 	if torch_lit:
 		Profile.torch_burn -= delta
@@ -625,6 +657,22 @@ func _survival(delta: float) -> void:
 		bleed -= delta
 		if bleed <= 0.0:
 			_black_out()
+
+
+func _toggle_goggles() -> void:
+	if Profile.count("goggles") <= 0:
+		game.hud.message("You don't have night-vision goggles. Hank sells them for $200.", Color(1, 0.7, 0.4))
+		return
+	if not goggles_on and game.daylight > 0.55:
+		game.hud.message("It's too bright for night vision. Put them on when it gets dark.", Color(1, 0.7, 0.4))
+		return
+	set_goggles(not goggles_on)
+
+
+func set_goggles(on: bool) -> void:
+	goggles_on = on
+	Sfx.play("click", -6.0, 1.5 if on else 1.2)
+	game.refresh_night_vision()
 
 
 func _toggle_flashlight() -> void:
@@ -671,25 +719,40 @@ func _weapons(delta: float) -> void:
 	if w.is_empty():
 		return
 	var kind := str(w["kind"])
-	ads = Input.is_action_pressed("aim") and (kind == "gun" or kind == "bow") and not sprinting and not reloading
+	# Right click (two fingers on a trackpad) or Q: zoom in, and again to zoom out. Holding is a setting.
+	if Input.is_action_just_pressed("aim_toggle") or (Input.is_action_just_pressed("aim") and not Settings.hold_to_aim):
+		aim_toggled = not aim_toggled
+	if sprinting:
+		aim_toggled = false
+	var want_aim := aim_toggled or (Settings.hold_to_aim and Input.is_action_pressed("aim"))
+	ads = want_aim and (kind == "gun" or kind == "bow") and not sprinting and not reloading
 	match kind:
 		"gun":
+			# Kids click fast: remember a click for a moment, so one made while the pump or bolt is still
+			# working (or a shell is going in) fires the instant the gun is ready instead of being lost.
+			if Input.is_action_just_pressed("fire"):
+				_fire_buf = 0.35
 			if reloading:
 				reload_t -= delta
 				if reload_t <= 0.0:
 					_reload_step(w)
-				if Input.is_action_just_pressed("fire") and bool(w.get("reload_each", false)) and mag > 0:
-					reloading = false   # stop loading shells and shoot on the same click
-					if fire_cd <= 0.0 and cycle_t <= 0.0:
-						_shoot(w)
-			elif Input.is_action_just_pressed("fire") and fire_cd <= 0.0 and cycle_t <= 0.0:
+				if _fire_buf > 0.0 and bool(w.get("reload_each", false)) and mag > 0:
+					reloading = false   # stop loading shells and shoot; loading carries on after the shot
+					_reload_more = true
+			if not reloading and _fire_buf > 0.0 and fire_cd <= 0.0 and cycle_t <= 0.0:
+				_fire_buf = 0.0
 				if mag > 0:
 					_shoot(w)
+				elif reserve > 0:
+					_start_reload(w)   # empty: start loading straight away, no wasted click
 				else:
 					Sfx.play("empty", -4.0)
 					fire_cd = 0.25
-					if reserve > 0:
-						_start_reload(w)
+					game.hud.message("Out of ammo for the %s. Hank sells it." % str(w["name"]), Color(1, 0.7, 0.4), 3.0)
+			# empty after a shot, or a shell reload was cut short: carry on loading by itself
+			if not reloading and fire_cd <= 0.0 and cycle_t <= 0.0 and _fire_buf <= 0.0 and reserve > 0 \
+					and (mag == 0 or (_reload_more and mag < int(w["mag"]))):
+				_start_reload(w)
 			if Input.is_action_just_pressed("reload") and not reloading and mag < int(w["mag"]) and reserve > 0:
 				_start_reload(w)
 		"bow":
@@ -698,8 +761,8 @@ func _weapons(delta: float) -> void:
 			if Input.is_action_pressed("fire") and reserve > 0 and fire_cd <= 0.0:
 				draw_t = minf(draw_t + delta, float(w["draw_time"]) * 1.4)
 			elif draw_t > 0.0:
-				# a quick click still shoots (weakly) so the bow never feels broken
-				_shoot(w, clampf(draw_t / float(w["draw_time"]), 0.3, 1.0))
+				# a quick click still shoots (a bit weaker) so the bow never feels broken
+				_shoot(w, clampf(draw_t / float(w["draw_time"]), 0.55, 1.0))
 				if draw_t < 0.4 and not _bow_tip:
 					_bow_tip = true
 					game.hud.message("Tip: hold the mouse button longer to shoot the bow harder.", Color(0.85, 0.85, 0.8), 5.0)
@@ -713,6 +776,7 @@ func _weapons(delta: float) -> void:
 
 func _start_reload(w: Dictionary) -> void:
 	reloading = true
+	_reload_more = false
 	ads = false
 	if bool(w.get("reload_each", false)):
 		reload_t = float(w["reload"])
@@ -766,12 +830,15 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 		cycle_t = 1.05
 		get_tree().create_timer(0.35).timeout.connect(func() -> void: Sfx.play("bolt", -4.0))
 	var marks := Profile.skill_rank("marksman")
+	var easy := game.diff_id == "easy"
 	var spread := float(w["ads_spread"] if ads else w["hip_spread"])
-	if move_vel.length() > 2.0:
+	if move_vel.length() > 2.0 and not easy:
 		spread *= 1.7
 	if not is_on_floor() and not riding:
 		spread *= 2.0
 	spread *= 1.0 - 0.1 * marks
+	if easy:
+		spread *= 0.5
 	var origin := camera.global_position
 	var b := camera.global_basis
 	var dmg := float(w["damage"]) * (1.0 + 0.12 * marks) * power
@@ -779,22 +846,32 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 	var ends: Array = []
 	var space := get_world_3d().direct_space_state
 	var range_m := float(w["range"]) * (0.5 + 0.5 * power)
+	# Easy: a shot that's nearly on a creature goes to it (a few degrees, more up close)
+	var fwd := _assist(origin, -b.z, range_m, 3.5) if easy else -b.z
+	var right := fwd.cross(b.y).normalized()
+	var up := right.cross(fwd).normalized()
+	var lethal := false
 	for i in range(int(w["pellets"])):
-		var dir := (-b.z + b.x * rng.randf_range(-spread, spread) + b.y * rng.randf_range(-spread, spread)).normalized()
+		var dir := (fwd + right * rng.randf_range(-spread, spread) + up * rng.randf_range(-spread, spread)).normalized()
 		var to := origin + dir * range_m
 		var q := PhysicsRayQueryParameters3D.create(origin, to, GameData.L_WORLD | GameData.L_CREATURE | GameData.L_DOOR)
 		q.exclude = [get_rid()]
+		q.collide_with_areas = true   # the head hitboxes of four-legged animals
 		var hit := space.intersect_ray(q)
 		var end := to
 		if not hit.is_empty():
 			end = hit["position"]
 			var col: Object = hit["collider"]
+			if col is Area3D:
+				col = (col as Area3D).get_meta("creature", null)
 			if col is Creature:
 				var c := col as Creature
 				var falloff := 1.0
 				if weapon_id == "shotgun":
 					falloff = clampf(1.3 - origin.distance_to(end) / 25.0, 0.25, 1.0)
 				hits[c.cid] = float(hits.get(c.cid, 0.0)) + dmg * falloff
+				if float(hits[c.cid]) >= c.hp:
+					lethal = true
 				if i < 3:
 					Mats.gore(game, end, dir, 0.9)
 			elif i < 3:
@@ -804,10 +881,11 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 		game.request_hit(int(cid), float(hits[cid]), false, -b.z)
 	if not hits.is_empty():
 		Sfx.play("hit", -9.0, rng.randf_range(1.1, 1.3))
-	var kick := float(w["recoil"]) * (0.6 if ads else 1.0) * (1.0 - 0.15 * marks)
+		game.hud.hit_marker(lethal)
+	var kick := float(w["recoil"]) * (0.6 if ads else 1.0) * (1.0 - 0.15 * marks) * (0.5 if scoped else 1.0)
 	pitch = clampf(pitch + kick, -1.45, 1.45)
-	yaw += rng.randf_range(-0.35, 0.35) * kick
-	recoil_return += kick * 0.55
+	yaw += rng.randf_range(-0.35, 0.35) * kick * (0.3 if scoped else 1.0)
+	recoil_return += kick * (1.0 if scoped else 0.55)   # the scope settles back on the target
 	recoil_vis = 1.0
 	shake = minf(1.0, shake + kick * 1.5)
 	var muzzle: Vector3 = (vm["muzzle"] as Node3D).global_position
@@ -820,6 +898,33 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 		Mats.tracer(game, muzzle, ends[i])
 	game.make_noise(global_position, float(w["noise"]))
 	_shot_fx.rpc(muzzle, ends.slice(0, 3), weapon_id)
+
+
+## Easy mode aim help: if the aim is within `deg` degrees of a creature it can see (a wider cone up
+## close, so a squirrel at your feet counts), aim at that creature's middle instead.
+func _assist(origin: Vector3, fwd: Vector3, range_m: float, deg: float) -> Vector3:
+	var best := fwd
+	var best_ang := INF
+	var space := get_world_3d().direct_space_state
+	for cid in game.creatures:
+		var c: Creature = game.creatures[cid]
+		if not is_instance_valid(c) or c.state == Creature.DEAD:
+			continue
+		var pt := c.global_position + Vector3.UP * float(c.cfg.get("height", 1.0)) * 0.5
+		var to := pt - origin
+		var d := to.length()
+		if d < 0.3 or d > range_m:
+			continue
+		var ang := fwd.angle_to(to / d)
+		if ang > maxf(deg_to_rad(deg), atan2(0.45, d)) or ang >= best_ang:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(origin, pt, GameData.L_WORLD | GameData.L_DOOR)
+		q.exclude = [get_rid()]
+		if not space.intersect_ray(q).is_empty():
+			continue   # behind a tree or a wall
+		best_ang = ang
+		best = to / d
+	return best
 
 
 func _muzzle_flash(at: Vector3) -> void:
@@ -839,19 +944,28 @@ func _melee(w: Dictionary) -> void:
 	_melee_fx.rpc()
 	var dmg := float(w["damage"]) * (1.0 + 0.12 * Profile.skill_rank("marksman"))
 	var is_fire := weapon_id == "torch"
-	var reach := float(w["range"])
+	var reach := float(w["range"]) + 0.4   # from eye height: a squirrel by your feet is ~2 m away
 	get_tree().create_timer(0.12).timeout.connect(func() -> void:
 		if not is_instance_valid(self) or camera == null:
 			return
 		var space := get_world_3d().direct_space_state
 		var origin := camera.global_position
+		var fwd := -camera.global_basis.z
+		if game.diff_id == "easy":
+			fwd = _assist(origin, fwd, reach, 14.0)
+		var basis_f := Basis.looking_at(fwd, Vector3.UP) if absf(fwd.y) < 0.99 else camera.global_basis
 		for ang: float in [0.0, -0.2, 0.2]:
-			var dir := (camera.global_basis * Vector3(sin(ang), 0.0, -cos(ang))).normalized()
+			var dir := (basis_f * Vector3(sin(ang), 0.0, -cos(ang))).normalized()
 			var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * reach, GameData.L_WORLD | GameData.L_CREATURE)
 			q.exclude = [get_rid()]
+			q.collide_with_areas = true
 			var hit := space.intersect_ray(q)
-			if not hit.is_empty() and hit["collider"] is Creature:
-				var c: Creature = hit["collider"]
+			var col: Object = null if hit.is_empty() else hit["collider"]
+			if col is Area3D:
+				col = (col as Area3D).get_meta("creature", null)
+			if col is Creature:
+				var c: Creature = col
+				game.hud.hit_marker(dmg >= c.hp)
 				game.request_hit(c.cid, dmg, is_fire, dir)
 				Sfx.play("hit", -2.0, rng.randf_range(0.9, 1.1))
 				Mats.gore(game, hit["position"], dir, 0.8)
@@ -1326,6 +1440,9 @@ func _local_view(delta: float) -> void:
 	elif sprinting:
 		fov = 81.0
 	camera.fov = lerpf(camera.fov, fov, 1.0 - exp(-12.0 * delta))
+	# The rifle's scope: once zoomed in, the HUD draws the scope and the gun model hides (its eyepiece
+	# would otherwise sit right on the camera and fill the screen with dark metal).
+	scoped = ads and bool(w.get("scope", false)) and camera.fov < 40.0
 	shake = maxf(0.0, shake - delta * 1.8)
 	camera.h_offset = rng.randf_range(-1.0, 1.0) * shake * 0.04
 	camera.v_offset = rng.randf_range(-1.0, 1.0) * shake * 0.04
@@ -1390,5 +1507,6 @@ func _viewmodel(delta: float, w: Dictionary, hspeed: float) -> void:
 	pos += Vector3(sway.x + cos(bob_t) * 0.012 * bob, -sway.y + absf(sin(bob_t)) * 0.012 * bob, 0.0)
 	vm_root.position = vm_root.position.lerp(pos, 1.0 - exp(-16.0 * delta))
 	vm_root.rotation = vm_root.rotation.lerp(rot, 1.0 - exp(-14.0 * delta))
+	vm_root.visible = not scoped
 	if weapon_id == "torch" and vm["root"].has_meta("fire"):
 		Mats.flicker(vm["root"].get_meta("fire"), Time.get_ticks_msec() * 0.001, clampf(torch_burn / 30.0, 0.4, 1.0))

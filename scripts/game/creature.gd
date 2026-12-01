@@ -39,6 +39,8 @@ var goal := Vector3.ZERO
 var want_speed := 0.0
 var face_point := Vector3.INF
 var target_id := 0
+var head_hit: Area3D   # four-legged animals: the head, for shots
+var seek_id := 0   # a night prowler walks toward this player until someone is close enough to chase
 var awareness := {}
 var last_known := Vector3.ZERO
 var last_seen_t := -100.0
@@ -125,6 +127,55 @@ func setup(id: int, kind: String, g: Game, hp_mult: float) -> void:
 	voice_cd = randf_range(3.0, 12.0)
 
 
+## A deer's or a bear's head sticks out past its upright capsule, so shots at the head went straight
+## through. An Area3D on the head (shots look for areas; walking and other rays don't) fixes that.
+func _add_head_hitbox() -> void:
+	if str(rig.get("kind", "")) != "quad" or not rig.has("head"):
+		return
+	var head: Node3D = rig["head"]
+	var box := _mesh_box(head, Transform3D.IDENTITY)
+	if box.size == Vector3.ZERO:
+		return
+	head_hit = Area3D.new()
+	head_hit.name = "HeadHit"
+	head_hit.collision_layer = GameData.L_CREATURE
+	head_hit.collision_mask = 0
+	head_hit.monitoring = false
+	head_hit.set_meta("creature", self)
+	var cs := CollisionShape3D.new()
+	var sh := SphereShape3D.new()
+	sh.radius = maxf(0.08, maxf(box.size.x, maxf(box.size.y, box.size.z)) * 0.55)
+	cs.shape = sh
+	cs.position = box.get_center()
+	head_hit.add_child(cs)
+	head.add_child(head_hit)
+
+
+static func _mesh_box(n: Node3D, xf: Transform3D) -> AABB:
+	var out := AABB()
+	var first := true
+	for c in n.get_children():
+		if not c is Node3D:
+			continue
+		var cx: Transform3D = xf * (c as Node3D).transform
+		var b := AABB()
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh:
+			b = cx * (c as MeshInstance3D).mesh.get_aabb()
+		else:
+			b = _mesh_box(c as Node3D, cx)
+			if b.size == Vector3.ZERO:
+				continue
+		out = b if first else out.merge(b)
+		first = false
+	return out
+
+
+func _hitbox_off() -> void:
+	collision_layer = 0   # bodies don't soak up bullets or swings meant for the monster behind them
+	if head_hit:
+		head_hit.collision_layer = 0
+
+
 func _ready() -> void:
 	collision_layer = GameData.L_CREATURE
 	collision_mask = GameData.L_WORLD | GameData.L_BARRIER | GameData.L_GLASS | GameData.L_DOOR
@@ -141,6 +192,7 @@ func _ready() -> void:
 	rig = Models.creature(type)
 	model = rig["root"]
 	add_child(model)
+	_add_head_hitbox()
 	net_pos = global_position
 	prev_pos = global_position
 	last_pos = global_position
@@ -325,7 +377,8 @@ func _think_pack() -> void:
 		return
 	var d := p.global_position.distance_to(global_position)
 	if d > float(cfg["aggro"]) * 1.6:
-		_wander_tick(10.0, 30.0)
+		if not _seek():
+			_wander_tick(10.0, 30.0)
 		return
 	target_id = p.peer_id
 	if p.in_building:
@@ -346,6 +399,19 @@ func _think_pack() -> void:
 		_set_state(CHASE, 25.0)
 		if group == "small_monster":
 			_event("cackle")
+
+
+## Night prowlers walk to the edge of town toward the player they were sent after. Once that player
+## leaves town they give up and go back to wandering, so they don't track anyone through the woods.
+func _seek() -> bool:
+	var sp: Player = game.players.get(seek_id)
+	if sp == null or not sp.alive() or not game.world.in_town(sp.global_position, 12.0):
+		seek_id = 0
+		return false
+	if state != WANDER:
+		_set_state(WANDER, 8.0)
+	goal = sp.global_position
+	return true
 
 
 func _wander_tick(rmin: float, rmax: float) -> void:
@@ -952,7 +1018,7 @@ func _die(attacker: int) -> void:
 	harass = {}
 	leap = {}
 	pose = POSE_DEAD
-	collision_layer = 0   # bodies don't soak up bullets or swings meant for the monster behind them
+	_hitbox_off()
 	_event("die")
 	game.on_creature_died(self, attacker)
 
@@ -974,7 +1040,7 @@ func apply_net(pos: Vector3, y: float, s: int, flags: int) -> void:
 	net_yaw = y
 	if s == DEAD and state != DEAD:
 		pose = POSE_DEAD
-		collision_layer = 0   # clients raycast against their own copy
+		_hitbox_off()   # clients raycast against their own copy
 	state = s
 	lit = flags & 1 != 0
 	burning = flags & 16 != 0

@@ -158,21 +158,37 @@ func raw_height(x: float, z: float) -> float:
 	# side hollows cut down into the ridges
 	var hollow := (1.0 - absf(hills.get_noise_2d(uv.y * 0.6 + 400.0, au * 0.15))) * 14.0 * smoothstep(40.0, 120.0, au)
 	var h := 3.4 + valley + mountains + hl - hollow * 0.6 + detail.get_noise_2d(x, z) * 0.6
-	var edge := maxf(absf(x), absf(z))
-	h += 75.0 * smoothstep(SIZE * 0.5 - 48.0, SIZE * 0.5 - 4.0, edge)
+	h += _edge_rise(x, z)
 	return h
+
+
+## The steep wall round the edge of the map (part of the natural ground).
+func _edge_rise(x: float, z: float) -> float:
+	return 75.0 * smoothstep(SIZE * 0.5 - 48.0, SIZE * 0.5 - 4.0, maxf(absf(x), absf(z)))
+
+
+## Flat areas never lower the edge wall: near the edge, keep at least the natural ground.
+func _edge_wall(x: float, z: float, h: float) -> float:
+	return raw_height(x, z) if _edge_rise(x, z) > 0.0 else h
 
 
 func height(x: float, z: float) -> float:
 	var h := raw_height(x, z)
 	var p2 := Vector2(x, z)
+	# Flat areas (town, camp, cabins...). Outside the flat part the ground may climb or drop away from it
+	# at no more than 35 degrees: the old fixed-width blend made 50-75 degree banks round hillside areas,
+	# and kids walking straight at the yellow light slid back down them.
 	for p in pads:
 		var c: Vector2 = p[0]
 		var dd := p2.distance_to(c)
 		var r: float = p[1]
-		var f: float = p[3]
-		if dd < r + f:
-			h = lerpf(h, float(p[2]), 1.0 - smoothstep(r, r + f, dd))
+		var ph: float = p[2]
+		if dd < r:
+			h = ph
+		elif dd < r + 40.0:   # only nearby: fades back to the natural ground 25-40 m out
+			var lim := (dd - r) * 0.7
+			h = lerpf(clampf(h, ph - lim, ph + lim), h, smoothstep(r + 25.0, r + 40.0, dd))
+	h = maxf(h, _edge_wall(x, z, h))
 	if not rail_bed.is_empty():
 		var tr := rail_dist(x, z)
 		if tr < RAIL_HALF + RAIL_FALL:
@@ -180,6 +196,16 @@ func height(x: float, z: float) -> float:
 			h = lerpf(h, rail_bed_at(v), 1.0 - smoothstep(RAIL_HALF, RAIL_HALF + RAIL_FALL, tr))
 	var rd := river_dist(x, z)
 	h = lerpf(h, WATER - 1.15, 1.0 - smoothstep(RIVER_W * 0.5, RIVER_W * 1.8, rd))
+	# graded paths (the footbridge's approaches): cut and filled to a straight, gentle slope
+	for r in ramps:
+		var ra: Vector2 = r[0]
+		var ab: Vector2 = r[1] - ra
+		var t := clampf((p2 - ra).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0)
+		var dd := p2.distance_to(ra + ab * t)
+		var hw: float = r[4]
+		var f: float = r[5]
+		if dd < hw + f:
+			h = lerpf(h, lerpf(float(r[2]), float(r[3]), t), 1.0 - smoothstep(hw, hw + f, dd))
 	return h
 
 
@@ -189,6 +215,14 @@ func add_pad(center: Vector3, radius: float, falloff: float = 10.0, at_height: f
 		hh = maxf(raw_height(center.x, center.z), 3.0)
 	pads.append([Vector2(center.x, center.z), radius, hh, falloff])
 	return hh
+
+
+var ramps: Array = []   # [a, b (Vector2), height at a, height at b, half width, falloff]
+
+
+## Grade the ground along a→b into a straight slope from height ha to hb (applied after the river is cut).
+func add_ramp(a: Vector3, b: Vector3, ha: float, hb: float, half_width: float, falloff: float) -> void:
+	ramps.append([Vector2(a.x, a.z), Vector2(b.x, b.z), ha, hb, half_width, falloff])
 
 
 func add_road(a: Vector3, b: Vector3, half_width: float) -> void:

@@ -141,8 +141,12 @@ func build() -> void:
 		lbl.pixel_size = 0.008
 		lbl.outline_size = 12
 		lbl.modulate = Color(0.95, 0.85, 0.6)
-		lbl.position = Vector3(0, h + 0.35, d * 0.5 + 0.12)
+		# on the front edge of the porch roof, where you can read it from the street (it used to sit on the
+		# wall behind the porch roof, which hid all but the tops of the letters)
+		lbl.position = Vector3(0, h + 0.38, d * 0.5 + 2.2) if opts.get("porch", false) else Vector3(0, h + 0.35, d * 0.5 + 0.12)
 		add_child(lbl)
+	if opts.has("street_sign"):
+		_street_sign(opts["street_sign"], opts.get("street_color", Color(0.95, 0.85, 0.6)))
 	_furnish()
 
 
@@ -222,6 +226,38 @@ func _solid(size: Vector3, pos: Vector3, mat: Material, rot: Vector3 = Vector3.Z
 	return mi
 
 
+## A board on a post out front, by the street, that says what the shop sells (kids couldn't tell the
+## two shops apart). The gun store's has a rifle on top.
+func _street_sign(lines: Array, col: Color) -> void:
+	var at := Vector3(w * 0.5 + 1.1, 0.0, d * 0.5 + 2.4)   # past the porch post, so nothing hides it
+	var post := Mats.wood(Color(0.3, 0.21, 0.13))
+	_solid(Vector3(0.14, 2.0, 0.14), at + Vector3(0, 1.0, 0), post)
+	Mats.box(self, Vector3(3.4, 1.0, 0.08), at + Vector3(0, 2.1, 0), Mats.wood(Color(0.2, 0.14, 0.09)))
+	for i in range(lines.size()):
+		var l := Label3D.new()
+		l.text = str(lines[i])
+		l.font_size = 64 if i == 0 else 34
+		l.pixel_size = 0.006
+		l.outline_size = 10
+		l.modulate = col if i == 0 else Color(0.95, 0.9, 0.8)
+		l.position = at + Vector3(0, 2.28 - i * 0.36, 0.06)
+		add_child(l)
+	if kind == "gunshop":
+		var gun := _show_gun("rifle", Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0)).scaled(Vector3.ONE * 2.0))
+		gun.position = at + Vector3(0.0, 2.75, 0.0)
+
+
+## One of the game's own gun models, without the hands, for display.
+func _show_gun(id: String, b: Basis) -> Node3D:
+	var g: Node3D = Models.weapon_view(id)["root"]
+	for c in g.get_children():
+		if c.has_meta("hand"):
+			c.free()
+	g.basis = b
+	add_child(g)
+	return g
+
+
 func _furnish() -> void:
 	var dark := Mats.wood(Color(0.24, 0.15, 0.09))
 	match kind:
@@ -229,14 +265,42 @@ func _furnish() -> void:
 			# counter across the room, shelves on the back wall
 			_solid(Vector3(w * 0.55, 1.0, 0.6), Vector3(0.4, 0.5, -d * 0.12), dark)
 			npc_local = Vector3(0.4, 0, -d * 0.3)
-			for i in range(3):
-				_solid(Vector3(w * 0.8, 0.06, 0.45), Vector3(0, 0.6 + i * 0.6, -d * 0.5 + 0.35), dark)
+			if kind == "store":
+				for i in range(3):
+					_solid(Vector3(w * 0.8, 0.06, 0.45), Vector3(0, 0.6 + i * 0.6, -d * 0.5 + 0.35), dark)
+					for j in range(7):
+						Mats.box(self, Vector3(0.25, 0.3, 0.25), Vector3(-w * 0.35 + j * w * 0.11, 0.8 + i * 0.6, -d * 0.5 + 0.35), Mats.solid(Color.from_hsv(randf(), 0.4, 0.5)))
+				# supplies stacked on the porch: barrels, crates and sacks
+				for sx: float in [-1.0, 1.0]:
+					var px := sx * (w * 0.5 - 0.9)
+					Mats.cyl(self, 0.32, 0.36, 0.9, Vector3(px, 0.45, d * 0.5 + 0.6), Mats.wood(Color(0.42, 0.28, 0.15)), Vector3.ZERO, 10)
+					_solid(Vector3(0.7, 0.55, 0.6), Vector3(px - sx * 0.9, 0.28, d * 0.5 + 0.55), Mats.wood(Color(0.55, 0.42, 0.25)))
+					Mats.box(self, Vector3(0.5, 0.35, 0.45), Vector3(px - sx * 0.9, 0.72, d * 0.5 + 0.55), Mats.solid(Color(0.78, 0.72, 0.55)), Vector3(0, 0.3, 0))
+			else:
+				# Hank's gun wall: a light board behind the counter with rifles and shotguns standing in a
+				# rack, and boxes of shells on a low shelf under them
+				Mats.box(self, Vector3(w * 0.84, 2.0, 0.05), Vector3(0, 1.5, -d * 0.5 + 0.16), Mats.wood(Color(0.62, 0.46, 0.28)))
+				_solid(Vector3(w * 0.84, 0.08, 0.24), Vector3(0, 0.62, -d * 0.5 + 0.3), dark)   # the rack's foot
+				var up := Basis(Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, -1, 0)).scaled(Vector3.ONE * 1.25)   # barrel up, side to the room
 				for j in range(7):
-					var c := Color.from_hsv(randf(), 0.4, 0.5) if kind == "store" else Color(0.15, 0.14, 0.12)
-					Mats.box(self, Vector3(0.25, 0.3, 0.25), Vector3(-w * 0.35 + j * w * 0.11, 0.8 + i * 0.6, -d * 0.5 + 0.35), Mats.solid(c))
-			if kind == "gunshop":
-				for j in range(4):
-					Mats.box(self, Vector3(0.08, 1.1, 0.04), Vector3(-1.5 + j * 1.0, 1.9, -d * 0.5 + 0.13), Mats.solid(Color(0.1, 0.08, 0.06)), Vector3(0, 0, 0.3))
+					var g := _show_gun("rifle" if j % 2 == 0 else "shotgun", up)
+					g.position = Vector3(-w * 0.36 + j * w * 0.12, 1.2, -d * 0.5 + 0.3)
+				# a warm light on the gun wall
+				var gl := OmniLight3D.new()
+				gl.light_color = Color(1.0, 0.85, 0.65)
+				gl.light_energy = 1.4
+				gl.omni_range = 4.5
+				gl.position = Vector3(0, 2.5, -d * 0.5 + 1.4)
+				add_child(gl)
+				_solid(Vector3(w * 0.8, 0.05, 0.4), Vector3(0, 0.3, -d * 0.5 + 0.35), dark)
+				for j in range(10):
+					var ac: Color = [Color(0.75, 0.15, 0.1), Color(0.2, 0.45, 0.2), Color(0.85, 0.7, 0.2)][j % 3]
+					Mats.box(self, Vector3(0.22, 0.14, 0.16), Vector3(-w * 0.36 + j * w * 0.08, 0.4, -d * 0.5 + 0.35), Mats.solid(ac))
+				# two revolvers lying on the counter
+				var flat := Basis(Vector3(0, 1, 0), Vector3(0, 0, -1), Vector3(-1, 0, 0))
+				for k in range(2):
+					var rv := _show_gun("revolver", flat)
+					rv.position = Vector3(-0.6 + k * 0.7, 1.03, -d * 0.12)
 		"office":
 			_solid(Vector3(1.6, 0.8, 0.8), Vector3(0, 0.4, -d * 0.2), dark)
 			npc_local = Vector3(0, 0, d * 0.5 + 1.0)
