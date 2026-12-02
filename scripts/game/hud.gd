@@ -518,6 +518,8 @@ var nv_layer: CanvasLayer   # night-vision goggles: green, grainy, under the res
 var scope_view: ColorRect   # the rifle scope: black all round a circle, with crosshairs
 var _hit_t := 0.0           # hit marker: time left, and whether that hit killed
 var _hit_kill := false
+var _head_t := 0.0          # "HEAD SHOT!" under the crosshair: time left
+var _scoped := false        # in the scope only the hit marker is drawn, not the crosshair
 
 const SCOPE_SHADER := """
 shader_type canvas_item;
@@ -540,12 +542,18 @@ void fragment() {
 
 
 var hit_markers := 0   # how many hit markers have flashed (the test robot counts them)
+var head_shots := 0    # and how many of them were head shots
 
 
-func hit_marker(kill: bool) -> void:
+func hit_marker(kill: bool, head: bool = false) -> void:
 	hit_markers += 1
-	_hit_t = 0.22 if kill else 0.14
+	_hit_t = 0.22 if kill or head else 0.14
 	_hit_kill = kill
+	if head:
+		head_shots += 1
+		_head_t = 0.9
+	else:
+		_head_t = 0.0   # the next body hit isn't a head shot
 	crosshair.queue_redraw()
 
 
@@ -553,16 +561,26 @@ func _draw_crosshair() -> void:
 	var c := Vector2(20, 20)
 	var shadow := Color(0, 0, 0, 0.55)
 	var white := Color(1, 1, 1, 0.9)
-	for d: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
-		crosshair.draw_line(c + d * 4.0, c + d * 10.0, shadow, 3.5)
-		crosshair.draw_line(c + d * 4.0, c + d * 10.0, white, 1.6)
-	crosshair.draw_circle(c, 2.0, shadow)
-	crosshair.draw_circle(c, 1.2, white)
+	var gold := Color(1.0, 0.82, 0.2)
+	if not _scoped:
+		for d: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+			crosshair.draw_line(c + d * 4.0, c + d * 10.0, shadow, 3.5)
+			crosshair.draw_line(c + d * 4.0, c + d * 10.0, white, 1.6)
+		crosshair.draw_circle(c, 2.0, shadow)
+		crosshair.draw_circle(c, 1.2, white)
 	if _hit_t > 0.0:
-		var hc := Color(1.0, 0.3, 0.25) if _hit_kill else Color(1, 1, 1)
+		var hc := Color(1.0, 0.3, 0.25) if _hit_kill else (gold if _head_t > 0.0 else Color(1, 1, 1))
 		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			crosshair.draw_line(c + d * 6.0, c + d * 13.0, shadow, 4.0)
 			crosshair.draw_line(c + d * 6.0, c + d * 13.0, hc, 2.2)
+	if _head_t > 0.0:
+		var f := ThemeDB.fallback_font
+		var col := gold
+		col.a = clampf(_head_t / 0.3, 0.0, 1.0)
+		var at := c + Vector2(-80, -19)   # just above the crosshair: the E prompt is below, chapter titles higher up
+		crosshair.draw_string_outline(f, at, "HEAD SHOT!", HORIZONTAL_ALIGNMENT_CENTER, 160, 18, 5,
+			Color(0, 0, 0, 0.7 * col.a))
+		crosshair.draw_string(f, at, "HEAD SHOT!", HORIZONTAL_ALIGNMENT_CENTER, 160, 18, col)
 
 # ---------------------------------------------------------------- weapon bar (top right)
 var weapon_bar: HBoxContainer
@@ -1478,10 +1496,14 @@ func _update_center(p) -> void:
 	var downed: bool = bool(_pf(p, "downed", false))
 	var scoped: bool = bool(_pf(p, "scoped", false)) and not ui and not downed
 	scope_view.visible = scoped
-	# the crosshair stays up while aiming (it lines up with the sights), except in the scope
-	crosshair.visible = not ui and not downed and not scoped
-	if _hit_t > 0.0:
+	# the crosshair stays up while aiming (it lines up with the sights); in the scope, only hit markers
+	if scoped != _scoped:
+		_scoped = scoped
+		crosshair.queue_redraw()
+	crosshair.visible = not ui and not downed and (not scoped or _hit_t > 0.0 or _head_t > 0.0)
+	if _hit_t > 0.0 or _head_t > 0.0:
 		_hit_t -= get_process_delta_time()
+		_head_t -= get_process_delta_time()
 		crosshair.queue_redraw()
 	var it: String = str(_pf(p, "interact_text", ""))
 	prompt_label.visible = it != "" and not ui

@@ -108,6 +108,8 @@ the main campaign.
   a hatchet or a bow from Mae. A price you can't pay yet says how much more you need. Ask Hank or Mae
   "How do I get money?" any time.
 - **Workbenches** in cabins craft torches, spears, a bow, arrows, bandages, flares, and cook meat.
+- **Aim for the head.** A bullet, shotgun pellet or arrow in the head does triple damage: a gold X and
+  "HEAD SHOT!" show it, in the rifle scope too. Two rifle head shots stop a wendigo or Bigfoot on Easy.
 - **Fire is your best weapon, and it doesn't take sides.** Craft molotovs (lamp oil + cloth) and throw
   them with V, or press E with a torch to set a thicket alight. Burning monsters run screaming (the
   wendigo's heart of ice makes fire hurt it twice as much). Dry brush spreads the flames, which keeps
@@ -144,7 +146,7 @@ Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
 `--solo` (host and start), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
 save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0|wreck|station|mine|farm|tunnel`,
 `--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
-`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--goggles` (start with night-vision goggles on), `--face=<place>` (start looking at a place, for screenshots), `--pt-features` (with `--playthrough`: skip the story, only check the features and the shooting range), `--pt-walk` (only walk over the footbridge and into the station house), `--exact` (with `--teleport`: right on the spot), `--census` (the player stands still and can't be hurt; prints how many monsters spawned, came within 45 m and within 12 m each game hour, then quits at `--census-until=H`, default 23), `--day=N`, `--exit-after=S`, `--seed=N`.
+`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--goggles` (start with night-vision goggles on), `--face=<place>` (start looking at a place, for screenshots), `--pt-features` (with `--playthrough`: skip the story, only check the features and the shooting range), `--pt-walk` (only walk over the footbridge and into the station house), `--pt-snipe=N` (only the head-shot sniping checks, N times over), `--exact` (with `--teleport`: right on the spot), `--census` (the player stands still and can't be hurt; prints how many monsters spawned, came within 45 m and within 12 m each game hour, then quits at `--census-until=H`, default 23), `--day=N`, `--exit-after=S`, `--seed=N`.
 
 ## License
 

@@ -39,7 +39,10 @@ var goal := Vector3.ZERO
 var want_speed := 0.0
 var face_point := Vector3.INF
 var target_id := 0
-var head_hit: Area3D   # four-legged animals: the head, for shots
+var head_hit: Area3D   # the head, for head shots (see _add_head_hitbox)
+var head_r := 0.0      # the head hitbox's radius
+var skull: MeshInstance3D   # two-legged monsters and the mothman: head shots are checked against this
+var skull_mean := 0.0       # its average half-size: Easy's aim help pulls near-misses into the head
 var seek_id := 0   # a night prowler walks toward this player until someone is close enough to chase
 var awareness := {}
 var last_known := Vector3.ZERO
@@ -127,13 +130,26 @@ func setup(id: int, kind: String, g: Game, hp_mult: float) -> void:
 	voice_cd = randf_range(3.0, 12.0)
 
 
-## A deer's or a bear's head sticks out past its upright capsule, so shots at the head went straight
-## through. An Area3D on the head (shots look for areas; walking and other rays don't) fixes that.
+const SKULL_GROW := 1.1   # a head shot may be this much bigger than the skull (eyes, jaw, a kid's aim)
+
+
+## A ball round the head, for head shots (guns and arrows do GameData.HEAD_SHOT times the damage there).
+## An Area3D, because shots look for areas and walking and other rays don't.
+## Four-legged animals: their heads stick out past their upright capsules (shots at a deer's head went
+## straight through until v0.5.2), so the ball covers the head, but not the antlers or ears, and a hit
+## on it is the head shot. Two-legged monsters and the mothman: their heads are inside their capsules,
+## so the rig's "skull" decides (see shot_in_head); the ball only catches the bit that pokes out.
 func _add_head_hitbox() -> void:
-	if str(rig.get("kind", "")) != "quad" or not rig.has("head"):
+	if not rig.has("head"):
 		return
 	var head: Node3D = rig["head"]
-	var box := _mesh_box(head, Transform3D.IDENTITY)
+	var box := AABB()
+	if rig.has("skull"):
+		skull = rig["skull"]
+		box = skull.transform * skull.mesh.get_aabb()
+		skull_mean = (box.size.x + box.size.y + box.size.z) / 6.0
+	elif str(rig.get("kind", "")) == "quad":
+		box = _mesh_box(head, Transform3D.IDENTITY, true)
 	if box.size == Vector3.ZERO:
 		return
 	head_hit = Area3D.new()
@@ -144,14 +160,62 @@ func _add_head_hitbox() -> void:
 	head_hit.set_meta("creature", self)
 	var cs := CollisionShape3D.new()
 	var sh := SphereShape3D.new()
-	sh.radius = maxf(0.08, maxf(box.size.x, maxf(box.size.y, box.size.z)) * 0.55)
+	var longest := maxf(box.size.x, maxf(box.size.y, box.size.z))
+	head_r = maxf(0.08, longest * (0.5 * SKULL_GROW if skull else 0.55))
+	sh.radius = head_r
 	cs.shape = sh
 	cs.position = box.get_center()
 	head_hit.add_child(cs)
 	head.add_child(head_hit)
 
 
-static func _mesh_box(n: Node3D, xf: Transform3D) -> AABB:
+func head_center() -> Vector3:
+	return (head_hit.get_child(0) as Node3D).global_position
+
+
+func head_radius() -> float:
+	var sc := head_hit.global_basis.get_scale()
+	return head_r * maxf(sc.x, maxf(sc.y, sc.z))
+
+
+## Whether a shot that hit this creature `hit_dist` metres from `origin` (along `dir`, normalized) went
+## into its head. `on_ball` = it hit the head ball rather than the body.
+## Four-legged animals: only a hit on the ball counts (a shot into the rump mustn't come out at the head).
+## Skulls sit inside the body's capsule (a wendigo's capsule is wider than its skull), so a shot at the
+## head from the side or behind meets the capsule first: the shot's line is checked against the skull,
+## no further on than across the body.
+func shot_in_head(on_ball: bool, origin: Vector3, dir: Vector3, hit_dist: float) -> bool:
+	if head_hit == null or head_hit.collision_layer == 0:
+		return false
+	if skull == null:
+		return on_ball
+	return _skull_on_ray(origin, dir, hit_dist + head_reach())
+
+
+## The ray against the skull's own (stretched) ball, grown by SKULL_GROW, entering within `max_t` metres.
+func _skull_on_ray(origin: Vector3, dir: Vector3, max_t: float) -> bool:
+	var inv := skull.global_transform.affine_inverse()
+	var o := inv * origin
+	var d := inv.basis * dir   # a point origin + t * dir is o + t * d in the skull's space
+	var r := (skull.mesh as SphereMesh).radius * SKULL_GROW
+	var a := d.dot(d)
+	var b := o.dot(d)
+	var disc := b * b - a * (o.dot(o) - r * r)
+	if a <= 0.0 or disc < 0.0:
+		return false
+	var s := sqrt(disc)
+	if (-b + s) / a < 0.0:
+		return false   # behind the shooter
+	return (-b - s) / a <= max_t
+
+
+## How far past the point a shot first touches this creature its head can still be: across the body.
+func head_reach() -> float:
+	return float(cfg["radius"]) * 2.0 + 0.1
+
+
+## The box round every mesh under `n`. `no_spikes` leaves out cylinders and cones (antlers, ears).
+static func _mesh_box(n: Node3D, xf: Transform3D, no_spikes: bool = false) -> AABB:
 	var out := AABB()
 	var first := true
 	for c in n.get_children():
@@ -160,9 +224,11 @@ static func _mesh_box(n: Node3D, xf: Transform3D) -> AABB:
 		var cx: Transform3D = xf * (c as Node3D).transform
 		var b := AABB()
 		if c is MeshInstance3D and (c as MeshInstance3D).mesh:
+			if no_spikes and (c as MeshInstance3D).mesh is CylinderMesh:
+				continue
 			b = cx * (c as MeshInstance3D).mesh.get_aabb()
 		else:
-			b = _mesh_box(c as Node3D, cx)
+			b = _mesh_box(c as Node3D, cx, no_spikes)
 			if b.size == Vector3.ZERO:
 				continue
 		out = b if first else out.merge(b)

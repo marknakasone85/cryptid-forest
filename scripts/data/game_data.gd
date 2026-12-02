@@ -4,9 +4,9 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.5.2"   # both computers need the same version to play together
+const GAME_VERSION := "0.5.3"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: a picture of each weapon (keys 1-8), a real rifle scope (two-finger click or Q to zoom, click to shoot), better shotgun and aiming, night-vision goggles and molotovs at Hank's, monsters at the edge of town at night, a fixed bridge to Silas."
+const WHATS_NEW := "New: head shots! A shot in the head does triple damage (great with the rifle scope on Bigfoot and the wendigo). Also: a picture of each weapon (keys 1-8), night-vision goggles and molotovs at Hank's."
 
 # Collision layers (bit values).
 const L_WORLD := 1
@@ -44,13 +44,17 @@ const WEAPONS := {
 	"rifle": {"name": "Bolt-Action Rifle", "kind": "gun", "ammo": "ammo_3006", "damage": 125.0, "pellets": 1,
 		"mag": 5, "rate": 1.35, "reload": 3.0, "reload_each": false, "hip_spread": 0.025, "ads_spread": 0.0012,
 		"recoil": 0.12, "ads_fov": 22.0, "range": 250.0, "noise": 95.0, "price": 560, "scope": true,
-		"desc": ".30-06 with a 4x scope: hold the right mouse button to look through it. Hits hard and far."},
+		"desc": ".30-06 with a 4x scope: right click (two-finger click) or Q to look through it. Hits hard and far. Aim for the head."},
 	"bow": {"name": "Recurve Bow", "kind": "bow", "ammo": "arrows", "damage": 85.0, "pellets": 1,
 		"mag": 1, "rate": 0.4, "reload": 0.0, "hip_spread": 0.02, "ads_spread": 0.004, "recoil": 0.02,
 		"ads_fov": 60.0, "range": 90.0, "noise": 4.0, "price": 90, "draw_time": 0.9,
 		"desc": "Silent. Hold to draw, release to loose. Mae sells it, or make one at a workbench."},
 }
 const WEAPON_ORDER := ["knife", "hatchet", "spear", "torch", "revolver", "shotgun", "rifle", "bow"]
+## A bullet, a shotgun pellet or an arrow in the head does this many times the damage. With the rifle,
+## two head shots stop a wendigo or Bigfoot on Easy for the first several days (monsters get tougher each day
+## and with more players; on day 1 alone, one stops a wendigo).
+const HEAD_SHOT := 3.0
 
 
 ## Every weapon has its own number key that never changes: 1 knife ... 5 revolver ... 8 bow.

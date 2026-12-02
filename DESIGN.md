@@ -236,6 +236,29 @@ night, and guns were too hard to buy because nothing said how to get money.
   sprinting or opening a menu ends it. "Hold right click to aim" is a setting for mouse players.
 - **Version shown (v0.5.2):** on the main menu (with a "New:" line), in the pause menu, and in the
   Mac's menu bar (Cryptid Forest > version, and a link to the latest download).
+- **Head shots (v0.5.3, after "head shots on the bigfoot and wendigo would be good, I can snipe them"):**
+  a bullet, shotgun pellet or arrow in the head does 3x damage (`GameData.HEAD_SHOT`), with a gold X,
+  "HEAD SHOT!" above the crosshair and a "ting". Melee does normal damage to the head.
+  - Bigfoot, the wendigo, the dwarf, the grey and the mothman: their heads sit inside their body
+    capsules, so a shot at the head from the side or behind meets the capsule first. Any shot that hits
+    one of them is also checked against the skull itself (the rig's "skull" mesh, its stretched ball
+    grown 10%), at most a body's width past where it touched (`Creature.shot_in_head`). So the side you
+    shoot from doesn't matter, and the antlers, shoulders and chest don't count. (From straight behind,
+    Bigfoot's skull sits inside his shoulder hump, so the top middle of the hump counts: that's where
+    his head is.)
+  - Four-legged animals: their heads stick out, so only a hit on the head ball counts (a shot into a
+    bear's rump mustn't come out at its head). The ball no longer covers antlers or ears.
+  - Easy's aim help used to pull every near shot to the middle of the body, which would have turned
+    head shots into body shots. Now aim that's on a head stays there, and aim that misses a monster's
+    skull by up to 15 cm goes into it. Swings don't get pulled to heads.
+  - The hit marker now also shows inside the rifle scope (it used to hide with the crosshair).
+  - With the rifle, two head shots stop a wendigo or Bigfoot on Easy early on (one stops a wendigo on
+    day 1 alone); chest shots take 3-4.
+  - The robot snipes a wendigo and Bigfoot at 40 m from the front, side and behind, and checks that
+    chest and shoulder shots stay normal and that Easy helps a near miss into the head.
+  - An independent review caught the first version's mistakes: a ball sized from Bigfoot's skull
+    swallowed his shoulder hump, the through-the-body check let a shot into a bear's rump count as its
+    head, and Easy's pull reached the shoulders.
 
 ### Milestone 2 — "Deeper Woods"
 More regions (high ridges, mines, hollows), stages 2–3 (weeks), wandering traders, traps, campfire

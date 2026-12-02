@@ -216,7 +216,7 @@ static func _wendigo() -> Dictionary:
 	var head := Node3D.new()
 	head.position = Vector3(0, 2.62, 0.25)
 	body.add_child(head)
-	Mats.ball(head, 0.17, Vector3.ZERO, bone, Vector3(0.85, 1.1, 1.25))
+	var skull := Mats.ball(head, 0.17, Vector3.ZERO, bone, Vector3(0.85, 1.1, 1.25))
 	Mats.box(head, Vector3(0.16, 0.05, 0.12), Vector3(0, -0.14, 0.12), Mats.solid(Color(0.05, 0.03, 0.03)))
 	for sx: float in [-1.0, 1.0]:
 		var a1 := Mats.cyl(head, 0.012, 0.028, 0.55, Vector3(sx * 0.1, 0.32, -0.02), bone, Vector3(-0.25, 0, sx * 0.45), 5)
@@ -224,7 +224,7 @@ static func _wendigo() -> Dictionary:
 		Mats.cyl(a1, 0.008, 0.016, 0.28, Vector3(-sx * 0.02, 0.22, -0.05), bone, Vector3(-0.7, 0, -sx * 0.4), 5)
 	var em := _eyes(head, Color(0.85, 0.95, 1.0), 4.0, 0.06, Vector3(0, 0.03, 0.17), 0.026)
 	return {"root": root, "body": body, "head": head, "legs": limbs["legs"], "arms": limbs["arms"], "eyes": em,
-		"kind": "biped", "head_h": 2.62}
+		"kind": "biped", "head_h": 2.62, "skull": skull}
 
 
 static func _bigfoot() -> Dictionary:
@@ -240,11 +240,11 @@ static func _bigfoot() -> Dictionary:
 	var head := Node3D.new()
 	head.position = Vector3(0, 2.38, 0.22)
 	body.add_child(head)
-	Mats.ball(head, 0.26, Vector3.ZERO, fur, Vector3(1.0, 1.15, 1.0))
+	var skull := Mats.ball(head, 0.26, Vector3.ZERO, fur, Vector3(1.0, 1.15, 1.0))
 	Mats.ball(head, 0.17, Vector3(0, -0.04, 0.14), face, Vector3(1.0, 0.9, 0.7))
 	var em := _eyes(head, Color(1.0, 0.55, 0.12), 1.6, 0.07, Vector3(0, 0.04, 0.24), 0.025)
 	return {"root": root, "body": body, "head": head, "legs": limbs["legs"], "arms": limbs["arms"], "eyes": em,
-		"kind": "biped", "head_h": 2.38}
+		"kind": "biped", "head_h": 2.38, "skull": skull}
 
 
 static func _dwarf() -> Dictionary:
@@ -259,7 +259,7 @@ static func _dwarf() -> Dictionary:
 	var head := Node3D.new()
 	head.position = Vector3(0, 0.95, 0.03)
 	body.add_child(head)
-	Mats.ball(head, 0.14, Vector3.ZERO, skin)
+	var skull := Mats.ball(head, 0.14, Vector3.ZERO, skin)
 	Mats.cyl(head, 0.0, 0.14, 0.32, Vector3(0, -0.18, 0.06), Mats.solid(Color(0.45, 0.43, 0.4)), Vector3(-0.3, 0, 0), 8)
 	Mats.cyl(head, 0.13, 0.15, 0.08, Vector3(0, 0.1, 0), Mats.solid(Color(0.3, 0.3, 0.28), 0.4, 0.8))
 	var em := _eyes(head, Color(1.0, 0.85, 0.3), 3.5, 0.05, Vector3(0, 0.02, 0.12), 0.02)
@@ -269,7 +269,7 @@ static func _dwarf() -> Dictionary:
 	Mats.cyl(pick, 0.015, 0.015, 0.5, Vector3(0, 0, 0.12), Mats.solid(Color(0.3, 0.2, 0.1)), Vector3(PI * 0.5, 0, 0), 5)
 	Mats.box(pick, Vector3(0.32, 0.04, 0.04), Vector3(0, 0, 0.36), Mats.solid(Color(0.4, 0.4, 0.42), 0.4, 0.8))
 	return {"root": root, "body": body, "head": head, "legs": limbs["legs"], "arms": limbs["arms"], "eyes": em,
-		"kind": "biped", "head_h": 0.95}
+		"kind": "biped", "head_h": 0.95, "skull": skull}
 
 
 static func _fairy() -> Dictionary:
@@ -332,7 +332,7 @@ static func _grey() -> Dictionary:
 	var head := Node3D.new()
 	head.position = Vector3(0, 0.89, 0.0)
 	body.add_child(head)
-	Mats.ball(head, 0.16, Vector3(0, 0.1, -0.01), skin, Vector3(1.0, 1.05, 1.05))
+	var skull := Mats.ball(head, 0.16, Vector3(0, 0.1, -0.01), skin, Vector3(1.0, 1.05, 1.05))
 	Mats.ball(head, 0.085, Vector3(0, -0.02, 0.05), skin, Vector3(0.95, 1.1, 0.9))
 	for sx: float in [-1.0, 1.0]:
 		var e := Mats.ball(head, 0.056, Vector3(sx * 0.066, 0.045, 0.128), black, Vector3(1.0, 0.55, 0.45))
@@ -341,7 +341,7 @@ static func _grey() -> Dictionary:
 	# a small glint in each eye (the material that brightens and dims like other creatures' eyes)
 	var em := _eyes(head, Color(0.85, 0.95, 1.0), 1.5, 0.074, Vector3(0, 0.06, 0.152), 0.007)
 	return {"root": root, "body": body, "head": head, "legs": limbs["legs"], "arms": limbs["arms"], "eyes": em,
-		"kind": "biped", "head_h": 0.95}
+		"kind": "biped", "head_h": 0.95, "skull": skull}
 
 
 ## Mothman: 2.3 m, dark and gaunt, red eyes, feathery antennae and big moth wings. The creature sets
@@ -383,7 +383,7 @@ static func _mothman() -> Dictionary:
 	var head := Node3D.new()
 	head.position = Vector3(0, 0.93, 0.06)
 	body.add_child(head)
-	Mats.ball(head, 0.15, Vector3.ZERO, fuzz, Vector3(1.1, 0.88, 0.95))
+	var skull := Mats.ball(head, 0.15, Vector3.ZERO, fuzz, Vector3(1.1, 0.88, 0.95))
 	Mats.ball(head, 0.1, Vector3(0, -0.06, 0.07), hide, Vector3(1.0, 0.8, 0.8))
 	for sx: float in [-1.0, 1.0]:
 		var ant := Mats.cyl(head, 0.004, 0.012, 0.38, Vector3(sx * 0.1, 0.27, -0.03), fuzz, Vector3(-0.35, 0, -sx * 0.45), 5)
@@ -414,7 +414,7 @@ static func _mothman() -> Dictionary:
 		wings.append(piv)
 	return {"root": root, "body": body, "head": head, "legs": legs, "arms": arms, "wings": wings, "eyes": em,
 		"kind": "moth", "head_h": 2.05, "light": l, "air": false, "wing_k": 0.0, "flap_amp": 0.0, "flap_ph": 0.0,
-		"pitch": 0.0}
+		"pitch": 0.0, "skull": skull}
 
 
 static func animate_creature(rig: Dictionary, phase: float, speed: float, t: float, pose: int) -> void:

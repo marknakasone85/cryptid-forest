@@ -23,7 +23,7 @@ func _ready() -> void:
 		"bow": [_bow, false], "pump": [_clacks.bind(0.5, [0.0, 0.24]), false],
 		"bolt": [_clacks.bind(0.7, [0.0, 0.16, 0.38, 0.5]), false],
 		"reload": [_clacks.bind(0.8, [0.1, 0.62]), false], "shell": [_clacks.bind(0.25, [0.02]), false],
-		"empty": [_clacks.bind(0.1, [0.0]), false], "swing": [_swing, false], "hit": [_hit, false],
+		"empty": [_clacks.bind(0.1, [0.0]), false], "swing": [_swing, false], "hit": [_hit, false], "headshot": [_headshot, false],
 		"hurt": [_hurt, false], "howl": [_howl, false], "roar": [_roar, false], "growl": [_growl, false],
 		"shriek": [_shriek, false], "hiss": [_hiss, false], "cackle": [_cackle, false],
 		"chime": [_chime, false], "scratch": [_scratch, false], "thump": [_thump_snd, false],
@@ -356,6 +356,16 @@ func _hit() -> PackedFloat32Array:
 		var t := float(i) / RATE
 		a += (_nz() - a) * 0.1
 		o[i] = sin(TAU * 105.0 * t) * exp(-t * 22.0) + a * exp(-t * 16.0) * 2.0
+	return o
+
+
+## A bright metallic "ting" on top of the hit, so a head shot sounds different.
+func _headshot() -> PackedFloat32Array:
+	var o := _buf(0.45)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		o[i] = (sin(TAU * 1760.0 * t) + 0.6 * sin(TAU * 2640.0 * t) + 0.3 * sin(TAU * 3960.0 * t)) \
+			* exp(-t * 9.0) * smoothstep(0.0, 0.003, t)
 	return o
 
 

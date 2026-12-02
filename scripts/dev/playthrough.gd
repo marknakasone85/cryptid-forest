@@ -537,7 +537,7 @@ func _gun_range() -> void:
 		Profile.give_weapon(g)
 	Profile.add_item("ammo_357", 12)
 	Profile.add_item("ammo_12ga", 10)
-	Profile.add_item("ammo_3006", 10)
+	Profile.add_item("ammo_3006", 20)
 	Profile.add_item("arrows", 8)
 	me.refresh_loadout()
 	if not await _range_lane():
@@ -552,8 +552,102 @@ func _gun_range() -> void:
 	await _range("knife", "squirrel", 1.7, 3, "hip")
 	await _range("revolver", "deer", 12.0, 1, "head")
 	_check(hud.hit_markers > markers, "a hit flashes a hit marker on the crosshair")
+	await _head_shots()
 	for c2 in game.creatures.keys():
 		game.remove_creature(c2)
+
+
+## Sniping the big ones: a rifle shot through the scope at the head of a wendigo or Bigfoot 40 m away,
+## facing you, side-on or facing away (their bodies wrap round their heads, so the shot meets the body
+## first), does HEAD_SHOT times the damage and says "HEAD SHOT!" in the scope. A chest or shoulder shot
+## is a normal hit.
+func _head_shots() -> void:
+	var body := float(GameData.WEAPONS["rifle"]["damage"]) * (1.0 + 0.12 * Profile.skill_rank("marksman"))
+	var head := body * GameData.HEAD_SHOT
+	for spec: Array in [["wendigo", 0.0, "head", "facing you"], ["bigfoot", PI * 0.5, "head", "side-on"],
+			["wendigo", PI, "head", "facing away"], ["bigfoot", PI, "head", "facing away"],
+			["wendigo", PI * 0.5, "chest", "side-on"], ["bigfoot", 0.0, "chest", "facing you"],
+			["bigfoot", 0.0, "shoulder", "facing you"], ["bear", PI, "rump", "facing away"]]:
+		var r: Dictionary = await _snipe(str(spec[0]), 40.0, float(spec[1]), str(spec[2]))
+		if r.is_empty():
+			_check(false, "spawned a %s to snipe" % spec[0])
+			continue
+		var want: float = head if spec[2] == "head" else body
+		var named: bool = spec[2] == "head"
+		var ok: bool = absf(float(r["drop"]) - want) < 1.0 and bool(r["named"]) == named
+		_check(ok, "a rifle shot at a %s's %s (%s, 40 m) does %d damage (did %d, head shot %s)%s"
+			% [spec[0], spec[2], spec[3], int(want), int(r["drop"]), r["named"], "" if ok else " [%s]" % r["diag"]])
+		if spec[2] == "head" and spec[1] == 0.0:
+			_check(bool(r["shown"]), "a head shot says HEAD SHOT! in the scope")
+	if game.diff_id == "easy":
+		# Easy's aim help: just beside the skull (not on it) still goes into the head
+		var r2: Dictionary = await _snipe("wendigo", 40.0, 0.0, "beside")
+		_check(not r2.is_empty() and absf(float(r2["drop"]) - head) < 1.0,
+			"Easy: a shot just beside a wendigo's head is helped into the head (did %d)" % int(r2.get("drop", -1)))
+
+
+## One scoped rifle shot at a creature that stands still. `turn` turns it away from you. `part`: head,
+## beside (8 cm past the side of the skull), chest, shoulder (half a metre to the side of the head and
+## a little lower) or rump (high on the body). Returns the damage done, whether the HUD counted a head shot and whether the crosshair
+## showed it in the scope.
+func _snipe(kind: String, dist: float, turn: float, part: String) -> Dictionary:
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	me.velocity = Vector3.ZERO
+	var at := me.global_position + _lane_dir * dist
+	at.y = game.world.terrain.sample(at.x, at.z)
+	var c: Creature = game.spawn_creature(kind, at)
+	if c == null:
+		return {}
+	c.set_physics_process(false)   # a target that stands still
+	var to_me := me.global_position - c.global_position
+	c.yaw = atan2(to_me.x, to_me.z) + turn
+	c.rotation.y = c.yaw
+	if me.weapon_id != "rifle":
+		await _press("slot_%d" % GameData.weapon_key("rifle"))
+		await _wait(0.6)
+	for i in range(50):   # let a reload finish (it reloads by itself when the magazine runs out)
+		if not me.reloading and me.mag > 0:
+			break
+		await _wait(0.1)
+	await _aim(true)
+	await _wait(0.9)
+	for i in range(10):   # stand still on the ground first
+		if me.is_on_floor() and me.velocity.length() < 0.3:
+			break
+		await _wait(0.1)
+	var side := to_me.cross(Vector3.UP).normalized()
+	var aim_at := func() -> Vector3:
+		match part:
+			"head":
+				return c.head_center()
+			"beside":
+				return c.head_center() + side * (c.skull_mean + 0.08)
+			"shoulder":
+				return c.head_center() + side * 0.5 + Vector3.DOWN * 0.15
+			"rump":   # a four-legged animal from behind: the shot mustn't count as going on into its head
+				return c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.85
+		return c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.45
+	_look_at(aim_at.call())
+	await _wait(0.1)
+	_look_at(aim_at.call())
+	var hp0 := c.hp
+	var h0: int = hud.head_shots
+	# for a failure message: the state at the click, and how far the line of sight passes the target
+	var o: Vector3 = me.camera.global_position
+	var f: Vector3 = -me.camera.global_basis.z
+	var tgt: Vector3 = aim_at.call()
+	var miss := ((tgt - o) - f * (tgt - o).dot(f)).length()
+	var diag := "scoped=%s ads=%s mag=%d reloading=%s fov=%.0f speed=%.2f sight %.2f m off the aim point" \
+		% [me.scoped, me.ads, me.mag, me.reloading, me.camera.fov, me.velocity.length(), miss]
+	await _press("fire", 0.05)
+	await _wait(0.12)
+	var shown: bool = hud.crosshair.visible and me.scoped and hud._head_t > 0.0
+	await _wait(1.5)
+	await _aim(false)
+	await _wait(0.2)
+	return {"drop": hp0 - c.hp if is_instance_valid(c) else -1.0, "named": hud.head_shots > h0, "shown": shown,
+		"diag": diag}
 
 
 var _lane_dir := Vector3.FORWARD
@@ -713,6 +807,11 @@ func _rest_and_money() -> void:
 	game._clock.rpc(game.day, game.hour)
 	await _walk_to(game.world.town_spawn)
 	game._prowl_told = -1
+	if game.day < 2 and game.chapter < 1:
+		# too early for packs to be sent (--pt-features starts on day 1): put a dwarf out there to call in
+		var out: Vector3 = game._edge_point(me)
+		if out != Vector3.INF:
+			game.spawn_creature("dwarf", out)
 	game._t_prowl = 0.1
 	var prowling := 0
 	for i in range(14):
@@ -992,6 +1091,16 @@ func _run() -> void:
 	if Settings.has_arg("pt-walk"):   # --pt-walk: only the walking checks (bridge, station door), quick
 		await _cross_bridge()
 		await _walk_into_station()
+	elif Settings.has_arg("pt-snipe"):   # --pt-snipe=N: the head-shot checks N times over (a stress test)
+		for g in ["rifle"]:
+			Profile.give_weapon(g)
+		Profile.add_item("ammo_3006", 200)
+		me.refresh_loadout()
+		if await _range_lane():
+			for i in range(maxi(1, int(Settings.arg("pt-snipe", "5")))):
+				await _head_shots()
+		else:
+			_check(false, "found an open spot for the shooting range")
 	elif Settings.has_arg("pt-bridge"):   # --pt-bridge: only walk over the footbridge (quick)
 		var a: Vector3 = game.world.locations["bridge_a"]
 		var b: Vector3 = game.world.locations["bridge_b"]

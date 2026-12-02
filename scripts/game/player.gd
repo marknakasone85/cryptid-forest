@@ -847,28 +847,35 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 	var space := get_world_3d().direct_space_state
 	var range_m := float(w["range"]) * (0.5 + 0.5 * power)
 	# Easy: a shot that's nearly on a creature goes to it (a few degrees, more up close)
-	var fwd := _assist(origin, -b.z, range_m, 3.5) if easy else -b.z
+	var fwd := _assist(origin, -b.z, range_m, 3.5, true) if easy else -b.z
 	var right := fwd.cross(b.y).normalized()
 	var up := right.cross(fwd).normalized()
 	var lethal := false
+	var any_head := false   # some pellet, the bullet or the arrow went into a head
 	for i in range(int(w["pellets"])):
 		var dir := (fwd + right * rng.randf_range(-spread, spread) + up * rng.randf_range(-spread, spread)).normalized()
 		var to := origin + dir * range_m
 		var q := PhysicsRayQueryParameters3D.create(origin, to, GameData.L_WORLD | GameData.L_CREATURE | GameData.L_DOOR)
 		q.exclude = [get_rid()]
-		q.collide_with_areas = true   # the head hitboxes of four-legged animals
+		q.collide_with_areas = true   # the head hitboxes
 		var hit := space.intersect_ray(q)
 		var end := to
 		if not hit.is_empty():
 			end = hit["position"]
 			var col: Object = hit["collider"]
+			var on_ball := false
 			if col is Area3D:
-				col = (col as Area3D).get_meta("creature", null)
+				var owner_c: Object = (col as Area3D).get_meta("creature", null)
+				on_ball = owner_c is Creature and col == (owner_c as Creature).head_hit
+				col = owner_c
 			if col is Creature:
 				var c := col as Creature
 				var falloff := 1.0
 				if weapon_id == "shotgun":
 					falloff = clampf(1.3 - origin.distance_to(end) / 25.0, 0.25, 1.0)
+				if c.shot_in_head(on_ball, origin, dir, origin.distance_to(end)):
+					falloff *= GameData.HEAD_SHOT
+					any_head = true
 				hits[c.cid] = float(hits.get(c.cid, 0.0)) + dmg * falloff
 				if float(hits[c.cid]) >= c.hp:
 					lethal = true
@@ -881,7 +888,9 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 		game.request_hit(int(cid), float(hits[cid]), false, -b.z)
 	if not hits.is_empty():
 		Sfx.play("hit", -9.0, rng.randf_range(1.1, 1.3))
-		game.hud.hit_marker(lethal)
+		if any_head:
+			Sfx.play("headshot", -7.0)
+		game.hud.hit_marker(lethal, any_head)
 	var kick := float(w["recoil"]) * (0.6 if ads else 1.0) * (1.0 - 0.15 * marks) * (0.5 if scoped else 1.0)
 	pitch = clampf(pitch + kick, -1.45, 1.45)
 	yaw += rng.randf_range(-0.35, 0.35) * kick * (0.3 if scoped else 1.0)
@@ -902,28 +911,51 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 
 ## Easy mode aim help: if the aim is within `deg` degrees of a creature it can see (a wider cone up
 ## close, so a squirrel at your feet counts), aim at that creature's middle instead.
-func _assist(origin: Vector3, fwd: Vector3, range_m: float, deg: float) -> Vector3:
+## `heads` (shots, not swings): aim that's already in a head stays there, and aim that just misses a
+## monster's skull (by up to 15 cm) goes into it, so kids get head shots too.
+func _assist(origin: Vector3, fwd: Vector3, range_m: float, deg: float, heads: bool = false) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	if heads:
+		var q0 := PhysicsRayQueryParameters3D.create(origin, origin + fwd * range_m,
+			GameData.L_WORLD | GameData.L_CREATURE | GameData.L_DOOR)
+		q0.exclude = [get_rid()]
+		q0.collide_with_areas = true
+		var h0 := space.intersect_ray(q0)
+		if not h0.is_empty():
+			var col: Object = h0["collider"]
+			var on_ball := false
+			if col is Area3D:
+				var owner_c: Object = (col as Area3D).get_meta("creature", null)
+				on_ball = owner_c is Creature and col == (owner_c as Creature).head_hit
+				col = owner_c
+			if col is Creature and (col as Creature).state != Creature.DEAD \
+					and (col as Creature).shot_in_head(on_ball, origin, fwd, origin.distance_to(h0["position"])):
+				return fwd
 	var best := fwd
 	var best_ang := INF
-	var space := get_world_3d().direct_space_state
 	for cid in game.creatures:
 		var c: Creature = game.creatures[cid]
 		if not is_instance_valid(c) or c.state == Creature.DEAD:
 			continue
-		var pt := c.global_position + Vector3.UP * float(c.cfg.get("height", 1.0)) * 0.5
-		var to := pt - origin
-		var d := to.length()
-		if d < 0.3 or d > range_m:
-			continue
-		var ang := fwd.angle_to(to / d)
-		if ang > maxf(deg_to_rad(deg), atan2(0.45, d)) or ang >= best_ang:
-			continue
-		var q := PhysicsRayQueryParameters3D.create(origin, pt, GameData.L_WORLD | GameData.L_DOOR)
-		q.exclude = [get_rid()]
-		if not space.intersect_ray(q).is_empty():
-			continue   # behind a tree or a wall
-		best_ang = ang
-		best = to / d
+		# [point, min cone (radians), half-width (m) that widens the cone up close]
+		var pts: Array = [[c.global_position + Vector3.UP * float(c.cfg.get("height", 1.0)) * 0.5, deg_to_rad(deg), 0.45]]
+		if heads and c.skull and c.head_hit.collision_layer != 0:
+			pts.append([c.head_center(), 0.0, c.skull_mean + 0.15])
+		for p: Array in pts:
+			var pt: Vector3 = p[0]
+			var to := pt - origin
+			var d := to.length()
+			if d < 0.3 or d > range_m:
+				continue
+			var ang := fwd.angle_to(to / d)
+			if ang > maxf(float(p[1]), atan2(float(p[2]), d)) or ang >= best_ang:
+				continue
+			var q := PhysicsRayQueryParameters3D.create(origin, pt, GameData.L_WORLD | GameData.L_DOOR)
+			q.exclude = [get_rid()]
+			if not space.intersect_ray(q).is_empty():
+				continue   # behind a tree or a wall
+			best_ang = ang
+			best = to / d
 	return best
 
 
