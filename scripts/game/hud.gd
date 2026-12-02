@@ -1119,6 +1119,18 @@ func _build_pause() -> void:
 	_pause_note.custom_minimum_size = Vector2(480, 0)
 	v.add_child(_pause_note)
 	v.add_child(_button("Resume", close_all, true, 480))
+	v.add_child(_button("I'm stuck! Get me out", func() -> void:
+		close_all()
+		var me: Player = game.local_player if game else null
+		var went := me.unstick() if me else ""
+		if went != "":
+			message({"inside": "Moved you to a free spot in here.", "near": "Moved you out to open ground.",
+				"back": "Moved you back to where you were walking.",
+				"town": "Nowhere open nearby, so you're back in town."}[went], Color(0.6, 1.0, 0.6))
+		elif me and me.riding:
+			message("You're on the train: hold on until it stops!", Color(1.0, 0.85, 0.5))
+		elif me and me.downed:
+			message("You're down: a friend can help you up, or you'll wake up back in town.", Color(1.0, 0.85, 0.5)), true, 480))
 	v.add_child(_slider_row("Mouse sensitivity", 0.0005, 0.006, Settings.mouse_sensitivity, func(x: float):
 		Settings.mouse_sensitivity = x))
 	var hold := CheckBox.new()

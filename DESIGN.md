@@ -259,6 +259,85 @@ night, and guns were too hard to buy because nothing said how to get money.
   - An independent review caught the first version's mistakes: a ball sized from Bigfoot's skull
     swallowed his shoulder hump, the through-the-body check let a shot into a bear's rump count as its
     head, and Easy's pull reached the shoulders.
+- **"I'm stuck!" (v0.5.4, after "I am somehow stuck in front of the train and can't move"):** the player
+  couldn't walk, could still throw (so no menu was in the way), and molotovs weren't enough to black out
+  and wake in town. The way out that day was Esc > Save & return to lobby > Start (you start in town).
+  - New button in the Esc menu, under Resume: **I'm stuck! Get me out** (`Player.unstick`).
+    Indoors it moves you to another free spot on the same floor, never out past the wall where the
+    monsters wait. Outdoors it picks the nearest dry ground within 25 m with room to stand, nothing on
+    top of it and at least two directions to walk off in: flat ground in plain view first, then
+    steeper ground in view, then anything near. If there's none, it goes back to where you were last
+    walking freely (the trail is cleared when you black out or get on or off the train), and only then
+    to town (and says so). It does nothing while you're
+    down or riding the train. Each use prints `STUCK button at <position>, chapter, day -> ...` to
+    the game's log (`~/Library/Application Support/Godot/app_userdata/Cryptid Forest/logs/`), so the
+    next trap can be found and fixed.
+  - We couldn't find the trap itself. `--pt-stuck` drops the player on every spot (0.5 m apart, every
+    floor level) from 30 m ahead of the engine to the end of the train, 12 m out each side, and
+    checks they can walk 2.5 m away; then it sprints and jumps into the engine's nose from all round
+    the front and into both sides of every car. On the user's world (seed 686556, chapter 8) and three
+    others (including the kids' 665700), no spot on the ground traps you. The only traps are up on
+    the train (the cab roof, the coal bunker), which you can't climb onto.
+  - An independent review caught the first version's problems: indoors it threw you out through the
+    wall, on steep hillsides it fell back to town (a free trip home), it could pick a spot on the far
+    side of the train, and it didn't check the new spot had a way out. All fixed before release.
+- **Monsters under the train (v0.5.4, after "on the last part monsters get stuck under the train and hard
+  to shoot"):** the rolling train isn't solid (so riders and the train can't fight over who goes where),
+  and monsters can claw up at anyone up to `REACH_UP` above them, so they ran in under the flatcar to the
+  riders and stayed there, out of sight. Now `World.off_train` moves any monster that's under or in a
+  car (below that car's top, so flyers over the deck are left alone) out beside it, or off the front of
+  the engine, but never off the back: there it would trail behind the flatcar's end boards, out of sight.
+  Beside the flatcar it keeps `flat_berth` out, where riders can see it over the edge: 0.6 m on Easy;
+  0.3 m on Normal and Hard, so bobcats, greys and fairies can still reach someone in the middle of the
+  deck. The robot's ride now checks that no monster stays under the train for a second or more. With the
+  fix switched off it caught 6 on Easy and 12 on Hard (fairies and greys); with it on, none. A second
+  review caught the trail-behind-the-flatcar spot, the middle of the deck being too safe on Hard, and a
+  rounding wobble that could fail the robot's check.
+- **Robot shooting checks (v0.5.4):** three rare misses turned out to be the tests, not the game:
+  - The shooting range fired a one-shot test with an empty revolver (after the ride), which only
+    started a reload. It now waits for a loaded gun.
+  - The Bigfoot-shoulder shot aimed right at the edge of his rounded top, where normal spread could miss.
+    It now aims inside the body.
+  - A tree trunk stood where the 40 m sniping target spawned, so Easy's aim help couldn't see the head and
+    pulled the shot to the body. That was v0.5.3's one unexplained miss. The lane check now also needs a
+    clear line to head height and room for a Bigfoot at 40 m, and a failed sniping shot names what the
+    line of sight meets first.
+
+### v0.6 — "Real and Raw" (planned 2026-12-02, from the user's requests in order)
+1. **Bodies stay until looted** ("it's hard at night because if they go away you lose the harvest"). A
+   body that hasn't been skinned survives the 4-minute timer, being far away (190 m), dawn despawns and
+   sieges. It glows, with a bouncing arrow and a label ("Deer hide: $25 at Mae's, press E"). Only the
+   oldest goes once about 16 pile up, and bodies don't count against spawn caps.
+2. **A Map tab in the Tab menu.** Drawn by the game from the terrain (no image files): woods, river,
+   railway, town, cabins, station, you (an arrow), friends, and the yellow NEXT marker.
+3. **A weapon guide** in the Tab menu and Hank's shop. Bars for damage, range, fire rate, reload and noise;
+   shots to stop each creature at your difficulty, worked out from the real numbers; and "best for" in
+   plain words.
+4. **Blood and wounds:** a spray where a shot lands, wound holes that stay on the body where it was hit, and
+   blood on the ground. A Blood on/off setting, on by default. Hits must carry the hit point so every LAN
+   computer shows it.
+5. **Lighting and picture** (the user: "most computers are fast"): bounced light, TAA, more shadow
+   detail, clouds, AgX tone mapping and colour grading by time of day. On by default, with a lower setting.
+6. **Ground, grass and wind.**
+7. **More realistic monsters:** smooth sculpted bodies built in code, and fur (shell shader) on Bigfoot,
+   the animals and the wendigo's pelt. Model files only if code can't get close (a few MB each).
+8. **The Hollow Witch** (the user asked for "a skin walker that changes between human and deer, some sort
+   of witch"). The skinwalker itself is Diné belief and on the avoid list (CRYPTIDS.md section 9), so she
+   comes from Appalachian and Ozark witch tales instead:
+   - By day she's a deer that's wrong: she doesn't flee, sometimes stands on her back legs, and has
+     human-looking eyes. Kids have to spot her among the normal deer.
+   - Normal bullets pass through her (she laughs and vanishes, and flashlights flicker). Silver bullets
+     hurt her: Hank sells a few, or you melt a silver coin at the workbench.
+   - At night she walks as an old woman in a dark shawl, calling from the trees.
+   - Wound the deer, and the next day someone in town wears a bandage in the same spot. That leads to her
+     cabin deep in the hollow (a side quest).
+   - Her white deer hide is the most valuable thing Mae buys.
+   - She's told as one of Hollow Creek's tall tales, by Silas and Mae.
+   Also suggested, for later: the Sheepsquatch (a fog-day charger with trophy horns) and the Tailypo (a
+   cabin-night scratcher).
+9. **Rest at the signal fires:** the cabin bed's Sleep / Wait until dark menu at each lit signal fire, so
+   nobody has to walk back to a cabin.
+10. **Climb the water tower** by its ladder, to the top: a sniping perch.
 
 ### Milestone 2 — "Deeper Woods"
 More regions (high ridges, mines, hollows), stages 2–3 (weeks), wandering traders, traps, campfire
@@ -281,6 +360,19 @@ order from [CRYPTIDS.md](CRYPTIDS.md):
 Replace placeholder shapes with real 3D models, textures and animations (free CC0 asset libraries or
 commissioned art), recorded sound effects and music, realistic weapon models and animations, and
 quality presets tuned for M-series MacBooks.
+
+Better graphics with no bigger download (asked 2026-12-02: "is there a way to improve the graphics without
+making it larger file size?"). The game has no image or model files: everything is built by code, and the
+~59 MB download is almost all the Godot engine. So shader and setting upgrades cost kilobytes, only
+speed:
+1. Lighting: bounced light (SDFGI) and screen-space indirect light, on a new "Ultra" quality level.
+2. A steadier image: TAA (or FSR 2) instead of 2x MSAA (no shimmering leaves), 4 shadow splits, softer
+   shadow edges.
+3. Sky and colour: drifting clouds in the sky shader, AgX tone mapping, colour grading by time of day.
+4. Ground: a shader blending grass, dirt, rock and mud by slope and height, with procedural detail.
+5. Life: grass near the player and trees and bushes swaying in the wind (vertex shaders), fireflies,
+   falling leaves, mist in the hollows.
+Real creature models (the main exception) would add a few MB each.
 
 ### Milestone 4 — "The Station" (first version done in Update 1.5)
 Later: a longer repair quest, monsters climbing onto the cars, shovelling coal during the ride.

@@ -291,6 +291,39 @@ func flat_to_local(world_pos: Vector3) -> Vector3:
 	return flat_car.global_transform.affine_inverse() * world_pos
 
 
+## How high each car is (above the rails): anything higher, like a flyer over the flatcar, can be there.
+const CAR_TOP := {"loco": 4.0, "tender": 3.0, "coach": 4.0, "flat": 1.4}
+
+
+## While the train rolls it isn't solid, so a monster chasing the riders would run in under the flatcar
+## (it can claw up at them from there) and hide where nobody can see or shoot it. This moves a creature at
+## `p` (radius `r`) out beside the car it's in (or off the front of the engine), and leaves it alone if
+## it's clear. Beside the flatcar it's kept `flat_berth` out, where the riders can see it over the edge.
+## Never off the back: there it would trail behind the flatcar's end boards, out of sight.
+var flat_berth := 0.6   # Easy keeps monsters a little further from the riders (the game sets it per ride)
+
+
+func off_train(p: Vector3, r: float) -> Vector3:
+	var n := train_cars.size()
+	for i in range(n):
+		var c: Dictionary = train_cars[i]
+		var node: Node3D = c["node"]
+		var lp := node.global_transform.affine_inverse() * p
+		var flat := str(c["kind"]) == "flat"
+		var hl := float(c["length"]) * 0.5
+		var hw := 1.45 + r + (flat_berth if flat else 0.2)
+		if lp.y > float(CAR_TOP.get(c["kind"], 3.5)) or lp.y < -3.0 or absf(lp.x) >= hw or absf(lp.z) > hl + 0.1:
+			continue
+		var out_front := lp.z + hl + r if i == 0 else INF   # local -Z is the way the train goes
+		if out_front < hw - absf(lp.x):
+			lp.z = -(hl + r) - 0.02
+		else:
+			lp.x = (1.0 if lp.x >= 0.0 else -1.0) * (hw + 0.02)   # a hair past the edge, so it reads as clear
+		var q := node.global_transform * lp
+		return Vector3(q.x, p.y, q.z)
+	return p
+
+
 func set_train_solid(on: bool) -> void:
 	if _P:
 		_P.set_solid(train, on)

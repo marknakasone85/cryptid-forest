@@ -73,6 +73,8 @@ var pitch := 0.0
 
 # puppet state
 var net_pos := Vector3.ZERO
+var _trail: Array[Vector3] = []   # where you last walked freely: up to 7 spots, 1.5 s apart ("I'm stuck" falls back to it)
+var _trail_t := 0.0
 var net_yaw := 0.0
 var net_pitch := 0.0
 var net_weapon := ""
@@ -499,6 +501,13 @@ func _local_physics(delta: float) -> void:
 			velocity.y = maxf(velocity.y, -2.5)
 			fall_speed = 0.0
 		move_and_slide()
+		_trail_t -= delta
+		if _trail_t <= 0.0:
+			_trail_t = 1.5
+			if is_on_floor() and not in_water and not in_building and Vector2(velocity.x, velocity.z).length() > 1.5:
+				_trail.push_front(global_position)
+				if _trail.size() > 7:
+					_trail.pop_back()
 	# survival
 	_survival(delta)
 	# actions
@@ -571,6 +580,7 @@ func board_train() -> void:
 	ride_local = Vector3((1.0 if idx % 2 == 0 else -1.0) * hw * 0.5, float(game.world.flat_info.get("deck_y", 1.25)),
 		clampf(-hl * 0.6 + float(idx / 2) * 2.0, -hl, hl))
 	riding = true
+	_trail.clear()
 	_ride_down_t = 0.0
 	if downed:
 		revive()
@@ -581,6 +591,7 @@ func leave_train() -> void:
 	if not riding:
 		return
 	riding = false
+	_trail.clear()
 	# off on the station side, away from the cars, each player in their own spot
 	var ids: Array = game.players.keys()
 	ids.sort()
@@ -1313,9 +1324,139 @@ func _black_out() -> void:
 	thirst = maxf(thirst, 40.0)
 	global_position = game.world.town_spawn + Vector3(rng.randf_range(-2, 2), 0.5, rng.randf_range(-2, 2))
 	velocity = Vector3.ZERO
+	_trail.clear()
 	game.hud.big_title("You blacked out", "Somebody dragged you back to Hollow Creek." + (" You lost $%d." % lost if lost > 0 else ""))
 	Profile.save_profile()
 	_send_status()
+
+
+## The pause menu's "I'm stuck" button: moves you a few steps to somewhere you can walk from, so a kid
+## wedged into a corner is never trapped. Indoors it keeps you inside (the monsters wait by the walls);
+## outdoors it picks open, dry ground, flat and in plain view first. Returns where you went: "inside",
+## "near", "back" (where you were walking a little while ago), "town", or "" if it can't help now.
+func unstick() -> String:
+	if downed or riding or not is_local:
+		return ""
+	var w = game.world
+	var here := global_position
+	var to := Vector3.INF
+	var where := "near"
+	var home: Building = w.building_at(here + Vector3.UP * 0.5)
+	if home:
+		where = "inside"
+		var best := INF
+		var x := -home.w * 0.5 + 0.6
+		while x <= home.w * 0.5 - 0.6:
+			var z := -home.d * 0.5 + 0.6
+			while z <= home.d * 0.5 - 0.6:
+				var p := _floor_at(home.to_global(Vector3(x, 0.0, z)), 1.6)
+				var dd := Vector2(p.x - here.x, p.z - here.z).length()
+				# on the floor itself (not up on the bed or the workbench), with room, and a way to walk off
+				if p != Vector3.INF and home.to_local(p).y < 0.3 and dd >= 0.8 and dd < best and _room_at(p) and _ways_out(p) >= 2:
+					best = dd
+					to = p
+				z += 0.5
+			x += 0.5
+		if to == Vector3.INF:
+			var dl := home.door_center_local
+			to = _floor_at(home.to_global(Vector3(dl.x, 0.0, dl.z - signf(dl.z) * 0.9)), 1.6)
+	if to == Vector3.INF:
+		where = "near"
+		# 1: flat ground you can see from here; 2: steeper ground you can see; 3: anywhere close
+		for pass_i in range(3):
+			to = _open_ground_near(here, 0.6 if pass_i == 0 else 1.1, pass_i < 2)
+			if to != Vector3.INF:
+				break
+	if to == Vector3.INF:
+		where = "back"
+		for p: Vector3 in _trail:
+			if Vector2(p.x - here.x, p.z - here.z).length() >= 3.0 and w.building_at(p + Vector3.UP * 0.5) == null \
+					and _room_at(p) and _ways_out(p) >= 2:
+				to = p
+				break
+	if to == Vector3.INF:
+		where = "town"
+		to = w.town_spawn
+	print("STUCK button at %s, chapter %d, day %d -> %s %s" % [str(here.snapped(Vector3.ONE * 0.01)), game.chapter, game.day, where, str(to.snapped(Vector3.ONE * 0.01))])
+	global_position = to + Vector3(0, 0.3, 0)
+	velocity = Vector3.ZERO
+	move_vel = Vector3.ZERO
+	knock = Vector3.ZERO
+	fall_speed = 0.0
+	air_top_y = global_position.y
+	net_pos = global_position
+	_trail.clear()
+	return where
+
+
+## Open, dry ground within 25 m of `here` that isn't steeper than `rise` m per 1.5 m, with room to stand,
+## nothing on it, a way to walk off, and (if `in_view`) a clear line from here. Nearest first.
+func _open_ground_near(here: Vector3, rise: float, in_view: bool) -> Vector3:
+	var w = game.world
+	var space := get_world_3d().direct_space_state
+	var rings := [3.0, 4.5, 6.0, 8.0, 10.0, 13.0, 16.0, 20.0, 25.0]
+	for i in range(rings.size()):
+		var r: float = rings[i]
+		for k in range(16):
+			var a := (float(k) + 0.5 * float(i % 2)) * TAU / 16.0   # every other ring turned half a step
+			var p := here + Vector3(cos(a), 0.0, sin(a)) * r
+			var g: float = w.terrain.sample(p.x, p.z)
+			p.y = g
+			if g < Terrain.WATER + 0.3 or w.building_at(p + Vector3.UP * 0.5) != null:
+				continue
+			var flat := true
+			for d: Vector2 in [Vector2(1.5, 0), Vector2(-1.5, 0), Vector2(0, 1.5), Vector2(0, -1.5)]:
+				if absf(w.terrain.sample(p.x + d.x, p.z + d.y) - g) > rise:
+					flat = false
+					break
+			if not flat or not _room_at(p):
+				continue
+			# nothing (a train car, a rock, a roof) standing on that patch of ground
+			var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 6.0, p + Vector3.DOWN, collision_mask)
+			ray.exclude = [get_rid()]
+			var hit := space.intersect_ray(ray)
+			if not hit.is_empty() and float(hit["position"].y) > g + 0.3:
+				continue
+			if in_view:
+				var look := PhysicsRayQueryParameters3D.create(here + Vector3.UP * 1.0, p + Vector3.UP * 1.0, collision_mask)
+				look.exclude = [get_rid()]
+				if not space.intersect_ray(look).is_empty():
+					continue   # not through the train, a wall or a hill
+			if _ways_out(p) < 2:
+				continue
+			return p
+	return Vector3.INF
+
+
+## The floor under p (searching from `up` metres above it down to 1 m below), or INF.
+func _floor_at(p: Vector3, up: float) -> Vector3:
+	var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * up, p + Vector3.DOWN, collision_mask)
+	ray.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	return Vector3.INF if hit.is_empty() else hit["position"]
+
+
+## Is there room for you to stand on the floor at p (a little wider than you)?
+func _room_at(p: Vector3) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.45
+	cap.height = 1.8
+	q.shape = cap
+	q.collision_mask = collision_mask
+	q.exclude = [get_rid()]
+	q.transform = Transform3D(Basis(), p + Vector3(0, 1.2, 0))
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+## How many of eight directions you could walk 1.5 m in from p without bumping into anything.
+func _ways_out(p: Vector3) -> int:
+	var n := 0
+	for k in range(8):
+		var a := k * TAU / 8.0
+		if not test_move(Transform3D(global_basis, p + Vector3(0, 0.4, 0)), Vector3(cos(a), 0.0, sin(a)) * 1.5):
+			n += 1
+	return n
 
 
 func _send_status() -> void:

@@ -939,6 +939,10 @@ func _move(delta: float) -> void:
 	else:
 		velocity.y -= GRAVITY * delta
 	move_and_slide()
+	if game.ride_on:   # the rolling train isn't solid: don't let it hide under (or in) the cars
+		var out: Vector3 = game.world.off_train(global_position, float(cfg["radius"]))
+		if out != global_position:
+			global_position = out
 	_face(delta, hv)
 	# stuck? side-step for a moment
 	stuck_t += delta

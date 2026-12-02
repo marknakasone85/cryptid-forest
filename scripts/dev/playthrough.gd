@@ -310,10 +310,27 @@ func _do_objective(o: Dictionary) -> void:
 			var moved := false
 			var shots := 0
 			_check(me.riding, "everyone is on the train when it leaves")
+			var hiding := {}   # cid -> how many checks in a row it's been under (or in) the train
+			var hid_long := []
+			var near_train := 0
 			while game.progress.get(o["id"], false) != true and Time.get_ticks_msec() - t0 < 150000:
 				await _wait(0.5)
 				if game.world.train_s > game.world.park_s + 5.0:
 					moved = true
+				# the rolling train isn't solid: no monster may hide under it, where nobody can see or shoot it
+				for cid in game.creatures:
+					var c: Creature = game.creatures[cid]
+					if c.state == Creature.DEAD or c.type == "mothman":   # the mothman flies at you; it never hides
+						continue
+					var p := c.global_position
+					if game.world.off_train(p, float(c.cfg["radius"])).distance_to(p) > 0.05:
+						hiding[cid] = int(hiding.get(cid, 0)) + 1
+						if int(hiding[cid]) == 3:   # a moment is fine (it was just pushed out); a second isn't
+							hid_long.append("%s at %s" % [c.type, str(p.snapped(Vector3.ONE))])
+					else:
+						hiding.erase(cid)
+						if p.distance_to(me.global_position) < 5.0:
+							near_train += 1
 				# shoot at the nearest monster from the train
 				var best: Creature = null
 				for cid in game.creatures:
@@ -328,6 +345,7 @@ func _do_objective(o: Dictionary) -> void:
 					if me.mag == 0 and me.reserve > 0:
 						await _press("reload")
 			_check(moved, "the train moved down the track")
+			_check(hid_long.is_empty(), "no monster hides under the moving train (%s)" % (", ".join(hid_long) if not hid_long.is_empty() else "%d close-up sightings beside it" % near_train))
 			_say("  fired %d shots from the train" % shots)
 			await _wait(3.0)
 			_check(hud._open == "ending", "the ending screen shows")
@@ -624,7 +642,13 @@ func _snipe(kind: String, dist: float, turn: float, part: String) -> Dictionary:
 			"beside":
 				return c.head_center() + side * (c.skull_mean + 0.08)
 			"shoulder":
-				return c.head_center() + side * 0.5 + Vector3.DOWN * 0.15
+				# half a metre out from the head, but always well inside the body's rounded top, so the normal
+				# spread (no aim help on Normal and Hard) can't make it a clean miss
+				var p0: Vector3 = c.head_center() + Vector3.DOWN * 0.15
+				var r := float(c.cfg["radius"])
+				var top_c := c.global_position.y + maxf(float(c.cfg["height"]), r * 2.0 + 0.01) - r
+				var dy := maxf(0.0, p0.y - top_c)
+				return p0 + side * minf(0.5, sqrt(maxf(r * r - dy * dy, 0.0)) - 0.12)
 			"rump":   # a four-legged animal from behind: the shot mustn't count as going on into its head
 				return c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.85
 		return c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.45
@@ -638,8 +662,20 @@ func _snipe(kind: String, dist: float, turn: float, part: String) -> Dictionary:
 	var f: Vector3 = -me.camera.global_basis.z
 	var tgt: Vector3 = aim_at.call()
 	var miss := ((tgt - o) - f * (tgt - o).dot(f)).length()
-	var diag := "scoped=%s ads=%s mag=%d reloading=%s fov=%.0f speed=%.2f sight %.2f m off the aim point" \
-		% [me.scoped, me.ads, me.mag, me.reloading, me.camera.fov, me.velocity.length(), miss]
+	# and what a bullet along the line of sight meets first (a tree beside the lane, the target, nothing)
+	var ray := PhysicsRayQueryParameters3D.create(o, o + f * (dist + 20.0), GameData.L_WORLD | GameData.L_CREATURE | GameData.L_DOOR)
+	ray.collide_with_areas = true
+	ray.exclude = [me.get_rid()]
+	var first := me.get_world_3d().direct_space_state.intersect_ray(ray)
+	var meets := "nothing"
+	if not first.is_empty():
+		var col: Object = first["collider"]
+		var cr: Object = col.get_meta("creature") if col.has_meta("creature") else col
+		var what := "the %s's %s" % [(cr as Creature).type, "head" if cr != col else "body"] if cr is Creature \
+			else "%s (in %s)" % [(col as Node).name, (col as Node).get_parent().name]
+		meets = "%s at %.1f m" % [what, o.distance_to(first["position"])]
+	var diag := "scoped=%s ads=%s mag=%d reloading=%s fov=%.0f speed=%.2f sight %.2f m off the aim point, the line of sight meets %s" \
+		% [me.scoped, me.ads, me.mag, me.reloading, me.camera.fov, me.velocity.length(), miss, meets]
 	await _press("fire", 0.05)
 	await _wait(0.12)
 	var shown: bool = hud.crosshair.visible and me.scoped and hud._head_t > 0.0
@@ -693,6 +729,21 @@ func _range_lane() -> bool:
 				if not space.intersect_ray(q).is_empty():
 					ok = false
 					break
+				if dist >= 40.0:
+					# the snipers' target stands here: nothing in front of a Bigfoot's head, and room for all
+					# of him (a tree trunk through his head once turned a head shot into a body shot)
+					var qh := PhysicsRayQueryParameters3D.create(base + Vector3.UP * 1.62, t + Vector3.UP * 2.6, GameData.L_WORLD | GameData.L_DOOR)
+					qh.exclude = [me.get_rid()]
+					var room := PhysicsShapeQueryParameters3D.new()
+					var cap := CapsuleShape3D.new()
+					cap.radius = 1.0
+					cap.height = 3.4
+					room.shape = cap
+					room.collision_mask = GameData.L_WORLD | GameData.L_DOOR
+					room.transform = Transform3D(Basis(), t + Vector3.UP * 2.2)
+					if not space.intersect_ray(qh).is_empty() or not space.intersect_shape(room, 1).is_empty():
+						ok = false
+						break
 			if ok:
 				await _walk_to(base)
 				_lane_dir = dir
@@ -729,6 +780,13 @@ func _range(gun: String, kind: String, dist: float, max_shots: int, how: String)
 				"right mouse looks through the rifle scope (scope drawn, gun model hidden)")
 	var shots := 0
 	while shots < max_shots and is_instance_valid(c) and c.state != Creature.DEAD:
+		if GameData.WEAPONS[gun].has("ammo"):   # a loaded gun: an empty one would only start reloading
+			for i in range(50):
+				if not me.reloading and me.mag > 0:
+					break
+				if not me.reloading:
+					await _press("reload")
+				await _wait(0.1)
 		for i in range(10):   # stand still on the ground first, like aiming properly
 			if me.is_on_floor() and me.velocity.length() < 0.3:
 				break
@@ -917,6 +975,8 @@ func _features() -> void:
 	_click(hud, "Resume")
 	await _wait(0.4)
 	_check(hud._open == "" and not get_tree().paused, "Resume closes the pause menu and unpauses")
+	await _stuck_button()
+	await _walk_to(game.world.town_spawn)
 	# pack
 	await _press("inventory")
 	await _wait(0.4)
@@ -1073,6 +1133,202 @@ func _follow() -> void:
 			await _walk_to(host.global_position + Vector3(1.2, 0, 0.8))
 
 
+## Drops the player on spot after spot round the parked train and checks they can walk away from each one
+## (a v0.5.3 playtest got stuck in front of the engine). `ahead`/`behind` are metres from the engine's
+## nose along the track, `wide` is how far out either side, `step` the grid spacing. Returns the traps.
+func _stuck_scan(ahead: float, behind: float, wide: float, step: float, label: String) -> Array:
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	var w = game.world
+	var space := me.get_world_3d().direct_space_state
+	var shape := PhysicsShapeQueryParameters3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.8
+	shape.shape = cap
+	shape.collision_mask = me.collision_mask
+	shape.exclude = [me.get_rid()]
+	var station_side: Vector3 = w.track_side(w.park_s)
+	var traps := []
+	var tried := 0
+	var s: float = w.park_s + ahead
+	while s >= w.park_s - behind:
+		var c: Vector3 = w.track_at(s)
+		var dir: Vector3 = w.track_dir(s)
+		dir.y = 0.0
+		dir = dir.normalized()
+		var side := Vector3(-dir.z, 0.0, dir.x)
+		var x := -wide
+		while x <= wide + 0.001:
+			var p := c + side * x
+			x += step
+			# every floor at this spot, top to bottom: roofs, and the ground under the train too
+			var floors: Array[Vector3] = []
+			var top := c.y + 8.0
+			while floors.size() < 4:
+				var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, top, p.z), Vector3(p.x, c.y - 8.0, p.z), me.collision_mask)
+				q.exclude = [me.get_rid()]
+				var hit := space.intersect_ray(q)
+				if hit.is_empty():
+					break
+				floors.append(hit["position"])
+				top = float(hit["position"].y) - 0.05
+			for foot in floors:
+				shape.transform = Transform3D(Basis(), foot + Vector3(0, 0.95, 0))
+				if not space.intersect_shape(shape, 1).is_empty():
+					continue   # no room to stand there
+				tried += 1
+				var start := await _settle(foot + Vector3(0, 0.05, 0))
+				if await _walks_out(start):
+					continue
+				var rel := start - c
+				var along := s - float(w.park_s)
+				var out := rel.dot(station_side)
+				traps.append("%.1f m %s the nose, %.1f m to the %s side, %.2f m up (%s, floor=%s)" % [absf(along), "ahead of" if along >= 0.0 else "behind", absf(out), "station" if out >= 0.0 else "far", start.y - w.terrain.sample(start.x, start.z), str(start.snapped(Vector3.ONE * 0.01)), me.is_on_floor()])
+				_say("  TRAP " + traps[-1])
+		s -= step
+	_say("  %s: %d spots tried, %d traps" % [label, tried, traps.size()])
+	return traps
+
+
+## Can the player walk 2.5 m away from `start` in at least one of eight directions (jumping too, if not)?
+func _walks_out(start: Vector3) -> bool:
+	for k in range(8):
+		var a := k * TAU / 8.0
+		me.global_position = start
+		me.velocity = Vector3.ZERO
+		me.move_vel = Vector3.ZERO
+		me.yaw = a
+		me.pitch = 0.0
+		Input.action_press("move_forward")
+		var t := 0.0
+		while t < 1.6 and Vector2(me.global_position.x - start.x, me.global_position.z - start.z).length() < 2.5:
+			me.yaw = a
+			await _wait(0.1)
+			t += 0.1
+			if k >= 4 and absf(t - 0.5) < 0.05:
+				Input.action_press("jump")   # stuck so far: try jumping out too
+				await _wait(0.08)
+				Input.action_release("jump")
+		Input.action_release("move_forward")
+		await _wait(0.05)
+		if Vector2(me.global_position.x - start.x, me.global_position.z - start.z).length() >= 2.5:
+			return true
+	return false
+
+
+## The pause menu's "I'm stuck" button gets you out of anywhere: wedge the player inside the parked engine
+## (the worst trap there is), click the button, and walk away.
+func _stuck_button() -> void:
+	var loco: Node3D = game.world.train_cars[0]["node"]
+	var inside := loco.to_global(Vector3(0, 0.4, -1.0))   # in the engine's frame, under the boiler
+	me.global_position = inside
+	me.velocity = Vector3.ZERO
+	me.move_vel = Vector3.ZERO
+	await _wait(0.3)
+	await _press("pause")
+	await _wait(0.3)
+	# the UI is laid out for 1600 x 900 and scales with the window: the menu has to fit that with a margin
+	var need: Vector2 = hud.pause_panel.get_combined_minimum_size()
+	_check(need.y <= 820.0 and need.x <= 1560.0, "the pause menu fits on the screen (needs %s of 1600 x 900)" % str(need))
+	var clicked := _click(hud.pause_panel, "stuck")
+	await _wait(0.6)
+	var at := me.global_position
+	var moved := Vector2(at.x - inside.x, at.z - inside.z).length()
+	_check(clicked and hud._open == "" and moved >= 2.5 and not me.in_water,
+		"the pause menu's \"I'm stuck\" button moves you out of the engine (%.1f m, menu='%s')" % [moved, hud._open])
+	_check(await _walks_out(me.global_position), "after \"I'm stuck\" you can walk away")
+	# indoors it keeps you inside: out past the wall is where the monsters wait at night
+	var st: Building = game.world.station_house
+	if st:
+		var spot := st.to_global(Vector3(st.w * 0.5 - 0.8, 0.1, -st.d * 0.5 + 0.8))
+		await _settle(spot)
+		await _press("pause")
+		await _wait(0.3)
+		_click(hud.pause_panel, "stuck")
+		await _wait(0.6)
+		var now_in: bool = game.world.building_at(me.global_position + Vector3.UP * 0.5) == st
+		var shift := Vector2(me.global_position.x - spot.x, me.global_position.z - spot.z).length()
+		_check(now_in and shift >= 0.7 and me.is_on_floor(), "indoors, \"I'm stuck\" moves you to another spot in the same room (%.1f m, inside=%s)" % [shift, now_in])
+
+
+## Runs and jumps into the parked train the way a kid would: at the engine's nose from all round the
+## front, and at both sides of every car. After each run, checks the player can still walk away.
+func _bump_scan(label: String) -> Array:
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	var w = game.world
+	var station_side: Vector3 = w.track_side(w.park_s)
+	var runs := []   # [from, toward]
+	var nose: Vector3 = w.track_at(w.park_s)
+	var fwd: Vector3 = w.track_dir(w.park_s)
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var right := Vector3(-fwd.z, 0.0, fwd.x)
+	for deg in range(-80, 81, 10):
+		var d := fwd.rotated(Vector3.UP, deg_to_rad(float(deg)))
+		for off: float in [-0.9, 0.0, 0.9]:
+			runs.append([nose + d * 4.0 + right * off, nose + right * off])
+	var total := 0.0
+	for c in w.train_cars:
+		total += float(c["length"])
+	var s: float = w.park_s - 0.5
+	while s > w.park_s - total:
+		var c: Vector3 = w.track_at(s)
+		var dir: Vector3 = w.track_dir(s)
+		dir.y = 0.0
+		var side := Vector3(-dir.z, 0.0, dir.x).normalized()
+		for sg: float in [-1.0, 1.0]:
+			runs.append([c + side * sg * 4.5, c])
+			runs.append([c + side * sg * 4.5 + dir.normalized() * 1.5, c])   # at a slant
+		s -= float(Settings.arg("stuck-step", "1.0"))
+	var traps := []
+	var i := 0
+	for r in runs:
+		var from: Vector3 = r[0]
+		var to: Vector3 = r[1]
+		var fl: Vector3 = me._floor_at(Vector3(from.x, w.terrain.sample(from.x, from.z), from.z), 8.0)
+		if fl == Vector3.INF or not me._room_at(fl):
+			continue   # nowhere to stand right there (by the platform's ramp, say): not a run a kid can start
+		var start := await _settle(fl + Vector3(0, 0.05, 0))
+		var a := atan2(-(to.x - start.x), -(to.z - start.z))
+		me.yaw = a
+		me.pitch = 0.0
+		Input.action_press("move_forward")
+		Input.action_press("sprint")
+		var t := 0.0
+		while t < 1.6:
+			me.yaw = a
+			await _wait(0.1)
+			t += 0.1
+			if i % 2 == 1 and absf(t - 0.5) < 0.05:
+				Input.action_press("jump")
+				await _wait(0.08)
+				Input.action_release("jump")
+		Input.action_release("sprint")
+		Input.action_release("move_forward")
+		await _wait(0.3)
+		var end := me.global_position
+		i += 1
+		if not await _walks_out(end):
+			var rel := end - w.track_at(w.park_s)
+			traps.append("ran from %s, ended %.1f m along from the nose, %.1f m to the %s side, %.2f m up (%s, floor=%s)" % [str(start.snapped(Vector3.ONE * 0.1)), rel.dot(fwd), absf(rel.dot(station_side)), "station" if rel.dot(station_side) >= 0.0 else "far", end.y - w.terrain.sample(end.x, end.z), str(end.snapped(Vector3.ONE * 0.01)), me.is_on_floor()])
+			_say("  TRAP " + traps[-1])
+	_say("  %s: %d runs, %d traps" % [label, runs.size(), traps.size()])
+	return traps
+
+
+## Teleports the player to p and lets them land; returns where they came to rest.
+func _settle(p: Vector3) -> Vector3:
+	me.global_position = p
+	me.velocity = Vector3.ZERO
+	me.move_vel = Vector3.ZERO
+	me.fall_speed = 0.0
+	me.air_top_y = p.y
+	await _wait(0.35)
+	return me.global_position
+
+
 func _run() -> void:
 	while not game.started or game.local_player == null:
 		await _wait(0.5)
@@ -1101,6 +1357,14 @@ func _run() -> void:
 				await _head_shots()
 		else:
 			_check(false, "found an open spot for the shooting range")
+	elif Settings.has_arg("pt-stuck"):   # --pt-stuck: hunt for spots round the parked train you can't walk out of
+		if Settings.arg("stuck-grid", "1") != "0":
+			var traps := await _stuck_scan(float(Settings.arg("stuck-ahead", "12")), float(Settings.arg("stuck-behind", "8")),
+				float(Settings.arg("stuck-wide", "6")), float(Settings.arg("stuck-step", "0.5")), "round the engine")
+			_check(traps.is_empty(), "no spot round the parked engine traps you (%d traps)" % traps.size())
+		if Settings.arg("stuck-bump", "1") != "0":
+			var bumps := await _bump_scan("running into the train")
+			_check(bumps.is_empty(), "running and jumping into the parked train never traps you (%d traps)" % bumps.size())
 	elif Settings.has_arg("pt-bridge"):   # --pt-bridge: only walk over the footbridge (quick)
 		var a: Vector3 = game.world.locations["bridge_a"]
 		var b: Vector3 = game.world.locations["bridge_b"]

@@ -92,6 +92,9 @@ and ride the last train out while the monsters chase it to the tunnel. Each chap
   to skip the night and heal up. After waiting for the dark you can sleep from 10 at night. With friends, everyone has to be indoors first.
 - Just walking up to someone and pressing **E** completes "talk to" goals; click anywhere or press Space to
   read on.
+- **Stuck?** Press **Esc** and click **I'm stuck!** It moves you a few steps to open ground you can walk
+  from. Indoors it keeps you inside. Only if there's nowhere open nearby does it take you back to where you
+  were walking, or to town. Nothing is lost.
 
 ## Chapter select
 
@@ -146,7 +149,7 @@ Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
 `--solo` (host and start), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
 save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0|wreck|station|mine|farm|tunnel`,
 `--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
-`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--goggles` (start with night-vision goggles on), `--face=<place>` (start looking at a place, for screenshots), `--pt-features` (with `--playthrough`: skip the story, only check the features and the shooting range), `--pt-walk` (only walk over the footbridge and into the station house), `--pt-snipe=N` (only the head-shot sniping checks, N times over), `--exact` (with `--teleport`: right on the spot), `--census` (the player stands still and can't be hurt; prints how many monsters spawned, came within 45 m and within 12 m each game hour, then quits at `--census-until=H`, default 23), `--day=N`, `--exit-after=S`, `--seed=N`.
+`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--goggles` (start with night-vision goggles on), `--face=<place>` (start looking at a place, for screenshots), `--pt-features` (with `--playthrough`: skip the story, only check the features and the shooting range), `--pt-walk` (only walk over the footbridge and into the station house), `--pt-snipe=N` (only the head-shot sniping checks, N times over), `--pt-stuck` (drop the player on every spot round the parked train and check they can walk away; `--stuck-ahead=M --stuck-behind=M --stuck-wide=M --stuck-step=M` set the area, and Godot's `--fixed-fps 30` before `--` makes it run faster than real time), `--exact` (with `--teleport`: right on the spot), `--census` (the player stands still and can't be hurt; prints how many monsters spawned, came within 45 m and within 12 m each game hour, then quits at `--census-until=H`, default 23), `--day=N`, `--exit-after=S`, `--seed=N`.
 
 ## License
 

@@ -1399,6 +1399,7 @@ func _ride_begin(t: float) -> void:
 	# the ride ends as the engine disappears into the tunnel (the screen fades while you watch it go in)
 	ride_len = world.tunnel_s + 5.0 - world.park_s
 	world.set_train_solid(false)
+	world.flat_berth = 0.6 if diff_id == "easy" else 0.3   # on Normal and Hard the middle of the flatcar isn't safe
 	_story_world()
 	hud.big_title("ALL ABOARD!", "Keep the monsters off the train!")
 	Sfx.play("whistle", 4.0)

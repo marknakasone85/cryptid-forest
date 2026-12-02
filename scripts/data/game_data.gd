@@ -4,9 +4,9 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.5.3"   # both computers need the same version to play together
+const GAME_VERSION := "0.5.4"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: head shots! A shot in the head does triple damage (great with the rifle scope on Bigfoot and the wendigo). Also: a picture of each weapon (keys 1-8), night-vision goggles and molotovs at Hank's."
+const WHATS_NEW := "New: stuck somewhere? Press Esc and click \"I'm stuck!\" to be moved out to open ground. On the last train ride, monsters can't hide under the train any more. Head shots do triple damage."
 
 # Collision layers (bit values).
 const L_WORLD := 1
