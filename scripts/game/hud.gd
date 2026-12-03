@@ -1322,6 +1322,7 @@ func fade_in(secs: float) -> void:
 # ================================================================ creature tags
 ## How dangerous each creature is, as a level you can compare with your own.
 const DANGER := {"squirrel": 1, "deer": 1, "tailypo": 1, "coyote": 2, "fairy": 2, "bobcat": 3, "dwarf": 3, "grey": 4, "chupacabra": 5,
+	"grafton": 6,
 	"bear": 6, "hidebehind": 5, "witch": 7, "mothman": 8, "bigfoot": 9, "wendigo": 10}
 
 
@@ -2435,13 +2436,14 @@ const BEST_FOR := {
 	"spear": "Keeping teeth at arm's length: bobcats and dwarfs. Quiet, and it never needs ammo.",
 	"torch": "Fire! Wisps and the wendigo fear it, and every hit sets monsters burning. Fire hurts the wendigo about three times as much.",
 	"revolver": "Everything at short to middle range: deer, coyotes, bobcats, dwarfs and greys. Fires fast.",
-	"shotgun": "Close-up danger: bears, the chupacabra, packs of dwarfs and greys, anything charging at you. Weak past 20 m.",
+	"shotgun": "Close-up danger: bears, the chupacabra, the Grafton Monster (no head to aim for), packs of dwarfs and greys, anything charging at you. Weak past 20 m.",
 	"rifle": "Sniping the big ones from far away: Bigfoot, the wendigo, bears and the Mothman. Aim for the head. Slow and very loud.",
 	"bow": "Quiet hunting: deer don't hear you coming and it won't wake the night. Hold to draw.",
 	"derringer": "The Hollow Witch: silver is the only thing that hurts her. Just two shots, so get close and make them count.",
 }
 const GUIDE_CREATURES := {"squirrel": "Squirrel", "deer": "Deer", "coyote": "Coyote", "bobcat": "Bobcat", "bear": "Bear",
 	"fairy": "Wisp fairy", "dwarf": "Dwarf", "grey": "Grey visitor", "chupacabra": "Chupacabra", "witch": "Hollow Witch", "tailypo": "Tailypo", "hidebehind": "Hidebehind", "wendigo": "Wendigo",
+	"grafton": "Grafton Monster",
 	"bigfoot": "Bigfoot", "mothman": "Mothman"}
 
 
@@ -2461,6 +2463,8 @@ func shots_to_stop(wid: String, kind: String, head: bool = false) -> int:
 		return 0   # 0 = it can't be hurt with this at all (the Hollow Witch: only silver)
 	if kind == "tailypo":
 		return 0   # nothing hurts it (a shot only takes its tail off)
+	if bool(GameData.CREATURES[kind].get("headless", false)):
+		head = false   # the Grafton Monster: no head, so no head shots
 	var animal := GameData.is_animal(kind)
 	var hp := float(GameData.CREATURES[kind]["hp"]) * (1.0 if animal else float(_gget("hp_scale", 1.0)))
 	var dmg := _hit_damage(wid, kind) * (GameData.HEAD_SHOT if head else 1.0)
@@ -2544,7 +2548,7 @@ func _rebuild_guide() -> void:
 			var n := shots_to_stop(str(wid), str(kind))
 			var t := "%d" % n
 			if heads and n > 0:
-				t += "   (%d)" % shots_to_stop(str(wid), str(kind), true)
+				t += "   (no head!)" if bool(GameData.CREATURES[kind].get("headless", false)) else "   (%d)" % shots_to_stop(str(wid), str(kind), true)
 			if n == 0:
 				t = "nothing hurts it" if kind == "tailypo" else "can't hurt her: only silver"
 			var col := BAD if n == 0 else (GOOD if n <= 2 else (TEXT if n <= 5 else (ACCENT if n <= 10 else BAD)))

@@ -1500,6 +1500,410 @@ func _tailypo_check() -> void:
 	await _walk_to(back)
 
 
+## The Grafton Monster: a white, headless riverbank guardian, one at a time, at night from day 3. With no
+## eyes it pays no mind to a flashlight or to someone standing still in plain sight: it hunts by sound. A
+## gunshot or someone running turns it; creeping past it crouched works (walking past doesn't); splashing
+## through the river draws it (though the water still washes your scent away); fire hurts it, and shot
+## dead it pays a bounty and leaves a white hide for Mae. At dawn it goes.
+func _grafton_check() -> void:
+	for c0 in game.creatures.keys():
+		game.remove_creature(c0)
+	game._t_spawn = 99999.0   # no natural spawns during the check: it calls the spawn tick itself
+	var back := me.global_position
+	var h0: float = game.hour
+	var day0: int = game.day
+	var wild := _woods_spot()
+	if wild != Vector3.INF:
+		await _walk_to(wild)
+	if me.flashlight_on:
+		await _press("flashlight")
+	# when and where: never by day, at night only from day 3 (or chapter 3), and on a riverbank
+	game.day = maxi(day0, 3)
+	game.hour = 12.0
+	await _wait(0.3)
+	var by_day := _grafton_spawns(60)
+	var too_soon := 0
+	if game.chapter < 3:
+		game.day = 2
+		game.hour = 23.0
+		await _wait(0.3)
+		too_soon = _grafton_spawns(60)
+	game.day = maxi(day0, 3)
+	game.hour = 23.0
+	await _wait(0.5)
+	var c: Creature = null
+	for i in range(400):
+		game._spawn_tick()
+		for cid in game.creatures.keys():
+			var cr: Creature = game.creatures.get(cid)
+			if cr and cr.type == "grafton" and c == null:
+				c = cr
+			elif cr != c:
+				game.remove_creature(cid)
+		if c:
+			break
+	var t: Terrain = game.world.terrain
+	var rd := t.river_dist(c.global_position.x, c.global_position.z) if c else INF
+	var gap := c.global_position.distance_to(me.global_position) if c else 0.0
+	_check(c != null and by_day == 0 and too_soon == 0 and rd < 14.0 and gap > 40.0 and game.daylight < 0.35,
+		"the Grafton Monster comes out at night from day 3, on a riverbank (%.1f m from the middle of the river, %.0f m from you; spawned by day %d, before day 3 %d)" % [rd, gap, by_day, too_soon])
+	if c == null:
+		await _grafton_done(back, h0, day0)
+		return
+	var body_n: int = hud.shots_to_stop("rifle", "grafton")
+	_check(c.head_hit == null and c.skull == null and c.rig.has("head") and c.rig.has("head_h") and hud.shots_to_stop("rifle", "grafton", true) == body_n
+		and not c.shot_in_head(true, me.eye_pos(), Vector3.FORWARD, 1.0),
+		"it has no head: no head shots (the rifle stops it in %d either way)" % body_n)
+	_site_why.clear()
+	var site := _grafton_site(t.to_uv(c.global_position.x, c.global_position.z).y)
+	if site.is_empty():
+		_check(false, "found an open stretch of riverbank for the Grafton Monster checks (turned down: %s)" % str(_site_why))
+		await _grafton_done(back, h0, day0)
+		return
+	var g: Vector3 = site["g"]
+	var d: Vector3 = site["d"]
+	var n: Vector3 = site["n"]
+	# a flashlight held on it, and you standing still 7 m away in plain sight: nothing (it has no eyes)
+	_gf_place(c, g, d)   # facing you
+	await _gf_go(site["lamp"])
+	_look_at(c.global_position + Vector3.UP * 1.6)
+	if not me.flashlight_on:
+		await _press("flashlight")
+	var t0: float = game.now
+	var lit := 0
+	var calm := true
+	for i in range(40):
+		await _wait(0.1)
+		_look_at(c.global_position + Vector3.UP * 1.6)
+		if int(game.light_on(c)["count"]) > 0:
+			lit += 1
+		calm = calm and (c.state == Creature.IDLE or c.state == Creature.WANDER)
+	_check(lit >= 30 and calm and not c.lit and c.heard_t < t0 and float(c.awareness.get(me.peer_id, 0.0)) == 0.0,
+		"it pays no mind to a flashlight held on it, or to you standing still in plain sight %.0f m away (lit %.1f s, state %d)" % [me.global_position.distance_to(c.global_position), lit * 0.1, c.state])
+	if me.flashlight_on:
+		await _press("flashlight")
+	# a rock thrown past it: it goes to listen where the rock landed, not at you
+	_gf_place(c, g, d)
+	_look_at(g - d * 8.0 + Vector3.UP * 3.0)
+	await _wait(0.2)
+	await _press("throw_rock")
+	var to_rock := false
+	for i in range(30):
+		await _wait(0.1)
+		if c.state == Creature.INVESTIGATE and c.target_id == 0 and c.last_known.distance_to(me.global_position) > 5.0:
+			to_rock = true
+			break
+	_check(to_rock, "a rock thrown past it sends it off to listen where it landed, %.0f m from you (state %d)" % [c.last_known.distance_to(me.global_position), c.state])
+	# a gunshot 20 m behind it: it turns round and comes at a run
+	await _gf_go(site["shot"])
+	Profile.give_weapon("revolver")
+	Profile.add_item("ammo_357", 12)
+	me.refresh_loadout()
+	if me.weapon_id != "revolver":
+		await _press("slot_%d" % GameData.weapon_key("revolver"))
+		await _wait(0.6)
+	for i in range(50):
+		if not me.reloading and me.mag > 0:
+			break
+		if not me.reloading:
+			await _press("reload")
+		await _wait(0.1)
+	_gf_place(c, g, -d)   # facing away from you
+	await _wait(0.3)
+	_look_at(me.eye_pos() + Vector3.UP * 10.0 + d * 3.0)   # into the sky
+	await _press("fire", 0.05)
+	var turned := false
+	for i in range(25):
+		await _wait(0.1)
+		if (c.state == Creature.CHASE or c.state == Creature.ATTACK) and c.target_id == me.peer_id and _gf_facing(c, me.global_position) > 0.6:
+			turned = true
+			break
+	_check(turned, "a gunshot %.0f m behind it turns it round and brings it at a run (state %d, facing you %.2f)"
+		% [me.global_position.distance_to(g), c.state, _gf_facing(c, me.global_position)])
+	# someone running: it hears them and turns toward them
+	_gf_place(c, g, -d)
+	await _gf_go(site["run_a"])
+	_look_at(me.eye_pos() + d * 10.0)
+	var from := me.global_position
+	Input.action_press("move_forward")
+	Input.action_press("sprint")
+	await _wait(1.4)
+	Input.action_release("sprint")
+	Input.action_release("move_forward")
+	var ran := from.distance_to(me.global_position)
+	var turned2 := false
+	for i in range(20):
+		if (c.state == Creature.CHASE or c.state == Creature.ATTACK or c.state == Creature.INVESTIGATE) and c.target_id == me.peer_id \
+				and _gf_facing(c, me.global_position) > 0.6:
+			turned2 = true
+			break
+		await _wait(0.1)
+	_check(ran > 5.0 and turned2, "someone running (%.1f m from %.0f m off) turns it toward them (state %d, facing them %.2f)"
+		% [ran, from.distance_to(g), c.state, _gf_facing(c, me.global_position)])
+	# creeping past crouched, 3 m off: it never hears you. Walking past the same way, it does.
+	var lane: Vector3 = site["lane_b"] - site["lane_a"]
+	lane.y = 0.0
+	lane = lane.normalized()
+	_gf_place(c, g, n)
+	await _gf_go(site["lane_a"])
+	_look_at(me.eye_pos() + lane * 10.0)
+	Input.action_press("crouch")
+	await _wait(0.4)
+	var start := me.global_position
+	var closest := INF
+	var noticed := false
+	var aw := 0.0
+	Input.action_press("move_forward")
+	for i in range(130):
+		await _wait(0.1)
+		closest = minf(closest, me.global_position.distance_to(c.global_position))
+		aw = maxf(aw, float(c.awareness.get(me.peer_id, 0.0)))
+		noticed = noticed or c.state == Creature.INVESTIGATE or c.state == Creature.CHASE or c.state == Creature.ATTACK
+		if me.global_position.distance_to(start) > 16.5:
+			break
+	Input.action_release("move_forward")
+	Input.action_release("crouch")
+	var crept := start.distance_to(me.global_position)
+	_check(crept > 14.0 and closest < 4.5 and not noticed and aw < 0.3,
+		"crouched, you can creep right past it (%.1f m away at the closest, %.0f m crept) and it never hears you (awareness %.2f)" % [closest, crept, aw])
+	_gf_place(c, g, n)
+	await _gf_go(site["lane_a"])
+	_look_at(me.eye_pos() + lane * 10.0)
+	Input.action_press("move_forward")
+	var heard_walk := false
+	for i in range(60):
+		await _wait(0.1)
+		if (c.state == Creature.INVESTIGATE or c.state == Creature.CHASE or c.state == Creature.ATTACK) and c.target_id == me.peer_id:
+			heard_walk = true
+			break
+	Input.action_release("move_forward")
+	_check(heard_walk, "walking past it the same way, it hears your steps and turns to you (state %d)" % c.state)
+	# standing still in the river beside it: silent, and the water washes your scent away. Wading on
+	# through it, the splashing draws it.
+	_gf_place(c, site["wg"], n)   # at the water's edge, its back to the river
+	await _gf_go(site["w0"])
+	var wade: Vector3 = site["w1"] - site["w0"]
+	wade.y = 0.0
+	_look_at(me.eye_pos() + wade.normalized() * 10.0)
+	await _wait(1.7)   # (a scent check comes round every 1.5 s)
+	var no_scent: bool = me.in_water and game.trail_after(me.peer_id, -10.0).is_empty()
+	var still_ok := c.state == Creature.IDLE and float(c.awareness.get(me.peer_id, 0.0)) == 0.0
+	var wet := false
+	var drew := false
+	Input.action_press("move_forward")
+	for i in range(40):
+		await _wait(0.1)
+		wet = wet or me.in_water
+		if (c.state == Creature.INVESTIGATE or c.state == Creature.CHASE or c.state == Creature.ATTACK) and c.target_id == me.peer_id:
+			drew = true
+			break
+	Input.action_release("move_forward")
+	_check(no_scent and still_ok and wet and drew, "in the river %.0f m from it the water washes your scent away and standing still it can't hear you, but wading on, the splashing draws it (state %d)"
+		% [site["w0"].distance_to(site["wg"]), c.state])
+	# shot dead: the Sheriff pays, and it leaves its white hide, which Mae buys
+	_gf_place(c, g, n)
+	await _gf_go(site["lamp"])
+	c.hp = 30.0   # (one revolver shot from dead)
+	var money0 := Profile.money
+	var hides0 := Profile.count("hide_grafton")
+	await _fire_at(c, "revolver")
+	await _wait(0.8)
+	var dead := c.state == Creature.DEAD
+	var paid := Profile.money - money0
+	var bounty := roundi(float(c.cfg["bounty"]) * float(game.diff.get("bounty", 1.0)))
+	var worth := c.loot_worth()
+	var marked := c._loot_mark != null
+	if dead:
+		var to := me.global_position - c.global_position
+		to.y = 0.0
+		await _walk_to(c.global_position + to.normalized() * 1.2)
+		_look_at(c.global_position + Vector3.UP * 0.3)
+		await _wait(0.3)
+		await _press("interact", 1.8)
+		await _wait(0.6)
+	_check(dead and marked and paid >= bounty and worth > 0 and Profile.count("hide_grafton") > hides0 and hud._sellable_trophy("hide_grafton")
+		and bool(GameData.SHOPS["trading_post"]["buys_all"]),
+		"shot dead, it pays a $%d bounty and leaves its white hide, worth $%d at Mae's (hides %d -> %d)" % [paid, worth, hides0, Profile.count("hide_grafton")])
+	# fire hurts it, and it runs from the flames
+	var c2: Creature = game.spawn_creature("grafton", site["run_b"])
+	await _wait(0.3)
+	var burned := 0.0
+	var fled := false
+	if c2:
+		_gf_place(c2, site["run_b"], n)
+		var hp1 := c2.hp
+		c2.ignite(4.0, me.peer_id)
+		await _wait(1.2)
+		burned = hp1 - c2.hp
+		fled = c2.state == Creature.FLEE
+		c2.burn_t = 0.0
+		game.remove_creature(c2.cid)
+	_check(burned > 8.0 and fled, "fire hurts it (%.0f burned off in a second) and it runs from the flames" % burned)
+	# at dawn it goes
+	var c3: Creature = game.spawn_creature("grafton", g)
+	await _wait(0.3)
+	game.hour = 9.0
+	var gone := false
+	for i in range(20):
+		await _wait(0.1)
+		if c3 and c3.leaving and c3.state == Creature.FLEE:
+			gone = true
+			break
+	_check(gone, "at dawn it leaves the river")
+	await _grafton_done(back, h0, day0)
+
+
+## Runs the spawn tick `n` times and counts the Grafton Monsters it brings (clearing everything away each time).
+func _grafton_spawns(n: int) -> int:
+	var got := 0
+	for i in range(n):
+		game._spawn_tick()
+		for cid in game.creatures.keys():
+			var cr: Creature = game.creatures.get(cid)
+			if cr and cr.type == "grafton":
+				got += 1
+			game.remove_creature(cid)
+	return got
+
+
+func _grafton_done(back: Vector3, h0: float, day0: int) -> void:
+	for k in ["move_forward", "sprint", "crouch"]:
+		Input.action_release(k)
+	if me.flashlight_on:
+		await _press("flashlight")
+	for c3 in game.creatures.keys():
+		game.remove_creature(c3)
+	game.day = day0
+	game.hour = h0
+	game._t_spawn = 2.5
+	await _walk_to(back)
+
+
+## Puts the Grafton Monster at `at`, facing `face`, standing still and listening, having heard nothing.
+func _gf_place(c: Creature, at: Vector3, face: Vector3) -> void:
+	c.global_position = Vector3(at.x, game.world.terrain.sample(at.x, at.z) + 0.15, at.z)
+	c.velocity = Vector3.ZERO
+	c.prev_pos = c.global_position
+	c.net_pos = c.global_position
+	c.awareness.clear()
+	c.target_id = 0
+	c.last_known = Vector3.ZERO
+	c.last_seen_t = -100.0
+	c.heard_t = -100.0
+	c.river_v = INF
+	c.burn_t = 0.0
+	c.stagger_t = 0.0
+	c.atk_cd = 0.0
+	c.pose = Creature.POSE_NONE
+	c._set_state(Creature.IDLE, 60.0)
+	c.yaw = atan2(face.x, face.z)
+	c.rotation.y = c.yaw
+
+
+## Teleports the robot to `p`, standing still (no run-up, no knock-back still carrying it).
+func _gf_go(p: Vector3) -> void:
+	me.move_vel = Vector3.ZERO
+	me.knock = Vector3.ZERO
+	await _walk_to(p)
+	me.move_vel = Vector3.ZERO
+	me.knock = Vector3.ZERO
+	me.velocity = Vector3.ZERO
+	await _wait(0.2)
+
+
+## How squarely `c` faces `p` (1 straight at it, -1 straight away).
+func _gf_facing(c: Creature, p: Vector3) -> float:
+	var to := p - c.global_position
+	to.y = 0.0
+	if to.length() < 0.05:
+		return 1.0
+	return Vector3(sin(c.yaw), 0.0, cos(c.yaw)).dot(to.normalized())
+
+
+## A stretch of riverbank for the Grafton Monster checks, searched outward from `from_v` along the valley:
+## open, fairly flat dry ground with clear lanes to stand, run and creep along, and the river beside it to
+## wade, well away from town. {g (where it stands, at the top of the bank 12 m from the middle of the
+## river: the bank below is steep), d (along the river), n (away from the water), lamp, shot, run_a, run_b,
+## lane_a, lane_b (spots and lanes on the bank), wg (the water's edge), w0, w1 (a wade along the middle of
+## the river)}, or {} if there's none.
+func _grafton_site(from_v: float) -> Dictionary:
+	var w = game.world
+	var t: Terrain = w.terrain
+	for k in range(70):
+		var v := from_v + floorf(float(k + 1) * 0.5) * 7.0 * (1.0 if k % 2 == 0 else -1.0)
+		for side: float in [1.0, -1.0]:
+			var g := _gnd(t.from_uv(t.river_u(v) + side * 12.0, v))
+			if not t.in_bounds(g.x, g.z, 60.0) or w.in_town(g, 45.0) or g.y < Terrain.WATER + 0.4:
+				continue
+			var far := true
+			for loc in ["bridge", "silas"]:
+				var lp: Vector3 = w.locations.get(loc, Vector3.INF)
+				if lp != Vector3.INF and Vector2(lp.x - g.x, lp.z - g.z).length() < 50.0:
+					far = false
+			if not far:
+				continue
+			var mid := t.river_point(v)
+			var d := t.river_point(v + 2.0) - t.river_point(v - 2.0)
+			d.y = 0.0
+			d = d.normalized()
+			var n := d.cross(Vector3.UP).normalized()
+			if n.dot(Vector3(g.x - mid.x, 0.0, g.z - mid.z)) < 0.0:
+				n = -n
+			var s := {"g": g, "d": d, "n": n, "lamp": _gnd(g + d * 7.0 + n * 1.0), "shot": _gnd(g + d * 20.0 + n * 3.0),
+				"run_a": _gnd(g + d * 6.0 + n * 2.0), "run_b": _gnd(g + d * 18.0 + n * 2.0),
+				"lane_a": _gnd(g + n * 3.0 - d * 8.0), "lane_b": _gnd(g + n * 3.0 + d * 10.0),
+				"wg": _gnd(t.from_uv(t.river_u(v) + side * 6.5, v)), "w0": _gnd(mid - d * 2.5), "w1": _gnd(mid + d * 2.5)}
+			var why := ""
+			for lane: Array in [["lamp", g, s["lamp"], false], ["shot", s["lamp"], s["shot"], false], ["run", s["run_a"], s["run_b"], false],
+					["creep", s["lane_a"], s["lane_b"], false], ["wade", s["w0"], s["w1"], true]]:
+				why = _open_lane(lane[1], lane[2], lane[3])
+				if why != "":
+					why = "%s: %s" % [lane[0], why]
+					break
+			if why == "" and (absf(float(s["lane_a"].y) - float(s["lane_b"].y)) > 2.5 or absf(float(s["run_a"].y) - float(s["run_b"].y)) > 2.5):
+				why = "hilly"
+			if why == "":
+				return s
+			_site_why[why] = int(_site_why.get(why, 0)) + 1
+	return {}
+
+
+var _site_why := {}   # why riverbank spots were turned down (for the failure message)
+
+
+func _gnd(p: Vector3) -> Vector3:
+	return Vector3(p.x, game.world.terrain.sample(p.x, p.z), p.z)
+
+
+## Whether you can walk straight from `a` to `b`: on dry, fairly flat ground (or, `wet`, all the way in the
+## river) with nothing (a tree, a rock, a wall) in the way at knee or chest height. "" if so, or what's wrong.
+func _open_lane(a: Vector3, b: Vector3, wet: bool = false) -> String:
+	var t: Terrain = game.world.terrain
+	var space := me.get_world_3d().direct_space_state
+	var steps := maxi(2, int(a.distance_to(b)))
+	var prev := Vector3.INF
+	for i in range(steps + 1):
+		var p := _gnd(a.lerp(b, float(i) / steps))
+		if wet != game.world.is_water(p):
+			return "dry" if wet else "water"
+		if not wet and p.y < Terrain.WATER + 0.3:
+			return "low"
+		if not wet and t.normal_at(p.x, p.z).y < 0.88:
+			return "steep"
+		if game.world.in_town(p, 30.0):
+			return "town"
+		if prev != Vector3.INF:
+			for hgt: float in [0.5, 1.3]:
+				var q := PhysicsRayQueryParameters3D.create(prev + Vector3.UP * hgt, p + Vector3.UP * hgt, GameData.L_WORLD | GameData.L_DOOR)
+				q.exclude = [me.get_rid()]
+				var hit := space.intersect_ray(q)
+				if not hit.is_empty():
+					var col: Node = hit["collider"]
+					return "blocked by %s" % (str(col.get_parent().name) + "/" + str(col.name) if col.get_parent() else str(col.name))
+		prev = p
+	return ""
+
+
 ## Grass grows round you on the grassy ground (never in the water, on a road or in town), and the cells
 ## you walk away from are dropped again. (Headless runs don't draw grass, so the check makes its own.)
 func _grass_check() -> void:
@@ -2261,6 +2665,7 @@ func _features() -> void:
 	await _witch_check()
 	await _witch_quest()
 	await _tailypo_check()
+	await _grafton_check()
 	await _bodies_stay()
 	await _climb_tower()
 	await _rest_by_fire()

@@ -1941,6 +1941,10 @@ func _spawn_tick() -> void:
 			_spawn_near(p, "bigfoot", 90.0, 130.0, 1)
 		if (day >= 2 or chapter >= 2) and int(counts.get("chupacabra", 0)) < 1 and randf() < 0.12 * float(diff["spawn"]):
 			_spawn_near(p, "chupacabra", 70.0, 110.0, 1)   # only ever one
+		if (day >= 3 or chapter >= 3) and int(counts.get("grafton", 0)) < 1 and randf() < 0.1 * float(diff["spawn"]):
+			var gs := grafton_spot(p.global_position)   # only ever one, on a riverbank
+			if gs != Vector3.INF:
+				spawn_creature("grafton", gs)
 
 
 # ------------------------------------------------------------ night prowlers
@@ -2041,6 +2045,33 @@ func _spawn_near(p: Player, kind: String, rmin: float, rmax: float, count: int) 
 	for i in range(count):
 		var off := Vector3(randf_range(-2.5, 2.5), 0, randf_range(-2.5, 2.5)) if count > 1 else Vector3.ZERO
 		spawn_creature(kind, at + off)
+
+
+## Where the Grafton Monster walks: a spot on the dry riverbank 8-12 m from the middle of the river,
+## 50-120 m up or down the valley from `near`, and never close to anyone, the town, the footbridge or
+## Silas's cabin. Vector3.INF if there's nowhere.
+func grafton_spot(near: Vector3) -> Vector3:
+	var ter := world.terrain
+	var v0 := ter.to_uv(near.x, near.z).y
+	for i in range(40):
+		var v := v0 + randf_range(50.0, 120.0) * (1.0 if randf() < 0.5 else -1.0)
+		var at := ter.from_uv(ter.river_u(v) + randf_range(8.0, 12.0) * (1.0 if randf() < 0.5 else -1.0), v)
+		if not ter.in_bounds(at.x, at.z, 40.0):
+			continue
+		at.y = ter.sample(at.x, at.z)
+		if at.y < Terrain.WATER + 0.3 or world.in_town(at, 40.0) or world.building_at(at + Vector3.UP) != null:
+			continue
+		var clear := true
+		for loc in ["bridge", "silas"]:
+			var lp: Vector3 = world.locations.get(loc, Vector3.INF)
+			if lp != Vector3.INF and Vector2(lp.x - at.x, lp.z - at.z).length() < 45.0:
+				clear = false
+		for id in players:
+			if (players[id] as Player).global_position.distance_to(at) < 45.0:
+				clear = false
+		if clear:
+			return at
+	return Vector3.INF
 
 
 func spawn_creature(kind: String, pos: Vector3) -> Creature:
@@ -2905,7 +2936,7 @@ func _debug_spawns() -> void:
 		fwd.y = 0.0
 		fwd = fwd.normalized()
 		var right := fwd.cross(Vector3.UP)
-		var kinds := ["squirrel", "deer", "coyote", "tailypo", "bobcat", "bear", "dwarf", "fairy", "chupacabra", "witch", "hidebehind", "wendigo", "bigfoot", "grey", "mothman"]
+		var kinds := ["squirrel", "deer", "coyote", "tailypo", "bobcat", "bear", "dwarf", "fairy", "chupacabra", "witch", "hidebehind", "grafton", "wendigo", "bigfoot", "grey", "mothman"]
 		if Settings.arg("showcase") not in ["", "1", "true"]:   # --showcase=bigfoot,deer: just these
 			kinds = Array(Settings.arg("showcase").split(","))
 		var sdist := float(Settings.arg("showcase-dist", "11"))
