@@ -4,7 +4,7 @@ extends Node
 ## Milestone 3 swaps these for recorded sounds: keep the same names and nothing else changes.
 
 const RATE := 22050
-const CACHE_VERSION := 4
+const CACHE_VERSION := 5
 
 var streams := {}
 
@@ -35,6 +35,7 @@ func _ready() -> void:
 		"craft": [_craft, false],
 		"grey_warble": [_grey_warble, false], "moth_screech": [_moth_screech, false], "wingflap": [_wingflap, false],
 		"whistle": [_whistle, false], "knock": [_knock, false],
+		"rain": [_rain, true], "rain_roof": [_rain_roof, true], "thunder": [_thunder.bind(5.5, 0.0), false], "thunder_near": [_thunder.bind(4.5, 1.0), false],
 	}
 	for key in gens:
 		var path := "%s/%s.res" % [dir, key]
@@ -802,4 +803,92 @@ func _knock() -> PackedFloat32Array:
 		var body := sin(p1) * exp(-t * 26.0) + 0.5 * sin(p2) * exp(-t * 42.0) + 0.25 * sin(p3) * exp(-t * 75.0)
 		var click := a * exp(-t * 380.0) * 1.4
 		o[i] = (body + click) * smoothstep(0.0, 0.0015, t) * (1.0 - smoothstep(0.2, 0.25, t))
+	return o
+
+
+# ------------------------------------------------------------ weather
+## Rain all round: a soft hiss of countless far drops, with nearer ones ticking on the leaves and ground.
+func _rain() -> PackedFloat32Array:
+	var n := int(4.0 * RATE)
+	var f := int(0.5 * RATE)
+	var o := _buf(4.5)
+	var lp := 0.0
+	var hp := 0.0
+	var tick := 0.0
+	var ph := 0.0
+	var fr := 3000.0
+	for i in range(n + f):
+		var t := float(i) / RATE
+		var x := _nz()
+		lp += (x - lp) * 0.3        # the harsh top off
+		hp += (lp - hp) * 0.03      # and the rumble out of the bottom
+		var swell := 0.85 + 0.15 * sin(TAU * t / 2.0) * sin(TAU * t / 0.8 + 1.0)
+		if randf() < 0.0035:
+			tick = randf_range(0.15, 0.6)
+			fr = randf_range(1500.0, 4200.0)
+		ph += fr / RATE
+		var d := tick * sin(TAU * ph)
+		tick *= 0.982
+		o[i] = (lp - hp) * swell + d * 0.6
+	return _loopfade(o, n, f)
+
+
+## Rain on the roof overhead: lots of dull little knocks on the boards, a muffled roar through the
+## ceiling, and now and then a fat drip off the eaves.
+func _rain_roof() -> PackedFloat32Array:
+	var n := int(4.0 * RATE)
+	var f := int(0.5 * RATE)
+	var o := _buf(4.5)
+	var a := 0.0
+	var b := 0.0
+	var knock := 0.0
+	var ph := 0.0
+	var fr := 300.0
+	var drip := 0.0
+	var dph := 0.0
+	var dfr := 900.0
+	for i in range(n + f):
+		var x := _nz()
+		a += (x - a) * 0.06
+		b += (a - b) * 0.25
+		if randf() < 0.007:
+			knock = randf_range(0.2, 1.0)
+			fr = randf_range(160.0, 420.0)
+		ph += fr / RATE
+		var k := knock * sin(TAU * ph)
+		knock *= 0.9965
+		if randf() < 0.0002:
+			drip = randf_range(0.5, 1.0)
+			dfr = randf_range(700.0, 1100.0)
+		dph += dfr * (1.0 + drip * 0.5) / RATE
+		var dv := drip * sin(TAU * dph)
+		drip *= 0.9985
+		o[i] = b * 2.2 + k * 0.45 + dv * 0.25
+	return _loopfade(o, n, f)
+
+
+## Thunder: a long low rumble that rolls (swelling again and again) and dies away. `crack` adds the
+## sharp, tearing crack of a strike close by.
+func _thunder(dur: float, crack: float) -> PackedFloat32Array:
+	var o := _buf(dur)
+	var a := 0.0
+	var b := 0.0
+	var c := 0.0
+	var roll := 0.3
+	var goal := 1.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var x := _nz()
+		a += (x - a) * 0.025     # the deep rumble
+		b += (x - b) * 0.08      # its grit (what small speakers can play)
+		c += (x - c) * 0.5       # the crack's tearing hiss
+		if randf() < 0.00012:    # a new roll two or three times a second
+			goal = randf_range(0.25, 1.0)
+		roll += (goal - roll) * 0.0006
+		var env := smoothstep(0.0, 0.25, t) * (1.0 - smoothstep(dur * 0.35, dur, t))
+		var v := (a * 6.0 + b * 2.0) * (0.35 + roll) * env
+		if crack > 0.0:
+			var ce := exp(-t * 6.0) * smoothstep(0.0, 0.005, t)
+			v += crack * (c * 0.9 + a * 6.0) * ce
+		o[i] = tanh(v * 1.5)
 	return o

@@ -363,6 +363,7 @@ uniform vec3 rock : source_color = vec3(0.27, 0.26, 0.24);
 uniform vec3 gravel : source_color = vec3(0.3, 0.27, 0.22);
 uniform vec3 mud : source_color = vec3(0.1, 0.08, 0.06);
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
+uniform float wet = 0.0;   // rain: darker soil with a sheen, and puddles standing in the flat spots
 varying vec3 wpos;
 varying vec3 wnorm;
 void vertex() {
@@ -380,8 +381,15 @@ void fragment() {
 	col = mix(col, mud, 1.0 - smoothstep(0.25, 1.6, wpos.y));
 	col = mix(col, gravel * (0.8 + 0.4 * n3), COLOR.r);
 	col *= 0.7 + 0.6 * n3;
+	float puddle = 0.0;
+	if (wet > 0.0) {
+		float flat_ground = smoothstep(0.9, 0.975, wnorm.y);
+		puddle = wet * flat_ground * smoothstep(0.6, 0.7, n1 * 0.55 + n2 * 0.45);
+		col *= 1.0 - wet * 0.3;
+		col = mix(col, col * 0.4 + vec3(0.004, 0.006, 0.01), puddle);
+	}
 	ALBEDO = col;
-	ROUGHNESS = 0.96;
+	ROUGHNESS = mix(mix(0.96, 0.66, wet), 0.05, puddle);
 	// small bumps that catch the light: the slope of the fine noise tips the normal (more on rock)
 	float e = 0.06;
 	float hx = texture(detail, (wpos.xz + vec2(e, 0.0)) * 0.9).r - n3;
@@ -389,7 +397,7 @@ void fragment() {
 	float hx2 = texture(detail, (wpos.xz + vec2(e * 3.0, 0.0)) * 0.19).r - n2;
 	float hz2 = texture(detail, (wpos.xz + vec2(0.0, e * 3.0)) * 0.19).r - n2;
 	float bump = 0.6 + smoothstep(0.22, 0.4, slope) * 1.0;
-	vec3 nw = normalize(wnorm + vec3(-(hx * 0.5 + hx2 * 0.8), 0.0, -(hz * 0.5 + hz2 * 0.8)) * bump * 1.6);
+	vec3 nw = normalize(wnorm + vec3(-(hx * 0.5 + hx2 * 0.8), 0.0, -(hz * 0.5 + hz2 * 0.8)) * bump * 1.6 * (1.0 - puddle));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 }
 """

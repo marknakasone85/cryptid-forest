@@ -1322,6 +1322,117 @@ func _grass_check() -> void:
 		g.queue_free()
 
 
+## Stormy nights: the schedule (never day 1, every few days, the same for the same seed, day and hour),
+## a storm forced now, rain outdoors but never indoors (the roof drums instead), lightning and then its
+## thunder, and brush fires spreading less in the rain while a molotov or a torch still lights them.
+func _storm_check() -> void:
+	var wx = game.weather
+	var sd: int = game.campaign_seed
+	var day1 := 0.0
+	for h in range(48):
+		day1 = maxf(day1, wx.storm_at(sd, 1, h * 0.5))
+	var stormy: Array = []
+	for d in range(2, 62):
+		if not wx.window(sd, d).is_empty():
+			stormy.append(d)
+	var running := 0
+	for i in range(1, stormy.size()):
+		if int(stormy[i]) == int(stormy[i - 1]) + 1:
+			running += 1
+	_check(day1 == 0.0 and stormy.size() == 20 and running == 0,
+		"storms: none on day 1, one evening in every three days after it, never two nights running (days %s...)" % str(stormy.slice(0, 5)))
+	var a := _wx_table(wx, sd)
+	randomize()   # shake the game's dice: the weather mustn't use them
+	for i in range(50):
+		randf()
+	var b := _wx_table(wx, sd)
+	var c := _wx_table(wx, sd + 1)
+	var strikes := 0
+	for e in a:
+		strikes += int(e[2] >= 0.0)
+	_check(a == b and a != c and strikes > 10, "the same seed, day and hour give the same storm and the same lightning (%d strikes over 12 days), another seed doesn't" % strikes)
+	# force one now, standing outside in town
+	await _walk_to(game.world.town_spawn)
+	var cam_at := func() -> Vector3: return me.camera.global_position if me.camera else me.eye_pos()
+	var f0: int = wx.flashes
+	var since: float = game.now
+	wx.force(true)
+	await _wait(3.0)
+	var told := "storm" in _texts(hud.msg_box).to_lower()
+	_check(wx.rain > 0.9 and game.world.storm > 0.9 and game.world.wet > 0.4 and told,
+		"a storm can be forced (--storm): rain %.2f, ground wet %.2f, the HUD says so: %s" % [wx.rain, game.world.wet, told])
+	var node: Node3D = wx.rain_node()
+	_check(wx.rain_here and not wx.indoors and wx.rain_falls_at(cam_at.call()) and (node == null or node.visible),
+		"rain falls round you outdoors (here=%s, rain node %s)" % [wx.rain_here, "none: headless" if node == null else str(node.visible)])
+	# lightning, then its thunder a few seconds later
+	var t := 0.0
+	while t < 30.0 and wx.flashes == f0:
+		await _wait(0.1)
+		t += 0.1
+	await _wait(0.3)
+	_check(wx.flashes > f0 and wx.flash_peak > 0.3, "lightning flashes (as bright as %.2f)" % wx.flash_peak)
+	var first: Dictionary = {}
+	for e in wx.strike_log:
+		if float(e["at"]) >= since:
+			first = e
+			break
+	t = 0.0
+	while t < 8.0 and not first.is_empty() and float(first["heard"]) < 0.0:
+		await _wait(0.1)
+		t += 0.1
+	var lag: float = float(first.get("heard", -1.0)) - float(first.get("at", 0.0))
+	_check(not first.is_empty() and lag > 0.5 and lag < 7.0, "the thunder follows the flash (%.1f s later)" % lag)
+	# indoors: no rain falls inside, it drums on the roof
+	var st: Building = game.world.station_house
+	if st:
+		st.set_door(true)
+		await _walk_to(st.to_global(Vector3(1.0, 0.0, -1.0)))
+		await _wait(1.0)
+		var inside: bool = game.world.building_at(cam_at.call()) == st
+		_check(inside and wx.indoors and not wx.rain_here and not wx.rain_falls_at(cam_at.call()) and wx.roof_level() > 0.5,
+			"no rain falls indoors, it drums on the roof instead (inside=%s, roof %.2f)" % [inside, wx.roof_level()])
+		await _walk_to(game.world.town_spawn)
+		await _wait(0.5)
+		_check(wx.rain_here and not wx.indoors, "back outside, the rain falls round you again")
+	# fire in the rain: a torch or a molotov still lights a thicket, but it spreads less and burns out sooner
+	var fs: FireSystem = game.fire
+	var wet_chance := fs.spread_chance()
+	var wet_burn := fs.burn_rate()
+	var fuel := -1
+	for i in range(fs.cells.size()):
+		var cp: Vector3 = fs.cells[i]["pos"]
+		if int(fs.cells[i]["state"]) == 0 and Vector2(cp.x - game.world.town_center.x, cp.z - game.world.town_center.z).length() > 90.0 \
+				and cp.distance_to(me.global_position) > 60.0:
+			fuel = i
+			break
+	var lit := false
+	if fuel >= 0:
+		fs.ignite_area(fs.cells[fuel]["pos"], 0.5, 1, false, false)
+		await _wait(0.4)
+		lit = int(fs.cells[fuel]["state"]) == 1
+	wx.force(false)
+	t = 0.0
+	while t < 6.0 and wx.rain > 0.0:
+		await _wait(0.2)
+		t += 0.2
+	var dry_chance := fs.spread_chance()
+	var dry_burn := fs.burn_rate()
+	_check(lit and wet_chance < dry_chance * 0.5 and wet_burn > dry_burn,
+		"fire spreads less in the rain (%.3f a second, dry %.3f) and burns out sooner (x%.1f), but still lights (%s)" % [wet_chance, dry_chance, wet_burn, lit])
+	_check(wx.rain == 0.0 and not wx.rain_here, "the storm can be stopped again")
+
+
+## The weather over days 2 to 13 for a seed: [day, hour, storm level rounded, the strike in that slot].
+func _wx_table(wx, sd: int) -> Array:
+	var out: Array = []
+	for d in range(2, 14):
+		for k in range(30, 150):
+			var h := fmod((k + 0.5) * wx.SLOT, 24.0)
+			var stk: Dictionary = wx.strike_at(sd, d, k, 0.0)
+			out.append([d, snappedf(h, 0.01), float(stk.get("at", -1.0)), snappedf(wx.storm_at(sd, d, h), 0.0001)])
+	return out
+
+
 ## A body with loot on it stays until it's taken, however far you go or however long it takes, and it
 ## glows under a golden arrow that says what it's worth at Mae's. Only the oldest go when too many pile up.
 func _bodies_stay() -> void:
@@ -1888,6 +1999,7 @@ func _features() -> void:
 	await _climb_tower()
 	await _rest_by_fire()
 	await _grass_check()
+	await _storm_check()
 	await _cross_bridge()
 	await _walk_into_station()
 	# selling at Mae's
