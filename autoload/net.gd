@@ -19,6 +19,8 @@ var campaign := {}         # the shared world state for this session
 var found_hosts := {}      # session id -> {ip, host, players, day, in_game, seen}
 var end_reason := ""
 var last_status := ""      # the most recent status message, so a freshly loaded menu can show it
+var solo := false          # playing alone (Play): the camp isn't shown on the network, and any free port will do
+var _loading: CanvasLayer  # "Loading Hollow Creek..." over everything while the world is built
 
 var _listener: PacketPeerUDP
 var _sender: PacketPeerUDP
@@ -59,18 +61,27 @@ func game_port() -> int:
 	return int(Settings.arg("port", str(GAME_PORT)))
 
 
-func host_game() -> String:
+## `alone`: the Play button. Nobody else is coming, so the camp isn't announced on the network, and if
+## the usual port is taken (the game open twice, a test running) the next free one does just as well.
+func host_game(alone: bool = false) -> String:
 	leave(false)
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(game_port(), GameData.MAX_PLAYERS - 1)
+	var err := ERR_CANT_CREATE
+	for i in range(12 if alone else 1):
+		err = peer.create_server(game_port() + i, GameData.MAX_PLAYERS - 1)
+		if err == OK:
+			break
+		peer = ENetMultiplayerPeer.new()
 	if err != OK:
-		return "Couldn't host: port %d is busy. Is another game already hosting on this computer?" % game_port()
+		return "Couldn't host: port %d is busy. Is the game already open in another window?" % game_port()
 	multiplayer.multiplayer_peer = peer
+	solo = alone
 	_session = str(randi())
 	players = {1: _entry(Profile.summary(), 0)}
 	campaign = load_campaign()
 	stop_listening()
-	_start_broadcast()
+	if not alone:
+		_start_broadcast()
 	roster_changed.emit()
 	return ""
 
@@ -92,6 +103,8 @@ func join_game(ip: String) -> String:
 
 func leave(go_to_menu: bool = true) -> void:
 	_stop_broadcast()
+	solo = false
+	hide_loading()
 	get_tree().paused = false
 	if multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer.close()
@@ -326,7 +339,42 @@ func best_chapter() -> int:
 func _load_game(c: Dictionary) -> void:
 	campaign = c
 	in_game = true
+	# Building the valley holds the window still for a few seconds (longer the first time, and on an older
+	# Mac): show "Loading" first, so it never looks stuck. The game takes it away once it's drawing.
+	show_loading()
+	await get_tree().process_frame
+	await get_tree().process_frame
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
+
+
+func show_loading() -> void:
+	if _loading == null:
+		_loading = CanvasLayer.new()
+		_loading.layer = 120
+		var bg := ColorRect.new()
+		bg.color = Color(0.03, 0.035, 0.04)
+		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_loading.add_child(bg)
+		var l := Label.new()
+		l.name = "Text"
+		l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 40)
+		l.add_theme_color_override("font_color", Color(0.95, 0.75, 0.4))
+		l.text = "Loading Hollow Creek...\n\nBuilding the woods. The first time can take a minute."
+		_loading.add_child(l)
+		add_child(_loading)
+	_loading.visible = true
+
+
+func hide_loading() -> void:
+	if _loading:
+		_loading.visible = false
+
+
+func loading_shown() -> bool:
+	return _loading != null and _loading.visible
 
 
 ## Host only: everyone goes back to the lobby (the world is saved first).

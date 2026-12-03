@@ -20,9 +20,16 @@ No Godot needed.
 
 Godot is installed with Homebrew (`brew install --cask godot`).
 
+### Playing on your own
+
+Click the big **Play** button. In **Your camp**, pick **Easy**, **Normal** or **Hard** and click **Play**.
+"Loading Hollow Creek..." shows while the woods are built (the first time on a computer can take a minute).
+Your story is saved on this computer, and **Play** carries on where you left off. On an older Mac, if the
+game runs slowly it switches to simpler graphics by itself (Settings on the home screen changes it back).
+
 ### Playing together on the same Wi-Fi
 
-1. One person clicks **Host a game**. Their lobby shows the address others can use.
+1. One person clicks **Host a game for friends**. Their lobby shows the address others can use.
 2. Everyone else waits a moment for the game to appear under **Games on your network** and clicks
    **Join**, or types the host's address and clicks **Join**.
 3. The host picks a **difficulty** and clicks **Start**. Up to 8 players. People can also join a night that's
@@ -174,7 +181,7 @@ textures and recorded sound, and every sound and model is looked up by name so i
 
 Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
 
-`--solo` (host and start), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
+`--solo` (press Play and start), `--menu-camp` (press Play and stay in the camp, for screenshots), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
 save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0|wreck|station|mine|farm|tunnel`,
 `--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
 `--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--goggles` (start with night-vision goggles on), `--face=<place>` (start looking at a place, for screenshots), `--pt-features` (with `--playthrough`: skip the story, only check the features and the shooting range), `--pt-walk` (only walk over the footbridge, into the station house and up the trail to Granny Nell's cabin), `--pt-snipe=N` (only the head-shot sniping checks, N times over), `--showcase=bigfoot,deer --showcase-dist=4` (just these, this close; `--showcase-turn=90` side on, `--showcase-gap=M`, `--showcase-pose=7` the white doe standing up) with `--wound-test` (shots into every creature, for wound screenshots), `--gfx-tonemap=filmic|agx --gfx-exposure=X --gfx-sdfgi=0|1 --gfx-ssil=0|1` (compare looks), `--grass` (grass in headless runs), `--storm` (a thunderstorm now; `--strike-at=S` times the first lightning), `--witch-wound=arm_l` (Granny Nell already bandaged there), `--pt-stuck` (drop the player on every spot round the parked train and check they can walk away; `--stuck-ahead=M --stuck-behind=M --stuck-wide=M --stuck-step=M` set the area, and Godot's `--fixed-fps 30` before `--` makes it run faster than real time), `--exact` (with `--teleport`: right on the spot), `--census` (the player stands still and can't be hurt; prints how many monsters spawned, came within 45 m and within 12 m each game hour, then quits at `--census-until=H`, default 23), `--day=N`, `--exit-after=S`, `--seed=N`.

@@ -383,7 +383,64 @@ func _exit_tree() -> void:
 
 
 # ------------------------------------------------------------ main loop
+## "Loading Hollow Creek..." (Net.show_loading) stays up until the game has drawn a few frames, so the
+## first-time work on the graphics card happens behind it, not on a frozen picture.
+var _load_t0 := Time.get_ticks_msec()
+var _load_frames := 0
+
+
+## A safety net for older Macs: if the game runs at under SLOW_FPS for 20 s of play (in front, after the
+## first seconds), it switches to Low graphics on the spot (and from now on), and if it's still slow,
+## draws the picture a little smaller. --fake-fps=N pretends (tests; nothing is saved then).
+const SLOW_FPS := 24.0
+var _fps_wait := 8.0
+var _fps_t := 0.0
+var _fps_frames := 0
+var _fps_lowest := false
+
+
+func _watch_speed(delta: float) -> void:
+	if DisplayServer.get_name() == "headless" or not started or _fps_lowest:
+		return
+	if _fps_wait > 0.0 or not (get_window().has_focus() or Settings.has_arg("fake-fps")):
+		_fps_wait = maxf(_fps_wait - delta, 0.0)
+		_fps_t = 0.0
+		_fps_frames = 0
+		return
+	_fps_t += delta
+	_fps_frames += 1
+	if _fps_t < 20.0:
+		return
+	var fps := float(_fps_frames) / _fps_t
+	var fake := Settings.has_arg("fake-fps")
+	if fake:
+		fps = float(Settings.arg("fake-fps"))
+	_fps_t = 0.0
+	_fps_frames = 0
+	if fps >= SLOW_FPS:
+		return
+	print("Running slowly: %.0f fps at quality %d" % [fps, Settings.quality])
+	if Settings.quality > 0:
+		world.apply_low()
+		Settings.quality = 0
+		if not fake:
+			Settings.save()
+		hud.message("The game was running slowly on this computer, so it switched to simpler graphics (Low). You can change this in Settings.",
+			Color(0.85, 0.85, 0.8), 9.0)
+	else:
+		_fps_lowest = true
+		world.apply_lowest()
+		hud.message("Still running slowly: the picture is drawn a little smaller to keep it smooth.", Color(0.85, 0.85, 0.8), 7.0)
+
+
 func _process(delta: float) -> void:
+	_watch_speed(delta)
+	if _load_frames >= 0:
+		_load_frames += 1
+		if started and _load_frames > 5:
+			_load_frames = -1
+			Net.hide_loading()
+			print("Game ready in %d ms" % (Time.get_ticks_msec() - _load_t0))
 	now += delta
 	_advance_time(delta)
 	_t_env -= delta

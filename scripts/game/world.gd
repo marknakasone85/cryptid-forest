@@ -836,6 +836,32 @@ void sky() {
 		vp.msaa_3d = Viewport.MSAA_DISABLED if Settings.quality >= 1 else Viewport.MSAA_2X
 
 
+## The game was running slowly on this computer: Low graphics right now, without rebuilding anything
+## (no bounced light or ambient occlusion, simpler shadows, no TAA, no grass).
+func apply_low() -> void:
+	env.ssao_enabled = false
+	env.ssil_enabled = false
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 75.0
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	var vp := get_viewport()
+	if vp:
+		vp.use_taa = false
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+	if grass:
+		grass.visible = false
+		grass.process_mode = Node.PROCESS_MODE_DISABLED
+
+
+## Still slow on Low: no volumetric fog, and the 3D picture drawn at 70% and scaled up (FSR).
+func apply_lowest() -> void:
+	env.volumetric_fog_enabled = false
+	var vp := get_viewport()
+	if vp:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		vp.scaling_3d_scale = 0.7
+
+
 ## 0 = night, 1 = full day.
 static func daylight_at(hour: float) -> float:
 	if hour < 5.0 or hour > 20.5:

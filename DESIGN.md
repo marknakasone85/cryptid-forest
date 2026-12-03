@@ -491,6 +491,19 @@ The user: "ok keep going". Next on Milestone 2: the Tailypo (item 3) and rain an
     torches, burning monsters and signal fires are unchanged.
   - One message per storm: "A storm is coming. Thunder and rain tonight! Fires burn out sooner in the rain."
   - `--storm` forces one (with `--strike-at=S` for a lightning screenshot).
+- **A clearer home screen** (the user: "just to get into a single player campaign locally... it's a little
+  confusing", and a download that "couldn't seem to really load"): one big **Play** button (your own game on
+  this computer: straight to "Your camp" with the difficulty and a big "Play: carry on, Day N"), and under
+  it "Play with friends on the same Wi-Fi" (Host / Join). Playing alone isn't announced on the network and
+  uses the next free port if the usual one is taken. **"Loading Hollow Creek..."** covers the screen from
+  the moment you press Play until the game has drawn a few frames (building the valley holds the window
+  still for a few seconds, longer the first time and on an older Mac, and that looked like it had hung).
+  The log now says "Game ready in N ms" (about 1-3 s on the M5). (Making all 58 sounds the first time takes
+  0.4 s on the M5: not it.) It was installed on the family's other Mac.
+- **A safety net for older Macs:** if the game runs under 24 fps for 20 s of play (with its window in front,
+  after the first 8 s), it switches to Low on the spot (no SSAO/SSIL, simpler shadows, no TAA, no grass),
+  keeps Low for next time, and says so. Still slow on Low: no volumetric fog, and the 3D picture drawn at 70%
+  and scaled up (FSR). `--fake-fps=N` pretends (nothing saved).
 - **The reviews** caught:
   - Rain that would turn into flickering static a few minutes into a game: a speed that changed with the
     clock was multiplied by the clock. The drift is now steady, and the gusts sway on top. Screenshots

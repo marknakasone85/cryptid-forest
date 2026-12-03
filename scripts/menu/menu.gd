@@ -26,6 +26,9 @@ var roster_box: VBoxContainer
 var lobby_campaign: Label
 var lobby_info: Label
 var start_btn: Button
+var leave_btn: Button
+var lobby_title: Label
+var survivors_label: Label
 var newcamp_btn: Button
 var chapters_btn: Button
 var chapters_box: VBoxContainer
@@ -56,12 +59,13 @@ func _add_app_menu() -> void:
 
 func _ready() -> void:
 	_add_app_menu()
-	if Settings.has_arg("screenshot") and not Settings.has_arg("solo") and not Settings.has_arg("host") and not Settings.has_arg("join"):
+	if Settings.has_arg("screenshot") and not Settings.has_arg("solo") and not Settings.has_arg("host") and not Settings.has_arg("join"):   # (menu shots)
 		get_tree().create_timer(float(Settings.arg("shot-delay", "4")), true).timeout.connect(func() -> void:
 			get_viewport().get_texture().get_image().save_png(Settings.arg("screenshot"))
 			get_tree().quit())
 	# A solo game paused from its menu must never leave the lobby frozen.
 	get_tree().paused = false
+	Net.hide_loading()
 	if Settings.has_arg("probe"):
 		print("MENU ready paused=", get_tree().paused)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -93,8 +97,12 @@ func _ready() -> void:
 		_autostart = 1
 	if not Engine.has_meta("menu_auto_connect_done"):
 		Engine.set_meta("menu_auto_connect_done", true)
-		if (Settings.has_arg("solo") or Settings.has_arg("host")) and not Net.is_online():
+		if Settings.has_arg("solo") and not Net.is_online():
+			_do_play.call_deferred()   # (the same as pressing Play)
+		elif Settings.has_arg("host") and not Net.is_online():
 			_do_host.call_deferred()
+		elif Settings.has_arg("menu-camp") and not Net.is_online():
+			_do_play.call_deferred()   # screenshots: your camp after pressing Play
 		elif Settings.has_arg("join") and not Net.is_online():
 			_do_join.call_deferred(Settings.arg("join"))
 
@@ -197,6 +205,17 @@ func _do_host() -> void:
 	show_screen("lobby")
 
 
+## Play on your own: straight to your camp (pick how hard, then Play).
+func _do_play() -> void:
+	_save_name()
+	var err: String = Net.host_game(true)
+	if err != "":
+		_on_status(err)
+		return
+	_on_status("")
+	show_screen("lobby")
+
+
 func _do_join(ip: String) -> void:
 	_save_name()
 	var err: String = Net.join_game(ip)
@@ -205,8 +224,9 @@ func _do_join(ip: String) -> void:
 
 
 func _do_leave() -> void:
+	var was_solo: bool = Net.solo
 	Net.leave(false)
-	_on_status("You left the camp.")
+	_on_status("" if was_solo else "You left the camp.")
 	show_screen("main")
 
 
@@ -250,18 +270,18 @@ func _build_main() -> void:
 	var left := _vbox(14)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(left)
-	var title := _label("CRYPTID FOREST", 84, ACCENT)
+	var title := _label("CRYPTID FOREST", 70, ACCENT)
 	title.add_theme_constant_override("outline_size", 12)
 	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	left.add_child(title)
-	left.add_child(_label("A co-op survival horror in the hollows of Appalachia", 24, DIM))
+	left.add_child(_label("A co-op survival horror in the hollows of Appalachia", 20, DIM))
 	left.add_child(_label("Version %s" % GameData.GAME_VERSION, 20, ACCENT))
 	var news := _label(GameData.WHATS_NEW, 16, DIM)
 	news.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	news.custom_minimum_size = Vector2(580, 0)
 	news.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	left.add_child(news)
-	left.add_child(_spacer(16))
+	left.add_child(_spacer(4))
 
 	var panel := _panel()
 	panel.custom_minimum_size = Vector2(580, 0)
@@ -276,12 +296,19 @@ func _build_main() -> void:
 	name_edit.placeholder_text = "What should the others call you?"
 	name_edit.text_changed.connect(_on_name_changed)
 	v.add_child(name_edit)
-	v.add_child(_spacer(4))
-	v.add_child(_button("Host a game", _do_host, 26))
+	v.add_child(_spacer(6))
+	# one big button for playing on your own: it's what most games are
+	var play := _button("Play", _do_play, 36)
+	play.custom_minimum_size = Vector2(0, 76)
+	v.add_child(play)
+	v.add_child(_label("Start your story, or carry on where you left off, on this computer.", 16, DIM))
+	v.add_child(_spacer(6))
+	v.add_child(_label("Play with friends on the same Wi-Fi", 21, ACCENT))
+	v.add_child(_button("Host a game for friends", _do_host, 22))
 	var jr := HBoxContainer.new()
 	jr.add_theme_constant_override("separation", 10)
 	ip_edit = LineEdit.new()
-	ip_edit.placeholder_text = "Host address, e.g. 192.168.1.20"
+	ip_edit.placeholder_text = "Or join: a friend's address, e.g. 192.168.1.20"
 	ip_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ip_edit.text_submitted.connect(func(t: String): _do_join(t))
 	jr.add_child(ip_edit)
@@ -372,7 +399,8 @@ func _build_lobby() -> void:
 	center.add_child(panel)
 	var v := _vbox(14)
 	panel.add_child(v)
-	v.add_child(_label("CAMP", 56, ACCENT))
+	lobby_title = _label("CAMP", 56, ACCENT)
+	v.add_child(lobby_title)
 	lobby_campaign = _label("", 22, TEXT)
 	v.add_child(lobby_campaign)
 	lobby_info = _label("", 18, DIM)
@@ -394,7 +422,8 @@ func _build_lobby() -> void:
 	diff_desc = _label("", 17, DIM)
 	diff_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(diff_desc)
-	v.add_child(_label("Survivors", 22, ACCENT))
+	survivors_label = _label("Survivors", 22, ACCENT)
+	v.add_child(survivors_label)
 	roster_box = _vbox(6)
 	v.add_child(roster_box)
 	v.add_child(_spacer(6))
@@ -408,7 +437,8 @@ func _build_lobby() -> void:
 	br.add_child(newcamp_btn)
 	br.add_child(_button("Character", func(): _open_character("lobby")))
 	br.add_child(_button("Settings", func(): _open_settings("lobby")))
-	br.add_child(_button("Leave", _do_leave))
+	leave_btn = _button("Leave", _do_leave)
+	br.add_child(leave_btn)
 	v.add_child(br)
 	v.add_child(_status_label())
 
@@ -474,7 +504,17 @@ func _refresh_lobby_info() -> void:
 		db.disabled = not host
 	if diff_desc:
 		diff_desc.text = str(GameData.DIFFICULTIES[cur]["desc"]) + ("" if host else "  (the host chooses)")
-	if host:
+	# playing on your own: a plainer camp (no network, no list of survivors, one big Play button)
+	var alone: bool = Net.solo and host
+	lobby_title.text = "YOUR CAMP" if alone else "CAMP"
+	survivors_label.visible = not alone
+	roster_box.visible = not alone
+	leave_btn.text = "Back" if alone else "Leave"
+	start_btn.add_theme_font_size_override("font_size", 30 if alone else 24)
+	if alone:
+		lobby_info.text = "Pick how hard you want it, then press Play. (To play with friends, go Back and choose Host a game.)"
+		start_btn.text = "Play: start Day 1" if fresh else "Play: carry on, Day %d" % day
+	elif host:
 		var addrs: Array = Net.local_addresses()
 		var at := ", ".join(PackedStringArray(addrs)) if not addrs.is_empty() else "(no local network address found: are you on Wi-Fi?)"
 		lobby_info.text = "Friends on the same Wi-Fi can join at: %s\nThey'll also see your camp in their \"Games on your network\" list." % at

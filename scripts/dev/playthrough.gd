@@ -2088,6 +2088,8 @@ func _rest_and_money() -> void:
 
 # ------------------------------------------------------------ everything else
 func _features() -> void:
+	_check(not Net.loading_shown() and (Net.solo or game.players.size() > 1 or Settings.has_arg("host")),
+		"the loading screen is gone once the game is up (and a solo game started from Play: %s)" % Net.solo)
 	game.hour = 11.0
 	if me.downed:
 		me.revive()
@@ -2256,6 +2258,14 @@ func _features() -> void:
 		await _press("interact")
 		await _wait(0.5)
 		_check(door_b.door_open != was, "E opens/closes a cabin door (prompt '%s')" % pr2)
+	# an older, slower Mac: the speed check (Game._watch_speed) switches to Low on the spot, then draws smaller
+	var wd = game.world
+	wd.apply_low()
+	var vp := game.get_viewport()
+	_check(not wd.env.ssil_enabled and not wd.env.ssao_enabled and not vp.use_taa and (wd.grass == null or not wd.grass.visible),
+		"a slow computer can switch to Low graphics on the spot")
+	wd.apply_lowest()
+	_check(not wd.env.volumetric_fog_enabled and is_equal_approx(vp.scaling_3d_scale, 0.7), "and, still slow, draw the picture a little smaller")
 
 
 ## --follow: a friend who just stays next to the host (so the host's robot can sleep and blow the whistle).
