@@ -4,6 +4,8 @@ extends Node
 ## It prints "PT ..." lines and finishes with "PT RESULT <passed>/<total>". Walking is a teleport,
 ## everything else goes through the same code a player's keys and mouse do.
 
+const SC := preload("res://scripts/game/sculpt.gd")
+
 var game: Game
 var hud
 var me: Player
@@ -791,7 +793,8 @@ func _blood_check() -> void:
 		var part := wound.get_parent() as MeshInstance3D
 		gap = Creature.surface_gap(part, part.global_transform.affine_inverse() * wound.global_position) * part.global_basis.get_scale().x
 		facing = wound.global_basis.y.normalized().dot((o - wound.global_position).normalized())
-	_check(deer != null and deer._wounds >= 1 and wound != null and off < 0.4 and absf(gap) < 0.02 and facing > 0.1,
+	# (facing: on the side the bullet came from; a glancing hit on the curve of the flank lies almost flat)
+	_check(deer != null and deer._wounds >= 1 and wound != null and off < 0.4 and absf(gap) < 0.02 and facing > 0.0,
 		"a revolver shot leaves a wound on the deer's skin where the bullet went in (%.2f m from the shot, %.3f m off the skin, facing you %.2f)" % [off, gap, facing])
 	if deer:
 		var from := deer.global_position
@@ -818,6 +821,234 @@ func _blood_check() -> void:
 	game.blood_toggled(true)
 	for c2 in game.creatures.keys():
 		game.remove_creature(c2)
+
+
+## v0.8 bodies: every creature is built from sculpted parts, a shot into each one leaves its wound on the
+## real surface (not floating in the air or buried inside), furry ones get blood-matted fur round it, and
+## the Blood setting hides that too. The coyote runs as soon as it's hurt; the chupacabra comes for you
+## at night.
+func _creature_bodies() -> void:
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	var furry := ["squirrel", "deer", "coyote", "bobcat", "bear", "bigfoot"]
+	var bad: Array[String] = []
+	var o: Vector3 = me.camera.global_position
+	for kind in GameData.CREATURES:
+		if kind == "fairy":
+			continue
+		var at := me.global_position + _lane_dir * 6.0
+		at.y = game.world.terrain.sample(at.x, at.z)
+		var c: Creature = game.spawn_creature(kind, at)
+		if c == null:
+			bad.append("%s: no spawn" % kind)
+			continue
+		c.frozen = true
+		await _wait(0.1)
+		var parts: Array = c._body_parts()
+		var sculpted := parts.filter(func(m: MeshInstance3D) -> bool: return SC.is_sculpt(m.mesh)).size()
+		var h := float(c.cfg["height"])
+		var tgt := c.global_position + Vector3.UP * h * (0.5 if kind != "mothman" else 0.62)
+		var sd := (tgt - o).normalized()
+		var inv := c.global_transform.affine_inverse()
+		var hit: Array = c._add_wound(inv * o, inv.basis * sd, 30.0)
+		var w := _first_wound(c)
+		var gap := 99.0
+		if w:
+			var part := w.get_parent() as MeshInstance3D
+			var sc3 := part.global_basis.get_scale()   # (a mothman's wing is a ball squashed flat)
+			gap = Creature.surface_gap(part, part.global_transform.affine_inverse() * w.global_position) * minf(sc3.x, minf(sc3.y, sc3.z))
+		var matted := false
+		var fur_n := 0
+		for n in c.model.find_children("*", "MeshInstance3D", true, false):
+			if n.has_meta("fur"):
+				fur_n += 1
+				if n.has_meta("wounds") and int((n as MeshInstance3D).material_override.get_shader_parameter("wound_n")) > 0:
+					matted = true
+		var want_fur := furry.has(kind) and SC.shell_count() > 0
+		var shins: Array = c.rig.get("shins", [])
+		if sculpted < 4 or hit.is_empty() or w == null or absf(gap) > 0.02 or (want_fur and (fur_n == 0 or not matted)) \
+				or (kind != "mothman" and shins.is_empty()):
+			bad.append("%s: %d sculpted parts, hit=%s, gap %.3f, fur %d matted=%s, knees %d" % [kind, sculpted, not hit.is_empty(), gap, fur_n, matted, shins.size()])
+		if kind == "bear":
+			Settings.blood = false
+			game.blood_toggled(false)
+			for n in c.model.find_children("*", "MeshInstance3D", true, false):
+				if n.has_meta("wounds") and int((n as MeshInstance3D).material_override.get_shader_parameter("wound_n")) > 0:
+					bad.append("bear: matted fur still shows with Blood off")
+					break
+			Settings.blood = true
+			game.blood_toggled(true)
+		game.remove_creature(c.cid)
+	_check(bad.is_empty(), "every creature has a sculpted body with knees, and a shot leaves its wound on the skin (and in the fur) %s" % str(bad))
+	# out in the woods (in town every monster runs for the edge of town anyway)
+	var back := me.global_position
+	var wild := _woods_spot()
+	if wild != Vector3.INF:
+		await _walk_to(wild)
+		await _wait(0.5)
+	# the coyote: a lone animal that bolts when it's hurt
+	var cat := me.global_position + _lane_dir * 9.0
+	cat.y = game.world.terrain.sample(cat.x, cat.z)
+	var coy: Creature = game.spawn_creature("coyote", cat)
+	await _wait(0.3)
+	if coy:
+		coy.take_hit(5.0, me.peer_id, false, _lane_dir)
+		await _wait(0.4)
+	_check(coy != null and coy.state == Creature.FLEE, "a coyote runs off as soon as it's hurt (state %s)" % (str(coy.state) if coy else "none"))
+	if coy:
+		game.remove_creature(coy.cid)
+	# the chupacabra: at night it charges whoever comes near
+	var h0: float = game.hour
+	game.hour = 23.0
+	await _wait(1.0)
+	if me.flashlight_on:
+		await _press("flashlight")   # a light in its eyes drives it off (a friend's light still might, so any charge counts)
+	var chu: Creature = game.spawn_creature("chupacabra", cat)
+	var charged := false
+	for i in range(80):
+		await _wait(0.05)
+		if chu and (chu.state == Creature.CHASE or chu.state == Creature.ATTACK) and game.players.has(chu.target_id):
+			charged = true
+			break
+	_check(charged, "at night the chupacabra charges you (state %s)" % (str(chu.state) if chu else "none"))
+	if chu:
+		game.remove_creature(chu.cid)
+	game.hour = h0
+	await _walk_to(back)
+	await _wait(0.5)
+
+
+## Out of town on flat, open ground (the road out, preferably): a teleport there can't drop you off a
+## cliff or onto a tree.
+func _woods_spot() -> Vector3:
+	var w = game.world
+	var t: Terrain = w.terrain
+	var tc: Vector3 = w.town_center
+	var fallback := Vector3.INF
+	for ring: float in [70.0, 90.0, 110.0, 130.0]:
+		for k in range(48):
+			var a := float(k) / 48.0 * TAU
+			var x := tc.x + cos(a) * (World.TOWN_RADIUS + ring)
+			var z := tc.z + sin(a) * (World.TOWN_RADIUS + ring)
+			if not t.in_bounds(x, z, 40.0):
+				continue
+			var p := Vector3(x, t.sample(x, z), z)
+			if p.y < Terrain.WATER + 0.5 or t.normal_at(x, z).y < 0.96 or w.in_town(p, 12.0) or w.building_at(p + Vector3.UP) != null:
+				continue
+			if t.road_mask(x, z) > 0.4:
+				return p
+			if fallback == Vector3.INF:
+				fallback = p
+	return fallback
+
+
+## A spot on the ground `dist` m away with nothing (a tree, a rock, a hill) between your eyes and a
+## creature's body standing there.
+func _clear_spot(dist: float) -> Vector3:
+	var space := me.get_world_3d().direct_space_state
+	var eye := me.eye_pos()
+	for k in range(24):
+		var a := float(k) / 24.0 * TAU
+		var dir := Vector3(sin(a), 0, cos(a))
+		var p := me.global_position + dir * dist
+		p.y = game.world.terrain.sample(p.x, p.z)
+		var ok := true
+		for hgt: float in [0.5, 0.9, 1.3]:
+			var q := PhysicsRayQueryParameters3D.create(eye, p + Vector3.UP * hgt, GameData.L_WORLD | GameData.L_DOOR)
+			q.exclude = [me.get_rid()]
+			if not space.intersect_ray(q).is_empty():
+				ok = false
+				break
+		if ok and not game.world.in_town(p, 4.0):
+			return p
+	var f := me.global_position + _lane_dir * dist
+	f.y = game.world.terrain.sample(f.x, f.z)
+	return f
+
+
+## Holds `gun` (by its number key), loads it, aims and fires one shot at `c`'s body.
+func _fire_at(c: Creature, gun: String) -> void:
+	if me.weapon_id != gun:
+		await _press("slot_%d" % GameData.weapon_key(gun))
+		await _wait(0.6)
+	for i in range(60):
+		if not me.reloading and me.mag > 0:
+			break
+		if not me.reloading:
+			await _press("reload")
+		await _wait(0.1)
+	await _aim(true)
+	await _wait(0.5)
+	var at := c.global_position + Vector3.UP * float(c.cfg["height"]) * (0.6 if not c._crone else 0.55)
+	_look_at(at)
+	await _wait(0.1)
+	_look_at(c.global_position + Vector3.UP * float(c.cfg["height"]) * (0.6 if not c._crone else 0.55))
+	await _press("fire", 0.05)
+	await _wait(0.6)
+	await _aim(false)
+
+
+## The Hollow Witch: by day a white doe, at night an old woman; a lead bullet goes right through her (no
+## harm, she's gone), a silver one from the derringer (key 9) hurts her, and killed she's a white doe
+## whose hide Mae buys. Hank sells the derringer and silver bullets; a silver dollar melts into bullets.
+func _witch_check() -> void:
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	var back := me.global_position
+	var wild := _woods_spot()
+	if wild != Vector3.INF:
+		await _walk_to(wild)
+	var h0: float = game.hour
+	game.hour = 11.0
+	await _wait(0.6)
+	var at := _clear_spot(9.0)
+	var w: Creature = game.spawn_creature("witch", at)
+	await _wait(0.3)
+	_check(w != null and not w._crone and str(w.rig.get("witch", "")) == "deer", "by day the Hollow Witch is a white doe")
+	if w == null:
+		return
+	w.set_physics_process(false)   # stands still to be shot at
+	Profile.give_weapon("revolver")
+	Profile.give_weapon("derringer")
+	Profile.add_item("ammo_357", 12)
+	Profile.add_item("ammo_silver", 6)
+	me.refresh_loadout()
+	var hp0 := w.hp
+	var spot := w.global_position
+	await _fire_at(w, "revolver")
+	_check(w.hp == hp0 and w.global_position.distance_to(spot) > 20.0,
+		"a lead bullet goes right through the witch: no harm, and she vanishes (%.0f m away, hp %.0f/%.0f)" % [w.global_position.distance_to(spot), w.hp, hp0])
+	w.global_position = at   # back in front of the gun
+	w.prev_pos = at
+	await _wait(0.2)
+	await _fire_at(w, "derringer")
+	_check(w.hp < hp0 and me.weapon_id == "derringer", "a silver bullet from the derringer (key 9) hurts her (hp %.0f of %.0f)" % [w.hp, hp0])
+	# night: the old woman
+	w.set_physics_process(true)
+	game.hour = 23.0
+	for i in range(30):
+		await _wait(0.1)
+		if w._crone:
+			break
+	_check(w._crone and str(w.rig.get("witch", "")) == "crone" and w.skull != null, "at night she turns into the old woman in the shawl")
+	w.set_physics_process(false)
+	w.global_position = at
+	w.hp = 1.0
+	await _fire_at(w, "derringer")
+	w.set_physics_process(true)
+	await _wait(0.8)
+	_check(w.state == Creature.DEAD and str(w.rig.get("witch", "")) == "deer" and w.has_loot() and w.cfg["loot"].has("hide_witch"),
+		"killed with silver, she lies there as a white doe with her hide to take (state %d, shape %s)" % [w.state, str(w.rig.get("witch", ""))])
+	_check(int(GameData.ITEMS["hide_witch"]["sell"]) >= 400 and hud.shots_to_stop("revolver", "witch") == 0 and hud.shots_to_stop("derringer", "witch") > 0,
+		"her white hide is the most valuable thing Mae buys, and the weapon guide says only silver hurts her")
+	game.remove_creature(w.cid)
+	game.hour = h0
+	# Hank sells silver bullets; a silver dollar melts into three at a workbench (checked with the bench below)
+	Profile.money += 100
+	var sv := Profile.count("ammo_silver")
+	await _buy_at("hank", "Silver bullets", 1)
+	_check(Profile.count("ammo_silver") > sv, "bought silver bullets at Hank's")
+	await _walk_to(back)
 
 
 ## Grass grows round you on the grassy ground (never in the water, on a road or in town), and the cells
@@ -1420,6 +1651,8 @@ func _features() -> void:
 	_check(zoomed and not me.ads, "Q zooms in and a right click zooms out again (no holding needed)")
 	await _gun_range()
 	await _blood_check()
+	await _creature_bodies()
+	await _witch_check()
 	await _bodies_stay()
 	await _climb_tower()
 	await _rest_by_fire()
@@ -1474,6 +1707,13 @@ func _features() -> void:
 		_click(hud.bench_list, "Craft", "molotov")
 		await _wait(0.3)
 		_check(Profile.count("molotov") > m0, "crafted a molotov at the workbench")
+		Profile.add_item("silver_coin", 1)
+		var s0 := Profile.count("ammo_silver")
+		hud._rebuild_bench()
+		await _wait(0.2)
+		_click(hud.bench_list, "Craft", "silver dollar")
+		await _wait(0.3)
+		_check(Profile.count("ammo_silver") >= s0 + 3, "melted a silver dollar into silver bullets at the workbench")
 		await _close_panel()
 	# doors
 	var door_b: Building = null

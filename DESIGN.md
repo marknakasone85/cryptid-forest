@@ -46,8 +46,9 @@ of the forest try to tear it apart.
 | Type | Examples | Behaviour |
 |---|---|---|
 | Prey | squirrel, deer | Flee. Hunt them for meat and fur. |
-| Predators | bobcat, black bear | Attack if you get close. Bears are very strong. |
-| Small monsters | dwarfs, fairies (later: chupacabra) | Attack in groups or swarms. |
+| Predators | coyote (always alone, shy), bobcat, black bear, chupacabra (one, at night) | Attack if you get close. Bears are very strong. |
+| Small monsters | dwarfs, fairies | Attack in groups or swarms. |
+| The Hollow Witch | a white doe by day, an old woman at night | Only silver hurts her; anything else passes through and she vanishes. |
 | Large cryptids | wendigo, bigfoot, Mothman (later: more) | Hunt you across the map with sight, hearing and scent. The Mothman flies and swoops. |
 | Visitors | grey aliens | Besiege a farmhouse in packs, hate light, tumble away when hurt and come back. |
 
@@ -376,6 +377,52 @@ Shipped first so the kids get them sooner (items 1-3, 9 and 10 below). Notes:
   because macOS freed our two menu-bar items after the engine was gone. They're tagged and removed while the
   game is still running (`Settings.drop_app_menu`).
 
+### v0.8 — "Lifelike monsters and the Hollow Witch" (done 2026-12-03)
+The user: "i want more realistic, more realistic monsters", "Yes, the witch", and on coyotes and the
+chupacabra: "Packs are hard just single witch, chupacabra."
+- **Sculpted bodies, built in code** (scripts/game/sculpt.gd, beasts.gd): every creature is made of smooth
+  tubes through a few centre points with oval sections (a deer's deep chest and tucked belly, a bear's
+  shoulder hump, Bigfoot's sloping shoulders and crested head, the wendigo's ribs over a sunken belly).
+  Legs and arms have a second joint (knees, hocks, elbows) that bends as they walk. Hooves, paws, claws,
+  ears and antlers. The download is the same size: nothing is downloaded or stored.
+- **Fur** (shell fur: copies of each part pushed out a little at a time, each keeping only the hairs that
+  reach that high) on the deer, coyote, bobcat, bear, squirrel (a bushy tail), Bigfoot, the wendigo's pelt,
+  the mothman's ruff, the dwarf's beard and the witch's shawl and hair. All shells within 14 m, a few to
+  45 m, none on Low. About 89 fps with 20 furry monsters close up on the M5 (120 without).
+- **Wounds in fur:** the hair round a wound is soaked dark and lies flat, the hole shows through, and blood
+  runs down the coat. The Blood setting hides it.
+- **Shots** are tested against the parts' real triangles (in bands, so only a few are tried).
+- **The chupacabra:** one at a time, at night, from day 2. Hairless, grey and wrinkled, a ridge of spines,
+  fangs and red eyes. Charges anyone within 17 m. Its hide sells for $150. Danger 5.
+- **The coyote:** always alone, day or night. Snaps only at someone who walks right up to it, runs the
+  moment it's hurt, howls at night. Pelt $30.
+- **The Hollow Witch** (plan item 8 below, without the bandage side quest):
+  - By day a white doe with a woman's eyes. She doesn't run: she stares at you, rises up on her back legs,
+    and only walks off when you come within 7 m.
+  - By night an old woman in a long dark dress and a woollen shawl, with a crooked stick. She follows 13 m
+    off through the trees, cackling. Up close she lashes out (9 damage on Normal) and is gone. A
+    flashlight held on her makes her shriek and vanish.
+  - Lead, arrows, blades and fire pass right through her: a shimmer, a laugh, every flashlight nearby
+    gutters, she vanishes, and the shooter is told only silver works.
+  - **Silver Derringer** (Hank's, $150, key 9): two silver shots, 55 damage. Silver bullets: Hank sells 4
+    for $30, or melt a silver dollar (scrap heaps, crates) into 3 at a workbench.
+  - Hit with silver she screams and runs, bleeding (follow the trail). Killed, she's a white doe. Her hide
+    ($400) is the most valuable thing Mae buys. She doesn't come back for two days.
+  - Told as tall tales by Mae, Silas and Hank.
+  - One at a time, from day 2, about once every few minutes outdoors.
+- **The review** of the first version caught:
+  - Tubes running left-right (Bigfoot's brow, the witch's shawl, the mothman's ruff) twisted and pinched.
+    Each ring's side axis is now carried along from the last one (parallel transport).
+  - A doe killed while standing up stayed tilted up on the ground. Death now rebuilds her as a fresh doe,
+    on the host in `_die` and on every other computer when the body arrives.
+  - The witch's laugh flickering a flashlight that was off, hours later.
+  - The chupacabra counting as a monster "coming to the edge of town" all night.
+  - Wound positions passed to the fur shader as a plain Array (now PackedVector4Array).
+  - Fur popping at the screen edges (cull margin), whole parts skipped by the shot test with one ball, and
+    every body built once while the game loads (71 ms) so nothing stutters at the first spawn or at dusk.
+  - Bucks and does picked at random on each computer: now from the creature's id, the same everywhere.
+- **Still to do:** the bandage clue and her cabin (the side quest in item 8).
+
 ### v0.6 plan — "Real and Raw" (planned 2026-12-02, from the user's requests in order; 1-3, 9, 10 done in v0.6)
 1. **Bodies stay until looted** ("it's hard at night because if they go away you lose the harvest"). A
    body that hasn't been skinned survives the 4-minute timer, being far away (190 m), dawn despawns and
@@ -392,9 +439,9 @@ Shipped first so the kids get them sooner (items 1-3, 9 and 10 below). Notes:
 5. **Lighting and picture** (the user: "most computers are fast"): bounced light, TAA, more shadow
    detail, clouds, AgX tone mapping and colour grading by time of day. On by default, with a lower setting.
 6. **Ground, grass and wind.**
-7. **More realistic monsters:** smooth sculpted bodies built in code, and fur (shell shader) on Bigfoot,
+7. **More realistic monsters** (done in v0.8): smooth sculpted bodies built in code, and fur (shell shader) on Bigfoot,
    the animals and the wendigo's pelt. Model files only if code can't get close (a few MB each).
-8. **The Hollow Witch** (the user asked for "a skin walker that changes between human and deer, some sort
+8. **The Hollow Witch** (done in v0.8, except the bandage side quest; the user asked for "a skin walker that changes between human and deer, some sort
    of witch"). The skinwalker itself is Diné belief and on the avoid list (CRYPTIDS.md section 9), so she
    comes from Appalachian and Ozark witch tales instead:
    - By day she's a deer that's wrong: she doesn't flee, sometimes stands on her back legs, and has

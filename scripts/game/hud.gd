@@ -1184,7 +1184,7 @@ func _build_pause() -> void:
 	keys.add_child(_label("CONTROLS", 22, ACCENT, false))
 	for line in [["W A S D", "Move"], ["Mouse", "Look"], ["Shift", "Sprint"], ["C", "Crouch / sneak (hide in bushes)"],
 			["Space", "Jump"], ["Left click", "Shoot / swing (hold for bow)"], ["Right click / Q", "Aim (the rifle: its scope). Click again to stop"],
-			["R", "Reload"], ["1-8, wheel", "Switch weapon (its number is under its picture, top right)"], ["F", "Flashlight"], ["N", "Night-vision goggles"], ["E", "Talk, open, search, skin, drink, revive"],
+			["R", "Reload"], ["1-9, wheel", "Switch weapon (its number is under its picture, top right)"], ["F", "Flashlight"], ["N", "Night-vision goggles"], ["E", "Talk, open, search, skin, drink, revive"],
 			["G", "Throw flare"], ["V", "Throw molotov"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["Tab", "Pack, gear, skills, weapon guide"], ["M", "Map"], ["Esc", "This menu"]]:
 		var row := _hbox(10)
 		var k := _label(str(line[0]), 15, ACCENT, false)
@@ -1320,8 +1320,8 @@ func fade_in(secs: float) -> void:
 
 # ================================================================ creature tags
 ## How dangerous each creature is, as a level you can compare with your own.
-const DANGER := {"squirrel": 1, "deer": 1, "fairy": 2, "bobcat": 3, "dwarf": 3, "grey": 4, "bear": 6,
-	"mothman": 8, "bigfoot": 9, "wendigo": 10}
+const DANGER := {"squirrel": 1, "deer": 1, "coyote": 2, "fairy": 2, "bobcat": 3, "dwarf": 3, "grey": 4, "chupacabra": 5,
+	"bear": 6, "witch": 7, "mothman": 8, "bigfoot": 9, "wendigo": 10}
 
 
 func _draw_tags() -> void:
@@ -2420,13 +2420,15 @@ const BEST_FOR := {
 	"hatchet": "Small biters up close: bobcats, dwarfs and fairies. Quiet, and it never needs ammo.",
 	"spear": "Keeping teeth at arm's length: bobcats and dwarfs. Quiet, and it never needs ammo.",
 	"torch": "Fire! Wisps and the wendigo fear it, and every hit sets monsters burning. Fire hurts the wendigo about three times as much.",
-	"revolver": "Everything at short to middle range: deer, bobcats, dwarfs and greys. Fires fast.",
-	"shotgun": "Close-up danger: bears, packs of dwarfs and greys, anything charging at you. Weak past 20 m.",
+	"revolver": "Everything at short to middle range: deer, coyotes, bobcats, dwarfs and greys. Fires fast.",
+	"shotgun": "Close-up danger: bears, the chupacabra, packs of dwarfs and greys, anything charging at you. Weak past 20 m.",
 	"rifle": "Sniping the big ones from far away: Bigfoot, the wendigo, bears and the Mothman. Aim for the head. Slow and very loud.",
 	"bow": "Quiet hunting: deer don't hear you coming and it won't wake the night. Hold to draw.",
+	"derringer": "The Hollow Witch: silver is the only thing that hurts her. Just two shots, so get close and make them count.",
 }
-const GUIDE_CREATURES := {"squirrel": "Squirrel", "deer": "Deer", "bobcat": "Bobcat", "bear": "Bear", "fairy": "Wisp fairy",
-	"dwarf": "Dwarf", "grey": "Grey visitor", "wendigo": "Wendigo", "bigfoot": "Bigfoot", "mothman": "Mothman"}
+const GUIDE_CREATURES := {"squirrel": "Squirrel", "deer": "Deer", "coyote": "Coyote", "bobcat": "Bobcat", "bear": "Bear",
+	"fairy": "Wisp fairy", "dwarf": "Dwarf", "grey": "Grey visitor", "chupacabra": "Chupacabra", "witch": "Hollow Witch", "wendigo": "Wendigo",
+	"bigfoot": "Bigfoot", "mothman": "Mothman"}
 
 
 ## One hit's damage with this weapon, now: all of a shotgun's pellets up close and your Marksman skill.
@@ -2441,7 +2443,9 @@ func _hit_damage(wid: String, _kind: String = "") -> float:
 ## also sets it burning (Creature.ignite: 4 s at BURN_DPS_CREATURE, the wendigo 6 s at double), and each
 ## hit keeps the fire going rather than starting a second one.
 func shots_to_stop(wid: String, kind: String, head: bool = false) -> int:
-	var animal := ["squirrel", "deer", "bobcat", "bear"].has(kind)
+	if bool(GameData.CREATURES[kind].get("silver_only", false)) and not bool(GameData.WEAPONS[wid].get("silver", false)):
+		return 0   # 0 = it can't be hurt with this at all (the Hollow Witch: only silver)
+	var animal := GameData.is_animal(kind)
 	var hp := float(GameData.CREATURES[kind]["hp"]) * (1.0 if animal else float(_gget("hp_scale", 1.0)))
 	var dmg := _hit_damage(wid, kind) * (GameData.HEAD_SHOT if head else 1.0)
 	if wid == "torch":
@@ -2523,9 +2527,11 @@ func _rebuild_guide() -> void:
 			grid.add_child(_label(str(GUIDE_CREATURES[kind]), 15, TEXT, false))
 			var n := shots_to_stop(str(wid), str(kind))
 			var t := "%d" % n
-			if heads:
+			if heads and n > 0:
 				t += "   (%d)" % shots_to_stop(str(wid), str(kind), true)
-			var col := GOOD if n <= 2 else (TEXT if n <= 5 else (ACCENT if n <= 10 else BAD))
+			if n == 0:
+				t = "can't hurt her: only silver"
+			var col := BAD if n == 0 else (GOOD if n <= 2 else (TEXT if n <= 5 else (ACCENT if n <= 10 else BAD)))
 			grid.add_child(_label(t, 15, col, false))
 		var sep := HSeparator.new()
 		guide_box.add_child(sep)

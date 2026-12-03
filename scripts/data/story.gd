@@ -525,6 +525,9 @@ const RUMORS := {
 		"Lights dance in the woods at night. Pretty. Don't follow them. That's how the Pruitt boy got lost in 1979.",
 		"Bears are bold this year. Something is pushing them down off the hills.",
 		"Ruth Hatcher's granddad swore little grey men came to the farm in 1955. Big black eyes, he said.",
+		"There's a white doe in the hollow with a woman's eyes. Mama called her the Hollow Witch. Lead goes right through her. Only silver hurts her.",
+		"Something's been getting into the Hatchers' chickens. Grey, no hair, spines down its back. They say chupacabra.",
+		"Bring me a white deer hide and I'll pay you more than for anything else in this store. Nobody ever has.",
 	],
 	"hank_tips": [
 		"Hold the right mouse button to aim. Then shoot. Shooting from the hip is for movies.",
@@ -533,6 +536,7 @@ const RUMORS := {
 		"The shotgun loads one shell at a time. Reload when it's quiet, not when it's close.",
 		"The rifle has a scope. It's slow, so make every shot count.",
 		"Monsters hear gunshots from far away. Sometimes the knife is smarter.",
+		"My granddad's silver derringer is for the white doe. Lead won't touch her. Silver bullets, or melt a silver dollar at a workbench.",
 	],
 	"silas_lore": [
 		"The little ones were miners once. They dug too deep. Hear knocking in the rocks? Get out, or bring bread.",
@@ -540,6 +544,8 @@ const RUMORS := {
 		"The dancing lights don't fear your flashlight. They are light. Fire, though...",
 		"Running water. Always remember running water. And the hungry one? It has a heart of ice. Only fire melts it.",
 		"Red eyes up high, on a roof or a tower. When you see them, trouble is coming.",
+		"A deer that doesn't run, and stands up like a person? That's no deer. That's the old woman of the hollow. Silver, child. Only silver.",
+		"At night she walks as an old woman in a shawl and calls to you from the trees. Keep your light on her and she'll be gone.",
 	],
 }
 

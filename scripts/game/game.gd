@@ -87,6 +87,7 @@ var _creatures_node: Node3D
 
 
 func _ready() -> void:
+	_warm_bodies()
 	var c: Dictionary = Net.campaign if not Net.campaign.is_empty() else Net.new_campaign()
 	campaign_seed = int(c.get("seed", 1))
 	diff_id = str(c.get("difficulty", "normal"))
@@ -1752,6 +1753,10 @@ func _spawn_tick() -> void:
 		_spawn_near(p, "bobcat", 60.0, 110.0, 1)
 	if int(counts.get("bear", 0)) < (1 if n < 4 else 2) and randf() < 0.15:
 		_spawn_near(p, "bear", 80.0, 120.0, 1)
+	if int(counts.get("coyote", 0)) < 1 and randf() < 0.1:
+		_spawn_near(p, "coyote", 60.0, 110.0, 1)   # always a lone one, never a pack
+	if (day >= 2 or chapter >= 2) and int(counts.get("witch", 0)) < 1 and day >= int(flags.get("witch_back", 0)) and randf() < 0.015:
+		_spawn_near(p, "witch", 55.0, 95.0, 1)
 	if night:
 		var waking := day >= 2 or chapter >= 1
 		if waking and not flags.has("truce") and int(counts.get("dwarf", 0)) < 3 * (1 + int(day >= 4)) and randf() < 0.25 * float(diff["spawn"]):
@@ -1762,6 +1767,8 @@ func _spawn_tick() -> void:
 			_spawn_near(p, "wendigo", 90.0, 130.0, 1)
 		if (day >= 3 or chapter >= 3) and int(counts.get("bigfoot", 0)) < 1 and randf() < 0.4 * float(diff["spawn"]):
 			_spawn_near(p, "bigfoot", 90.0, 130.0, 1)
+		if (day >= 2 or chapter >= 2) and int(counts.get("chupacabra", 0)) < 1 and randf() < 0.12 * float(diff["spawn"]):
+			_spawn_near(p, "chupacabra", 70.0, 110.0, 1)   # only ever one
 
 
 # ------------------------------------------------------------ night prowlers
@@ -1788,7 +1795,7 @@ func _prowl_tick(dt: float, living: Array) -> void:
 	var idle: Array = []   # night monsters close by that aren't after anyone yet, nearest first
 	for cid in creatures:
 		var c: Creature = creatures[cid]
-		if c.state == Creature.DEAD or c.leaving or not bool(c.cfg.get("night_only", false)) or c.group == "stalker":
+		if c.state == Creature.DEAD or c.leaving or not bool(c.cfg.get("night_only", false)) or c.group == "stalker" or c.group == "predator":
 			continue
 		if c.seek_id != 0:
 			coming += 1
@@ -1866,8 +1873,7 @@ func _spawn_near(p: Player, kind: String, rmin: float, rmax: float, count: int) 
 func spawn_creature(kind: String, pos: Vector3) -> Creature:
 	var cid := next_cid
 	next_cid += 1
-	var animal := ["squirrel", "deer", "bobcat", "bear"].has(kind)
-	var hp_mult := 1.0 if animal else hp_scale
+	var hp_mult := 1.0 if GameData.is_animal(kind) else hp_scale
 	pos.y = world.terrain.sample(pos.x, pos.z) + (1.5 if kind == "fairy" else 0.3)
 	_spawn_c.rpc(cid, kind, pos, hp_mult)
 	return creatures.get(cid)
@@ -1939,6 +1945,9 @@ func on_creature_died(c: Creature, attacker: int) -> void:
 	if c.cid == _boss_cid and ride_on and c.burning:
 		flags["wendigo_burned"] = true
 		announce("The wendigo burns! Its heart of ice is melting!", Color(1.0, 0.6, 0.3))
+	if c.type == "witch":
+		flags["witch_back"] = day + 2   # she doesn't come back for a couple of days
+		announce("The Hollow Witch is dead! A white doe lies where she fell. Her hide is worth a fortune at Mae's.", Color(0.85, 0.92, 1.0))
 	if attacker > 0 and players.has(attacker):
 		_award.rpc_id(attacker, int(c.cfg["xp"]), "Killed: %s" % str(c.cfg["name"]))
 		var bounty := roundi(float(c.cfg.get("bounty", 0)) * float(diff.get("bounty", 1.0)))
@@ -1978,17 +1987,18 @@ func blood_toggled(on: bool) -> void:
 		Mats.clear_blood()
 
 
-func request_hit(cid: int, dmg: float, is_fire: bool, dir: Vector3 = Vector3.ZERO, shots: Array = []) -> void:
-	_hit.rpc_id(1, cid, dmg, is_fire, dir, shots)
+## `silver`: a silver bullet (the only thing that hurts the Hollow Witch).
+func request_hit(cid: int, dmg: float, is_fire: bool, dir: Vector3 = Vector3.ZERO, shots: Array = [], silver: bool = false) -> void:
+	_hit.rpc_id(1, cid, dmg, is_fire, dir, shots, silver)
 
 
 @rpc("any_peer", "call_local", "reliable")
-func _hit(cid: int, dmg: float, is_fire: bool, dir: Vector3, shots: Array) -> void:
+func _hit(cid: int, dmg: float, is_fire: bool, dir: Vector3, shots: Array, silver: bool) -> void:
 	if not multiplayer.is_server():
 		return
 	var c: Creature = creatures.get(cid)
 	if c and c.state != Creature.DEAD:
-		c.take_hit(dmg, _sender(), is_fire, dir, shots.slice(0, 4))
+		c.take_hit(dmg, _sender(), is_fire, dir, shots.slice(0, 4), silver)
 
 
 func damage_player(pid: int, dmg: float, from: Vector3, knockback: float) -> void:
@@ -2092,11 +2102,14 @@ func _spot_req(id: int) -> void:
 			loot = {"wood": randi_range(2, 3)}
 		"scrap":
 			loot = {"scrap": randi_range(1, 2), "cloth": randi_range(0, 1)}
+			if randf() < 0.2:
+				loot["silver_coin"] = 1   # melt it at a workbench into silver bullets
 		"coal":
 			loot = {"coal": 2}
 		"crate":
 			var table := [["ammo_357", 6], ["ammo_12ga", 4], ["battery", 1], ["bandage", 1], ["beans", 1],
-				["cloth", 2], ["scrap", 1], ["lamp_oil", 1], ["water_bottle", 1], ["arrows", 3], ["jerky", 1], ["molotov", 1]]
+				["cloth", 2], ["scrap", 1], ["lamp_oil", 1], ["water_bottle", 1], ["arrows", 3], ["jerky", 1], ["molotov", 1],
+				["silver_coin", 1]]
 			for i in range(randi_range(2, 3)):
 				var e: Array = table[randi() % table.size()]
 				loot[e[0]] = int(loot.get(e[0], 0)) + int(e[1])
@@ -2427,6 +2440,19 @@ func on_revealed(pid: int) -> void:
 		local_player.shake = minf(1.0, local_player.shake + 0.3)
 
 
+## Builds every creature's body once while the game loads, so the first deer, the first chupacabra or
+## the witch's first change at dusk doesn't stutter (the sculpted parts and fur are made once and shared).
+func _warm_bodies() -> void:
+	var t0 := Time.get_ticks_msec()
+	var kinds: Array = GameData.CREATURES.keys()
+	kinds.append("witch_crone")
+	for k in kinds:
+		for v in range(2):
+			var r := Models.creature(str(k), v)
+			(r["root"] as Node).free()
+	print("Built creature bodies in %d ms" % (Time.get_ticks_msec() - t0))
+
+
 # ------------------------------------------------------------ test helpers (command-line flags)
 func _debug_spawns() -> void:
 	if Settings.has_arg("spawn") and local_player:
@@ -2440,17 +2466,19 @@ func _debug_spawns() -> void:
 		fwd.y = 0.0
 		fwd = fwd.normalized()
 		var right := fwd.cross(Vector3.UP)
-		var kinds := ["squirrel", "deer", "bobcat", "bear", "dwarf", "fairy", "wendigo", "bigfoot", "grey", "mothman"]
+		var kinds := ["squirrel", "deer", "coyote", "bobcat", "bear", "dwarf", "fairy", "chupacabra", "witch", "wendigo", "bigfoot", "grey", "mothman"]
 		if Settings.arg("showcase") not in ["", "1", "true"]:   # --showcase=bigfoot,deer: just these
 			kinds = Array(Settings.arg("showcase").split(","))
 		var sdist := float(Settings.arg("showcase-dist", "11"))
 		for i in range(kinds.size()):
-			var at := local_player.global_position + fwd * sdist + right * (i - (kinds.size() - 1) * 0.5) * 2.6
+			var at := local_player.global_position + fwd * sdist + right * (i - (kinds.size() - 1) * 0.5) * float(Settings.arg("showcase-gap", "2.6"))
 			var c := spawn_creature(kinds[i], at)
 			if c:
 				c.frozen = true
-				c.yaw = atan2(-fwd.x, -fwd.z)
+				c.yaw = atan2(-fwd.x, -fwd.z) + deg_to_rad(float(Settings.arg("showcase-turn", "0")))   # 90: side on
 				c.rotation.y = c.yaw
+				if Settings.has_arg("showcase-pose"):   # e.g. 7: the white doe standing up
+					c.pose = int(Settings.arg("showcase-pose"))
 	if Settings.has_arg("wound-test") and local_player:
 		# screenshots of wounds: every half second, a shot from where you stand into every creature's body
 		var wt := Timer.new()

@@ -50,6 +50,8 @@ func _ready() -> void:
 	if not apple_gpu():
 		quality = 1   # the first time on an older Mac: High, not Ultra (the settings file keeps any choice)
 	_load()
+	if has_arg("quality"):   # screenshots and tests on another quality (never saved: the menu saves the file)
+		quality = clampi(int(arg("quality")), 0, 2)
 	apply_audio()
 
 
@@ -117,6 +119,7 @@ func _setup_inputs() -> void:
 	_add_key("slot_6", [KEY_6])
 	_add_key("slot_7", [KEY_7])
 	_add_key("slot_8", [KEY_8])
+	_add_key("slot_9", [KEY_9])
 	_add_key("quick_heal", [KEY_H])
 	_add_key("pause", [KEY_ESCAPE])
 	_add_mouse("fire", MOUSE_BUTTON_LEFT)

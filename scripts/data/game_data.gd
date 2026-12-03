@@ -4,9 +4,9 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.7.0"   # both computers need the same version to play together
+const GAME_VERSION := "0.8.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: wounds where your shots hit, blood trails to follow, swaying trees and grass, clouds, and an Ultra graphics setting. (Blood can be turned off in the Esc menu.) Also: no more crash when you quit."
+const WHATS_NEW := "New: lifelike monsters with fur and real knees, the Hollow Witch (only silver hurts her: Hank sells a silver derringer, key 9), the chupacabra, and lone coyotes."
 
 # Collision layers (bit values).
 const L_WORLD := 1
@@ -45,12 +45,17 @@ const WEAPONS := {
 		"mag": 5, "rate": 1.35, "reload": 3.0, "reload_each": false, "hip_spread": 0.025, "ads_spread": 0.0012,
 		"recoil": 0.12, "ads_fov": 22.0, "range": 250.0, "noise": 95.0, "price": 560, "scope": true,
 		"desc": ".30-06 with a 4x scope: right click (two-finger click) or Q to look through it. Hits hard and far. Aim for the head."},
+	# Grandpa Pruitt's: the only gun that hurts the Hollow Witch (silver: "silver": true)
+	"derringer": {"name": "Silver Derringer", "kind": "gun", "ammo": "ammo_silver", "damage": 55.0, "pellets": 1,
+		"mag": 2, "rate": 0.45, "reload": 2.0, "reload_each": false, "hip_spread": 0.035, "ads_spread": 0.008,
+		"recoil": 0.06, "ads_fov": 58.0, "range": 45.0, "noise": 55.0, "price": 150, "silver": true,
+		"desc": "Two shots of silver. The only thing that hurts the Hollow Witch. Hank sells silver bullets, or melt a silver dollar at a workbench."},
 	"bow": {"name": "Recurve Bow", "kind": "bow", "ammo": "arrows", "damage": 85.0, "pellets": 1,
 		"mag": 1, "rate": 0.4, "reload": 0.0, "hip_spread": 0.02, "ads_spread": 0.004, "recoil": 0.02,
 		"ads_fov": 60.0, "range": 90.0, "noise": 4.0, "price": 90, "draw_time": 0.9,
 		"desc": "Silent. Hold to draw, release to loose. Mae sells it, or make one at a workbench."},
 }
-const WEAPON_ORDER := ["knife", "hatchet", "spear", "torch", "revolver", "shotgun", "rifle", "bow"]
+const WEAPON_ORDER := ["knife", "hatchet", "spear", "torch", "revolver", "shotgun", "rifle", "bow", "derringer"]
 ## A bullet, a shotgun pellet or an arrow in the head does this many times the damage. With the rifle,
 ## two head shots stop a wendigo or Bigfoot on Easy for the first several days (monsters get tougher each day
 ## and with more players; on day 1 alone, one stops a wendigo).
@@ -79,6 +84,8 @@ const ITEMS := {
 	"ammo_12ga": {"name": "12ga shells", "sell": 1},
 	"ammo_3006": {"name": ".30-06 rounds", "sell": 2},
 	"arrows": {"name": "Arrows", "sell": 1},
+	"ammo_silver": {"name": "Silver bullets", "sell": 4},
+	"silver_coin": {"name": "Silver dollar", "sell": 10},
 	"battery": {"name": "Battery", "sell": 2, "use": "battery"},
 	"medkit": {"name": "First-aid kit", "sell": 15, "use": "heal", "amount": 55.0},
 	"bandage": {"name": "Bandage", "sell": 4, "use": "heal", "amount": 22.0},
@@ -97,10 +104,13 @@ const ITEMS := {
 	"hide_deer": {"name": "Deer hide", "sell": 32, "trophy": true},
 	"pelt_bobcat": {"name": "Bobcat pelt", "sell": 48, "trophy": true},
 	"pelt_bear": {"name": "Bear pelt", "sell": 130, "trophy": true},
+	"pelt_coyote": {"name": "Coyote pelt", "sell": 30, "trophy": true},
+	"hide_chupacabra": {"name": "Chupacabra hide", "sell": 150, "trophy": true},
 	"dwarf_pick": {"name": "Dwarf's pick", "sell": 26, "trophy": true},
 	"fairy_dust": {"name": "Fairy dust", "sell": 34, "trophy": true},
 	"antler_wendigo": {"name": "Wendigo antler", "sell": 320, "trophy": true},
 	"hair_bigfoot": {"name": "Bigfoot hair", "sell": 260, "trophy": true},
+	"hide_witch": {"name": "White deer hide", "sell": 400, "trophy": true},
 	"journal": {"name": "Torn journal", "sell": 0, "quest": true},
 	# gear: bought once at Hank's, never sold
 	"goggles": {"name": "Night-vision goggles", "sell": 0, "price": 200,
@@ -123,8 +133,8 @@ const SHOPS := {
 			["medkit", 1, 40], ["flare", 2, 18], ["cloth", 2, 6], ["lamp_oil", 1, 14], ["wood", 3, 6], ["arrows", 6, 12]],
 		"weapons": ["hatchet", "bow"], "armor": []},
 	"gun_store": {"name": "Pruitt Guns & Tackle", "buys_all": false,
-		"buy": [["ammo_357", 12, 18], ["ammo_12ga", 8, 22], ["ammo_3006", 10, 32], ["arrows", 6, 12], ["molotov", 2, 30], ["scrap", 2, 8]],
-		"weapons": ["revolver", "shotgun", "rifle"], "gear": ["goggles"], "armor": ["duster", "kevlar"]},
+		"buy": [["ammo_357", 12, 18], ["ammo_12ga", 8, 22], ["ammo_3006", 10, 32], ["ammo_silver", 4, 30], ["arrows", 6, 12], ["molotov", 2, 30], ["scrap", 2, 8]],
+		"weapons": ["revolver", "shotgun", "rifle", "derringer"], "gear": ["goggles"], "armor": ["duster", "kevlar"]},
 }
 
 # ---------------------------------------------------------------- crafting (workbench)
@@ -137,6 +147,7 @@ const RECIPES := [
 	{"id": "cook", "name": "Cook meat", "needs": {"raw_meat": 1}, "gives": {"cooked_meat": 1}},
 	{"id": "flare", "name": "Flare", "needs": {"lamp_oil": 1, "cloth": 1}, "gives": {"flare": 2}},
 	{"id": "molotov", "name": "Molotov cocktail", "needs": {"lamp_oil": 1, "cloth": 1}, "gives": {"molotov": 1}},
+	{"id": "silver", "name": "Melt a silver dollar into bullets", "needs": {"silver_coin": 1}, "gives": {"ammo_silver": 3}},
 ]
 
 # ---------------------------------------------------------------- skills
@@ -166,6 +177,16 @@ const CREATURES := {
 	"bear": {"name": "Black bear", "group": "predator", "hp": 320.0, "walk": 1.6, "run": 7.2, "radius": 0.75,
 		"height": 1.3, "damage": 34.0, "attack_range": 2.2, "attack_cd": 1.6, "aggro": 13.0, "light_fear": 0.35,
 		"knockback": 8.0, "xp": 90, "loot": {"pelt_bear": 1, "raw_meat": 5}, "bounty": 35},
+	# A loner: keeps its distance, only snaps at someone who walks right up to it, runs the moment it's
+	# hurt or a light is on it. Yips and howls at night.
+	"coyote": {"name": "Coyote", "group": "predator", "hp": 40.0, "walk": 1.7, "run": 8.8, "radius": 0.32,
+		"height": 0.7, "damage": 6.0, "attack_range": 1.4, "attack_cd": 0.9, "aggro": 6.0, "light_fear": 2.2,
+		"skittish": true, "xp": 20, "loot": {"pelt_coyote": 1, "raw_meat": 1}, "bounty": 6},
+	# The goat-sucker: one at a time, at night only. A hairless, spined, red-eyed hunter that charges
+	# anyone in reach. Its hide is worth a lot at Mae's.
+	"chupacabra": {"name": "Chupacabra", "group": "predator", "hp": 130.0, "walk": 2.0, "run": 8.4, "radius": 0.38,
+		"height": 0.85, "damage": 13.0, "attack_range": 1.6, "attack_cd": 0.85, "aggro": 17.0, "light_fear": 1.0,
+		"xp": 70, "loot": {"hide_chupacabra": 1}, "bounty": 45, "night_only": true},
 	"dwarf": {"name": "Hollow dwarf", "group": "small_monster", "hp": 48.0, "walk": 2.0, "run": 5.4, "radius": 0.32,
 		"height": 1.05, "damage": 10.0, "attack_range": 1.5, "attack_cd": 1.0, "aggro": 40.0, "light_fear": 1.6,
 		"xp": 30, "loot": {"dwarf_pick": 1}, "bounty": 15, "night_only": true, "pack": 3},
@@ -180,6 +201,13 @@ const CREATURES := {
 		"height": 2.6, "damage": 46.0, "attack_range": 2.3, "attack_cd": 2.0, "aggro": 0.0, "light_fear": 0.45,
 		"sight": 28.0, "hearing": 1.3, "knockback": 10.0, "xp": 240, "loot": {"hair_bigfoot": 1}, "bounty": 120,
 		"night_only": true, "harass": ["roof", "roof", "door", "window"]},
+	# The Hollow Witch (Appalachian and Ozark tales): by day a white doe that's wrong (she doesn't run, she
+	# stares with a woman's eyes and stands up on her back legs); at night an old woman in a shawl who
+	# follows you through the trees. Lead, blades and fire pass right through her: only silver hurts her.
+	# Only ever one, from day 2.
+	"witch": {"name": "Hollow Witch", "group": "witch", "hp": 150.0, "walk": 1.3, "run": 8.0, "radius": 0.45,
+		"height": 1.5, "damage": 9.0, "attack_range": 1.6, "attack_cd": 1.4, "aggro": 0.0, "light_fear": 0.8,
+		"silver_only": true, "xp": 200, "loot": {"hide_witch": 1}, "bounty": 0},
 	# Story-only (never in the random spawns), and they work at any hour once spawned.
 	# The 1955 Kelly-Hopkinsville visitors: a pack that stalks, peers in at the windows and climbs on the
 	# roof, bolts from a flashlight, and the first time it's badly hurt it flips over backwards, scurries
@@ -210,6 +238,14 @@ const DIFFICULTIES := {
 		"desc": "Hunger and thirst are on: hunt, cook, eat and drink to stay alive. Stronger, bolder monsters."},
 }
 const DIFFICULTY_ORDER := ["easy", "normal", "hard"]
+
+
+## Real animals (not monsters): they don't get tougher with the days or with more players.
+const ANIMALS := ["squirrel", "deer", "bobcat", "bear", "coyote"]
+
+
+static func is_animal(kind: String) -> bool:
+	return ANIMALS.has(kind)
 
 
 static func difficulty(id: String) -> Dictionary:

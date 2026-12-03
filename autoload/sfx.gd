@@ -20,6 +20,7 @@ func _ready() -> void:
 		"gun_revolver": [_gun.bind(0.7, 95.0, 34.0, 5.0), false],
 		"gun_shotgun": [_gun.bind(0.9, 62.0, 22.0, 3.5), false],
 		"gun_rifle": [_gun.bind(1.1, 80.0, 60.0, 2.6), false],
+		"gun_derringer": [_gun.bind(0.5, 120.0, 42.0, 6.0), false],
 		"bow": [_bow, false], "pump": [_clacks.bind(0.5, [0.0, 0.24]), false],
 		"bolt": [_clacks.bind(0.7, [0.0, 0.16, 0.38, 0.5]), false],
 		"reload": [_clacks.bind(0.8, [0.1, 0.62]), false], "shell": [_clacks.bind(0.25, [0.02]), false],

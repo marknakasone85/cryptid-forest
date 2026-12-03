@@ -126,6 +126,7 @@ var air_top_y := 0.0   # highest point since you last stood on the ground (fall 
 var stamina_lock := 0.0
 var rock_cd := 0.0
 var flicker_t := 0.0
+var hex_t := 0.0   # the Hollow Witch's laugh: the flashlight gutters this many more seconds
 var _anim_phase := 0.0
 var _armor_shown := ""
 var rng := RandomNumberGenerator.new()
@@ -296,7 +297,7 @@ func equip_weapon(id: String) -> bool:
 	return true
 
 
-## Number key i+1: always the same weapon (1 knife ... 5 revolver ... 8 bow).
+## Number key i+1: always the same weapon (1 knife ... 5 revolver ... 8 bow, 9 silver derringer).
 func equip_slot(i: int) -> void:
 	if i < 0 or i >= GameData.WEAPON_ORDER.size():
 		return
@@ -915,7 +916,7 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 				Mats.spark(game, end, Color(1.0, 0.8, 0.5), 5)
 		ends.append(end)
 	for cid in hits:
-		game.request_hit(int(cid), float(hits[cid]), false, -b.z, rays.get(cid, []))
+		game.request_hit(int(cid), float(hits[cid]), false, -b.z, rays.get(cid, []), bool(w.get("silver", false)))
 	if not hits.is_empty():
 		Sfx.play("hit", -9.0, rng.randf_range(1.1, 1.3))
 		if any_head:
@@ -1702,12 +1703,15 @@ func _local_view(delta: float) -> void:
 		camera.rotation.z = lerpf(camera.rotation.z, 0.35, delta * 2.0)
 	else:
 		camera.rotation.z = lerpf(camera.rotation.z, 0.0, delta * 6.0)
+	hex_t = maxf(hex_t - delta, 0.0)
 	# flashlight flicker when the battery is low
 	_update_burn_fx(camera, Vector3(0.0, -0.75, -0.6), 0.7)
 	flashlight.visible = flashlight_on
 	if flashlight_on:
 		var e := 4.5
-		if battery < 20.0:
+		if hex_t > 0.0:
+			e *= 0.05 if fmod(hex_t, 0.27) < 0.14 else 0.55
+		elif battery < 20.0:
 			flicker_t -= delta
 			if flicker_t <= 0.0:
 				flicker_t = rng.randf_range(0.05, 0.6)
@@ -1762,3 +1766,8 @@ func _viewmodel(delta: float, w: Dictionary, hspeed: float) -> void:
 	vm_root.visible = not scoped
 	if weapon_id == "torch" and vm["root"].has_meta("fire"):
 		Mats.flicker(vm["root"].get_meta("fire"), Time.get_ticks_msec() * 0.001, clampf(torch_burn / 30.0, 0.4, 1.0))
+
+
+## The witch laughed: the flashlight flickers and nearly dies for `secs`.
+func hex(secs: float) -> void:
+	hex_t = maxf(hex_t, secs)

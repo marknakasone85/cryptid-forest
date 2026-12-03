@@ -14,10 +14,13 @@ extends CharacterBody3D
 ##   mothman       - flies. Set `perch` right after spawning for a sighting (sits there, takes off and is gone
 ##                   when someone comes close or shines a light). Without a perch it hunts: circles 8-14 m
 ##                   up, swoops, strikes and climbs away (STALK = circling, CHASE = swoop, ATTACK = climb-out).
+##   witch         - the Hollow Witch: a white doe by day (stares, rears up, walks off), an old woman by
+##                   night (follows you through the trees, lashes out up close, then is gone). Only silver
+##                   hurts her: anything else passes through, she laughs and vanishes.
 ## Any creature: depart() (host) makes it leave and be removed after ~6 s.
 
 enum { IDLE, WANDER, FLEE, STALK, CHASE, ATTACK, SEARCH, INVESTIGATE, HARASS, LEAP, PERIMETER, DEAD }
-enum { POSE_NONE, POSE_ATTACK, POSE_PEEK, POSE_COWER, POSE_DEAD, POSE_ROAR, POSE_TUMBLE }
+enum { POSE_NONE, POSE_ATTACK, POSE_PEEK, POSE_COWER, POSE_DEAD, POSE_ROAR, POSE_TUMBLE, POSE_REAR }
 
 const GRAVITY := 20.0
 const REACH_UP := 2.2          # a target this much higher (a train flatcar, a porch) is still in melee reach
@@ -121,6 +124,10 @@ var net_yaw := 0.0
 var has_net := false
 var t := 0.0
 var voice_cd := 0.0
+var _howl_at := 0.0   # a coyote's next howl, the witch's next cackle (game.now)
+var _crone := false   # the witch in her old-woman shape (night); replicated (net flag 64)
+var _rear_cd := 5.0
+var _rear_a := 0.0    # how far the white doe has risen on her back legs (radians)
 
 
 func setup(id: int, kind: String, g: Game, hp_mult: float) -> void:
@@ -138,6 +145,7 @@ func setup(id: int, kind: String, g: Game, hp_mult: float) -> void:
 	voice_cd = randf_range(3.0, 12.0)
 
 
+const SCULPT := preload("res://scripts/game/sculpt.gd")
 const SKULL_GROW := 1.1   # a head shot may be this much bigger than the skull (eyes, jaw, a kid's aim)
 
 
@@ -232,7 +240,9 @@ static func _mesh_box(n: Node3D, xf: Transform3D, no_spikes: bool = false) -> AA
 		var cx: Transform3D = xf * (c as Node3D).transform
 		var b := AABB()
 		if c is MeshInstance3D and (c as MeshInstance3D).mesh:
-			if no_spikes and (c as MeshInstance3D).mesh is CylinderMesh:
+			if not (c as MeshInstance3D).visible or c.has_meta("fur"):
+				continue
+			if no_spikes and ((c as MeshInstance3D).mesh is CylinderMesh or c.has_meta("spike")):
 				continue
 			b = cx * (c as MeshInstance3D).mesh.get_aabb()
 		else:
@@ -263,7 +273,9 @@ func _ready() -> void:
 	cs.shape = cap
 	cs.position = Vector3(0, cap.height * 0.5, 0)
 	add_child(cs)
-	rig = Models.creature(type)
+	if group == "witch":
+		_crone = game.daylight < 0.35
+	rig = Models.creature("witch_crone" if _crone else type, cid)
 	model = rig["root"]
 	add_child(model)
 	_add_head_hitbox()
@@ -312,6 +324,9 @@ func _ai(delta: float) -> void:
 	if type == "mothman":
 		_moth_ai(delta)
 		return
+	if group == "witch" and (game.daylight < (0.4 if _crone else 0.3)) != _crone:
+		_set_form(not _crone)
+		_event("change")
 	# daylight burns the night creatures off: keep running from people until out of sight and despawned
 	if bool(cfg.get("night_only", false)) and game.daylight > 0.55 and state != FLEE:
 		if not leaving:
@@ -349,8 +364,13 @@ func _ai(delta: float) -> void:
 			exposure += delta * fear * int(lo["count"])
 			if exposure >= 1.0:
 				exposure = 0.0
-				_start_flee(lo["from"], float(cfg.get("flee_time", 5.0)) if cfg.has("flee_time") else 5.0)
-				_event("shriek")
+				if group == "witch":
+					if _crone:
+						_event("shriek")
+						_vanish()
+				else:
+					_start_flee(lo["from"], float(cfg.get("flee_time", 5.0)) if cfg.has("flee_time") else 5.0)
+					_event("shriek")
 		else:
 			exposure = maxf(0.0, exposure - delta * 0.5)
 	if think_t <= 0.0:
@@ -400,6 +420,7 @@ func _think() -> void:
 		"predator": _think_predator()
 		"small_monster", "swarm": _think_pack()
 		"stalker": _think_stalker()
+		"witch": _think_witch()
 
 
 func _think_prey() -> void:
@@ -437,8 +458,11 @@ func _think_predator() -> void:
 	if p and d < aggro and not p.in_building:
 		target_id = p.peer_id
 		_set_state(CHASE, 18.0)
-		_event("roar" if type == "bear" else "hiss")
+		_event("roar" if type == "bear" else ("growl" if type == "coyote" else "hiss"))
 		return
+	if type == "coyote" and game.daylight < 0.35 and game.now > _howl_at:
+		_howl_at = game.now + randf_range(25.0, 60.0)
+		_event("howl")
 	_wander_tick(10.0, 25.0)
 
 
@@ -710,7 +734,7 @@ func _act(delta: float) -> void:
 					_creak_t = randf_range(4.0, 9.0)
 					_event("creak")
 				var side := Vector3(cos(cid * 1.7 + t * 0.15), 0, sin(cid * 1.7 + t * 0.15))
-				var dist := 16.0 if group == "stalker" else 10.0
+				var dist := 16.0 if group == "stalker" else (13.0 if group == "witch" else 10.0)
 				goal = tp.global_position + (side - tp.look_dir() * 0.8).normalized() * dist
 				face_point = tp.global_position
 		CHASE:
@@ -738,6 +762,9 @@ func _act(delta: float) -> void:
 				atk_cd = float(cfg["attack_cd"])
 				if tp and tp.alive() and not tp.in_building and _reach_dist(tp.global_position) < float(cfg["attack_range"]) + 0.9:
 					game.damage_player(target_id, float(cfg["damage"]) * game.difficulty, global_position, float(cfg.get("knockback", 0.0)))
+				if group == "witch":
+					_vanish()
+					return
 				_set_state(CHASE, 15.0)
 		PERIMETER:
 			if tp:
@@ -999,8 +1026,13 @@ func _face(delta: float, hv: Vector3) -> void:
 
 
 # ------------------------------------------------------------ damage & death
-func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO, shots: Array = []) -> void:
+func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO, shots: Array = [], silver: bool = false) -> void:
 	if state == DEAD:
+		return
+	if bool(cfg.get("silver_only", false)) and not silver:
+		# lead, blades and fire go right through her: she laughs, the lights flicker, and she's gone
+		_event("phase", attacker)
+		_vanish()
 		return
 	hp -= dmg
 	_event("hurt", {"dir": dir, "shots": shots, "dmg": dmg / maxf(shots.size(), 1)} if not shots.is_empty() else dir)
@@ -1036,8 +1068,12 @@ func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO
 	match group:
 		"prey":
 			_start_flee(ap.global_position if ap else global_position, 8.0)
+		"witch":
+			# silver: she screams and runs, bleeding (follow the trail), and turns to face you again later
+			_event("shriek")
+			_start_flee(ap.global_position if ap else global_position, 7.0)
 		"predator":
-			if hp < max_hp * 0.3:
+			if bool(cfg.get("skittish", false)) or hp < max_hp * 0.3:
 				_start_flee(ap.global_position if ap else global_position, 12.0)
 			elif state != ATTACK:
 				_set_state(CHASE, 15.0)
@@ -1096,6 +1132,8 @@ func _die(attacker: int) -> void:
 	harass = {}
 	leap = {}
 	pose = POSE_DEAD
+	if group == "witch":
+		_set_form(false, true)   # dead, she's a white doe again: her hide is what Mae pays for
 	_hitbox_off()
 	_event("die")
 	game.on_creature_died(self, attacker)
@@ -1150,11 +1188,15 @@ func apply_net(pos: Vector3, y: float, s: int, flags: int) -> void:
 	net_yaw = y
 	if s == DEAD and state != DEAD:
 		pose = POSE_DEAD
+		if group == "witch":
+			_set_form(false, true)
 		_hitbox_off()   # clients raycast against their own copy
 	state = s
 	lit = flags & 1 != 0
 	burning = flags & 16 != 0
 	_airborne = flags & 32 != 0
+	if group == "witch" and (flags & 64 != 0) != _crone and s != DEAD:
+		_set_form(flags & 64 != 0)
 	var p := (flags >> 1) & 7
 	if state != DEAD:
 		# a grey's flip normally starts from its "tumble" event; this catches it if that came late
@@ -1164,9 +1206,10 @@ func apply_net(pos: Vector3, y: float, s: int, flags: int) -> void:
 	has_net = true
 
 
-## bit 0 lit by a flashlight, bits 1-3 pose, bit 4 burning, bit 5 wings spread (mothman airborne)
+## bit 0 lit by a flashlight, bits 1-3 pose, bit 4 burning, bit 5 wings spread (mothman airborne),
+## bit 6 the witch in her old-woman shape
 func net_flags() -> int:
-	return (1 if lit else 0) | (pose << 1) | (16 if burn_t > 0.0 else 0) | (32 if _airborne else 0)
+	return (1 if lit else 0) | (pose << 1) | (16 if burn_t > 0.0 else 0) | (32 if _airborne else 0) | (64 if _crone else 0)
 
 
 func _start_tumble_anim() -> void:
@@ -1176,6 +1219,8 @@ func _start_tumble_anim() -> void:
 
 ## Set alight. The wendigo's heart is ice: fire hurts it twice as much and it burns longer.
 func ignite(secs: float, by: int) -> void:
+	if bool(cfg.get("silver_only", false)):
+		return
 	if state == DEAD or not multiplayer.is_server():
 		return
 	# ground fires test flat distance: a high flyer passing over burning brush doesn't catch
@@ -1241,6 +1286,10 @@ func on_event(ev: String, data: Variant) -> void:
 			match type:
 				"bear", "bigfoot": Sfx.play_at("roar", pos, 2.0, randf_range(1.3, 1.5) if type == "bear" else 1.0, 60.0)
 				"bobcat": Sfx.play_at("hiss", pos, 0.0, 1.2, 30.0)
+				"coyote": Sfx.play_at("growl", pos, -3.0, 1.6, 30.0)
+				"chupacabra":
+					Sfx.play_at("hiss", pos, 3.0, 0.7, 40.0)
+					Sfx.play_at("growl", pos, 0.0, 1.25, 40.0)
 				"wendigo": Sfx.play_at("shriek", pos, 0.0, 0.6, 60.0)
 				"dwarf": Sfx.play_at("cackle", pos, -2.0, randf_range(0.8, 1.0), 30.0)
 				"fairy": Sfx.play_at("chime", pos, -6.0, randf_range(1.2, 1.6), 20.0)
@@ -1258,10 +1307,13 @@ func on_event(ev: String, data: Variant) -> void:
 					Sfx.play_at("grey_warble", pos, 2.0, 1.9, 60.0)
 					Sfx.play_at("shriek", pos, -4.0, 2.1, 50.0)
 				_:
-					var pitch := {"wendigo": 0.8, "bigfoot": 0.5, "dwarf": 1.3, "bobcat": 1.6, "bear": 0.45}
+					var pitch := {"wendigo": 0.8, "bigfoot": 0.5, "dwarf": 1.3, "bobcat": 1.6, "bear": 0.45, "coyote": 2.0, "chupacabra": 1.35}
 					Sfx.play_at("shriek", pos, 2.0, float(pitch.get(type, 1.0)), 90.0)
 		"howl":
-			Sfx.play_at("howl", pos, 6.0, randf_range(0.9, 1.05), 320.0)
+			if type == "coyote":   # yips and a thin, high howl
+				Sfx.play_at("howl", pos, 0.0, randf_range(1.7, 1.9), 220.0)
+			else:
+				Sfx.play_at("howl", pos, 6.0, randf_range(0.9, 1.05), 320.0)
 		"roar":
 			pose = POSE_ROAR
 			pose_t = 1.2
@@ -1273,6 +1325,8 @@ func on_event(ev: String, data: Variant) -> void:
 		"cackle":
 			if type == "grey":
 				Sfx.play_at("grey_warble", pos, 0.0, randf_range(0.9, 1.15), 50.0)
+			elif type == "witch":   # an old woman's laugh from the trees
+				Sfx.play_at("cackle", pos, 2.0, randf_range(1.25, 1.4), 70.0)
 			else:
 				Sfx.play_at("cackle", pos, 0.0, randf_range(0.8, 1.1), 50.0)
 		"chitter":
@@ -1290,6 +1344,25 @@ func on_event(ev: String, data: Variant) -> void:
 			Sfx.play_at("moth_screech", pos, 0.0, randf_range(0.7, 0.8), 300.0)
 		"chime":
 			Sfx.play_at("chime", pos, -4.0, randf_range(0.9, 1.3), 60.0)
+		"phase":
+			# the shot went right through her: a shimmer, a laugh, and every light nearby gutters
+			Mats.spark(game, pos, Color(0.85, 0.95, 1.0), 14)
+			Sfx.play_at("cackle", pos, 4.0, 1.35, 90.0)
+			var lp: Player = game.local_player
+			if lp and lp.global_position.distance_to(global_position) < 45.0:
+				lp.hex(1.6)
+			if int(data) == multiplayer.get_unique_id():
+				game.hud.message("It went right through her! Only SILVER hurts the Hollow Witch. Hank sells a silver derringer (key 9).", Color(0.8, 0.9, 1.0), 7.0)
+		"vanish":
+			var from: Vector3 = data if data is Vector3 else global_position
+			Mats.dust(game, from + Vector3.UP * 0.8, Vector3(0.6, 0.8, 0.6))
+			Mats.spark(game, from + Vector3.UP * 0.9, Color(0.8, 0.9, 0.85), 10)
+			Sfx.play_at("breath", from, 0.0, 0.6, 30.0)
+		"change":
+			Mats.dust(game, global_position + Vector3.UP * 0.8, Vector3(0.7, 0.9, 0.7))
+			Sfx.play_at("shriek", pos, -2.0, 1.5, 80.0)
+		"rear":
+			Sfx.play_at("breath", pos, -2.0, 0.8, 25.0)
 		"bolt":
 			if type == "deer":
 				Sfx.play_at("snort", pos, -2.0, 1.0, 35.0)
@@ -1446,7 +1519,49 @@ func _add_wound(lo: Vector3, ld: Vector3, dmg: float) -> Array:
 	w.visible = Settings.blood
 	part.add_child(w)
 	w.transform = part.global_transform.affine_inverse() * Transform3D(Basis(x, up, z), at + up * 0.004)
+	_mat_fur(part, at, size, down if down.length() > 0.2 else Vector3.ZERO)
 	return [at, d]
+
+
+## A furry part: the hair round the wound is soaked dark and lies flat, with the hole showing through
+## and blood running down the coat. The part's fur gets its own copy of the coat material for this.
+func _mat_fur(part: MeshInstance3D, at: Vector3, size: float, down: Vector3) -> void:
+	var mat: ShaderMaterial = null   # the near and far fur share one wounded copy of the coat
+	for f in part.get_children():
+		if not f.has_meta("fur"):
+			continue
+		var fm := f as MeshInstance3D
+		var list: Array = fm.get_meta("wounds", [])
+		if list.size() >= 8:
+			return
+		if list.is_empty():
+			if mat == null:
+				mat = (fm.material_override as ShaderMaterial).duplicate()
+				mat.set_shader_parameter("blood_col", blood_color())
+			fm.material_override = mat
+		var inv := part.global_transform.affine_inverse()
+		var sc := part.global_basis.get_scale().x
+		list.append([inv * at, size * 1.6 / maxf(sc, 0.01), inv.basis * (down * size * 6.0)])
+		fm.set_meta("wounds", list)
+		_fur_wounds(fm, Settings.blood)
+
+
+static func _fur_wounds(fm: MeshInstance3D, on: bool) -> void:
+	var list: Array = fm.get_meta("wounds", [])
+	var at := PackedVector4Array()
+	var runs := PackedVector4Array()
+	for e: Array in list:
+		var p: Vector3 = e[0]
+		var rv: Vector3 = e[2]
+		at.append(Vector4(p.x, p.y, p.z, float(e[1])))
+		runs.append(Vector4(rv.x, rv.y, rv.z, 0.0))
+	while at.size() < 8:
+		at.append(Vector4.ZERO)
+		runs.append(Vector4.ZERO)
+	var m := fm.material_override as ShaderMaterial
+	m.set_shader_parameter("wounds", at)
+	m.set_shader_parameter("runs", runs)
+	m.set_shader_parameter("wound_n", list.size() if on else 0)
 
 
 func _wound_disc(w: Node3D, col: Color, hole: bool, scl: Vector3, pos: Vector3) -> MeshInstance3D:
@@ -1466,7 +1581,7 @@ func _body_parts() -> Array:
 	var out: Array = []
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
-		if m.mesh == null or not m.is_visible_in_tree() or m.has_meta("wound_part"):
+		if m.mesh == null or not m.is_visible_in_tree() or m.has_meta("wound_part") or m.has_meta("fur"):
 			continue
 		if m.mesh.get_aabb().size.length() < 0.12:
 			continue
@@ -1493,6 +1608,8 @@ func _part_hit(m: MeshInstance3D, o: Vector3, d: Vector3) -> Dictionary:
 	elif mesh is SphereMesh:
 		var sm := mesh as SphereMesh
 		r = _hit_ellipsoid(lo, ld, Vector3.ZERO, Vector3(sm.radius, sm.height * 0.5, sm.radius))
+	elif SCULPT.is_sculpt(mesh):
+		r = SCULPT.ray(mesh, lo, ld)
 	else:
 		var ab := mesh.get_aabb()
 		r = _hit_ellipsoid(lo, ld, ab.get_center(), (ab.size * 0.5).max(Vector3(0.01, 0.01, 0.01)))
@@ -1603,6 +1720,8 @@ static func _hit_box(lo: Vector3, ld: Vector3, h: Vector3) -> Dictionary:
 ## wounds sit on the skin, not inside it.
 static func surface_gap(m: MeshInstance3D, lp: Vector3) -> float:
 	var mesh := m.mesh
+	if SCULPT.is_sculpt(mesh):
+		return SCULPT.gap(mesh, lp)
 	if mesh is CapsuleMesh:
 		var cm := mesh as CapsuleMesh
 		var hh := maxf(cm.height * 0.5 - cm.radius, 0.0)
@@ -1626,6 +1745,8 @@ func show_wounds(on: bool) -> void:
 	for n in model.find_children("*", "Node3D", true, false):
 		if n.has_meta("wound"):
 			(n as Node3D).visible = on
+		elif n.has_meta("wounds"):
+			_fur_wounds(n as MeshInstance3D, on)
 
 
 static var _disc: CylinderMesh
@@ -1743,7 +1864,7 @@ void fragment() {
 		_glow_mat = ShaderMaterial.new()
 		_glow_mat.shader = sh
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		if not mi.has_meta("wound_part"):   # the body glows, not its wounds
+		if not mi.has_meta("wound_part") and not mi.has_meta("fur"):   # the body glows, not its wounds or fur
 			(mi as MeshInstance3D).material_overlay = _glow_mat if on else null
 
 
@@ -1799,6 +1920,8 @@ func _animate(delta: float) -> void:
 	if pose == POSE_PEEK:
 		var want := clampf(peek_head_y - global_position.y - float(rig["head_h"]), -1.6, 1.2)
 		model.position.y = lerpf(model.position.y, want, 1.0 - exp(-4.0 * delta))
+	elif group == "witch" and not _crone:
+		_rear_anim(delta)
 	else:
 		model.position.y = lerpf(model.position.y, 0.0, 1.0 - exp(-6.0 * delta))
 	if _tumble_t > 0.0:
@@ -1825,6 +1948,119 @@ func _animate(delta: float) -> void:
 	if type == "fairy":
 		base = 5.0
 	eyes.emission_energy_multiplier = lerpf(eyes.emission_energy_multiplier, base * (2.2 if chasing else 1.0) * (0.3 if lit else 1.0), 1.0 - exp(-6.0 * delta))
+
+
+# ------------------------------------------------------------ the Hollow Witch
+## By day, a white doe that's wrong: she doesn't run from people, she stands and stares at them, now and
+## then rises up on her back legs, and only walks (never runs) away from someone who comes right up to
+## her. By night, an old woman who keeps 12-16 m off whoever is nearest, among the trees, cackling, and
+## lashes out at anyone who gets within reach, then is gone (_vanish). A flashlight held on her makes
+## her shriek and vanish too.
+func _think_witch() -> void:
+	if state == FLEE:
+		return
+	var p := game.nearest_player(global_position, true)
+	var d := p.global_position.distance_to(global_position) if p else INF
+	if not _crone:
+		if p and d < 7.0:
+			if state != WANDER or _flat_dist(goal) < 1.5:
+				var away := global_position - p.global_position
+				away.y = 0.0
+				_set_state(WANDER, 6.0)
+				goal = global_position + away.normalized() * 12.0
+			return
+		if p and d < 32.0:
+			if state != IDLE or st > state_len:
+				_set_state(IDLE, randf_range(3.0, 6.0))
+			face_point = p.global_position
+			_rear_cd -= 0.2
+			if _rear_cd <= 0.0 and d > 8.0 and pose == POSE_NONE:
+				_rear_cd = randf_range(7.0, 14.0)
+				pose = POSE_REAR
+				pose_t = 2.8
+				_event("rear")
+			return
+		_wander_tick(8.0, 20.0)
+		return
+	if p == null or d > 60.0 or p.in_building:
+		_wander_tick(10.0, 25.0)
+		return
+	target_id = p.peer_id
+	if game.now > _howl_at:
+		_howl_at = game.now + randf_range(10.0, 22.0)
+		_event("cackle")
+	if state == CHASE or state == ATTACK:
+		if st > 5.0:
+			_set_state(STALK, 20.0)
+		return
+	if d < 3.0 and atk_cd <= 0.0:
+		_set_state(CHASE, 5.0)
+	elif state != STALK:
+		_set_state(STALK, 20.0)
+
+
+## Swap between the white doe and the old woman (everyone does this: the host at dusk and dawn, the
+## others from its net flags). Wounds on the old shape go with it. `force` rebuilds it anyway (at death:
+## a fresh doe, not one still standing up on her back legs).
+func _set_form(crone: bool, force: bool = false) -> void:
+	if crone == _crone and not force:
+		return
+	_crone = crone
+	var glowing := _glowing
+	if glowing:
+		_set_glow(false)
+	head_hit = null
+	skull = null
+	if model:
+		model.queue_free()
+	rig = Models.creature("witch_crone" if crone else "witch")
+	model = rig["root"]
+	add_child(model)
+	_add_head_hitbox()
+	if state == DEAD:
+		_hitbox_off()
+	_rear_a = 0.0
+	_wounds = 0
+	if glowing:
+		_set_glow(true)
+
+
+## Host: gone in a breath of mist, and back somewhere out of sight 35-60 m from whoever is nearest.
+func _vanish() -> void:
+	var np := game.nearest_player(global_position, false)
+	var to := game.world.random_point(np.global_position if np else global_position, 35.0, 60.0)
+	if to == Vector3.INF:
+		return
+	_event("vanish", global_position)
+	to.y = game.world.terrain.sample(to.x, to.z) + 0.3
+	global_position = to
+	prev_pos = to
+	velocity = Vector3.ZERO
+	pose = POSE_NONE
+	_set_state(WANDER, 4.0)
+	goal = to
+
+
+## The white doe rising up on her back legs (POSE_REAR): she pivots at the hips, the hind legs stay
+## straight down, the front legs hang and her head stays level, watching you.
+const REAR_HIP := Vector3(0, 1.02, -0.45)
+
+
+func _rear_anim(delta: float) -> void:
+	_rear_a = lerpf(_rear_a, 0.95 if pose == POSE_REAR else 0.0, 1.0 - exp(-4.0 * delta))
+	var r := Basis(Vector3.RIGHT, -_rear_a)
+	model.basis = r
+	model.position = REAR_HIP - r * REAR_HIP
+	if _rear_a < 0.01:
+		return
+	var legs: Array = rig["legs"]
+	var shins: Array = rig.get("shins", [])
+	for i in range(legs.size()):
+		var lg: Node3D = legs[i]
+		lg.rotation.x = (-0.4 * _rear_a) if i < 2 else _rear_a
+		if i < 2 and i < shins.size():
+			(shins[i] as Node3D).rotation.x = 1.5 * _rear_a
+	(rig["head"] as Node3D).rotation.x = 0.75 * _rear_a
 
 
 # ------------------------------------------------------------ mothman

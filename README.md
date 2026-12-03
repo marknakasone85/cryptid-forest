@@ -104,6 +104,13 @@ and ride the last train out while the monsters chase it to the tunnel. Each chap
   deck, a safe lookout for sniping.
 - **Wounded animals bleed:** follow the blood trail to find where they ran. (Blood can be turned off in the
   Esc menu.)
+- **The Hollow Witch:** a white deer that doesn't run away, stares at you with a woman's eyes and stands up
+  on her back legs. At night she's an old woman in a shawl who follows you through the trees. Ordinary
+  bullets, arrows, blades and fire go right through her. Only **silver** hurts her: Hank sells a **Silver
+  Derringer** (key **9**) and silver bullets, or melt a silver dollar (found in scrap heaps and crates) at a
+  workbench. Her white hide is worth more at Mae's than anything else.
+- **Other new animals:** a coyote now and then (always alone; it runs as soon as it's hurt) and, at night,
+  the chupacabra: hairless, spiny and red-eyed, and it charges anyone who comes near.
 - **Stuck?** Press **Esc** and click **I'm stuck!** It moves you a few steps to open ground you can walk
   from. Indoors it keeps you inside. Only if there's nowhere open nearby does it take you back to where you
   were walking, or to town. Nothing is lost.
@@ -122,7 +129,7 @@ the main campaign.
   parts to Mae: her **Sell them all** button does it in one click. Buy guns, ammo and armor from Hank, and
   a hatchet or a bow from Mae. A price you can't pay yet says how much more you need. Ask Hank or Mae
   "How do I get money?" any time.
-- **Workbenches** in cabins craft torches, spears, a bow, arrows, bandages, flares, and cook meat.
+- **Workbenches** in cabins craft torches, spears, a bow, arrows, bandages, flares and silver bullets, and cook meat.
 - **Aim for the head.** A bullet, shotgun pellet or arrow in the head does triple damage: a gold X and
   "HEAD SHOT!" show it, in the rifle scope too. Two rifle head shots stop a wendigo or Bigfoot on Easy.
 - **Fire is your best weapon, and it doesn't take sides.** Craft molotovs (lamp oil + cloth) and throw
@@ -161,7 +168,7 @@ Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
 `--solo` (host and start), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
 save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0|wreck|station|mine|farm|tunnel`,
 `--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
-`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--goggles` (start with night-vision goggles on), `--face=<place>` (start looking at a place, for screenshots), `--pt-features` (with `--playthrough`: skip the story, only check the features and the shooting range), `--pt-walk` (only walk over the footbridge and into the station house), `--pt-snipe=N` (only the head-shot sniping checks, N times over), `--showcase=bigfoot,deer --showcase-dist=4` (just these, this close) with `--wound-test` (shots into every creature, for wound screenshots), `--gfx-tonemap=filmic|agx --gfx-exposure=X --gfx-sdfgi=0|1 --gfx-ssil=0|1` (compare looks), `--grass` (grass in headless runs), `--pt-stuck` (drop the player on every spot round the parked train and check they can walk away; `--stuck-ahead=M --stuck-behind=M --stuck-wide=M --stuck-step=M` set the area, and Godot's `--fixed-fps 30` before `--` makes it run faster than real time), `--exact` (with `--teleport`: right on the spot), `--census` (the player stands still and can't be hurt; prints how many monsters spawned, came within 45 m and within 12 m each game hour, then quits at `--census-until=H`, default 23), `--day=N`, `--exit-after=S`, `--seed=N`.
+`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--goggles` (start with night-vision goggles on), `--face=<place>` (start looking at a place, for screenshots), `--pt-features` (with `--playthrough`: skip the story, only check the features and the shooting range), `--pt-walk` (only walk over the footbridge and into the station house), `--pt-snipe=N` (only the head-shot sniping checks, N times over), `--showcase=bigfoot,deer --showcase-dist=4` (just these, this close; `--showcase-turn=90` side on, `--showcase-gap=M`, `--showcase-pose=7` the white doe standing up) with `--wound-test` (shots into every creature, for wound screenshots), `--gfx-tonemap=filmic|agx --gfx-exposure=X --gfx-sdfgi=0|1 --gfx-ssil=0|1` (compare looks), `--grass` (grass in headless runs), `--pt-stuck` (drop the player on every spot round the parked train and check they can walk away; `--stuck-ahead=M --stuck-behind=M --stuck-wide=M --stuck-step=M` set the area, and Godot's `--fixed-fps 30` before `--` makes it run faster than real time), `--exact` (with `--teleport`: right on the spot), `--census` (the player stands still and can't be hurt; prints how many monsters spawned, came within 45 m and within 12 m each game hour, then quits at `--census-until=H`, default 23), `--day=N`, `--exit-after=S`, `--seed=N`.
 
 ## License
 
