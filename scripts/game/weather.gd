@@ -203,7 +203,7 @@ func _process(delta: float) -> void:
 	# lightning on the schedule: strikes in the slots the clock went past since the last frame
 	var d: int = game.day
 	var s := since_dawn(game.hour)
-	if d != _done_d:
+	if d != _done_d or s < _done_s - 0.3:   # a new day, or the clock set right back (a reload, a test)
 		_done_d = d
 		_done_s = -1.0
 	if d == _last_d and s >= _last_s and s - _last_s < 0.3:
