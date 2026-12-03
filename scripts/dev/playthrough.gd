@@ -1284,7 +1284,21 @@ func _witch_quest() -> void:
 ## The Hidebehind: it creeps up behind you only while nobody is looking at it. Look at it and it freezes;
 ## stare and it slips away behind the trees; shoot it while you watch and it runs; turn your back long
 ## enough and it grabs you from behind.
+## With friends in the game (LAN tests): their robots wait quietly in town while a creature that goes for
+## whoever is nearest or loudest is being tested.
+func _park_friends(on: bool) -> void:
+	if game.players.size() < 2:
+		return
+	if on:
+		game.flags["pt_park"] = true
+	else:
+		game.flags.erase("pt_park")
+	game._story.rpc(game.chapter, game.progress, game.flags)
+	await _wait(3.0)
+
+
 func _hidebehind_check() -> void:
+	await _park_friends(true)
 	for c0 in game.creatures.keys():
 		game.remove_creature(c0)
 	game._t_spawn = 99999.0   # no other monsters during the check
@@ -1307,6 +1321,7 @@ func _hidebehind_check() -> void:
 		_check(false, "spawned a Hidebehind")
 		game._t_spawn = 2.5
 		game.hour = h0
+		await _park_friends(false)
 		return
 	var d0 := c.global_position.distance_to(me.global_position)
 	await _wait(1.2)
@@ -1362,6 +1377,7 @@ func _hidebehind_check() -> void:
 	game._t_spawn = 2.5
 	game.hour = h0
 	await _walk_to(back)
+	await _park_friends(false)
 
 
 ## The Tailypo: a shy night critter a bullet can't hurt, only take its tail off. Pick up the tail and that
@@ -1506,6 +1522,7 @@ func _tailypo_check() -> void:
 ## through the river draws it (though the water still washes your scent away); fire hurts it, and shot
 ## dead it pays a bounty and leaves a white hide for Mae. At dawn it goes.
 func _grafton_check() -> void:
+	await _park_friends(true)
 	for c0 in game.creatures.keys():
 		game.remove_creature(c0)
 	game._t_spawn = 99999.0   # no natural spawns during the check: it calls the spawn tick itself
@@ -1793,6 +1810,7 @@ func _grafton_done(back: Vector3, h0: float, day0: int) -> void:
 	game.hour = h0
 	game._t_spawn = 2.5
 	await _walk_to(back)
+	await _park_friends(false)
 
 
 ## Puts the Grafton Monster at `at`, facing `face`, standing still and listening, having heard nothing.
@@ -2800,6 +2818,11 @@ func _follow() -> void:
 			_check(rode, "follower rode the train")
 			_check(true, "follower saw the ending")
 			_say("RESULT %d/%d passed" % [passed, passed + failed.size()])
+		# the host's robot is testing a creature that goes for whoever is nearest or loudest: wait quietly in town
+		if game.flags.has("pt_park"):
+			if me.global_position.distance_to(game.world.town_spawn) > 5.0:
+				await _walk_to(game.world.town_spawn)
+			continue
 		var host: Player = game.players.get(1)
 		if host and not me.riding and not host.riding and host.global_position.distance_to(me.global_position) > 4.0:
 			await _walk_to(host.global_position + Vector3(1.2, 0, 0.8))
