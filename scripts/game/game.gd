@@ -60,6 +60,8 @@ var _t_shot := -1.0
 var _t_exit := -1.0
 var _scare_cd := 0.0
 var fire: FireSystem
+const WEATHER := preload("res://scripts/game/weather.gd")   # preloaded: exported builds can miss class names
+var weather                   # stormy nights: rain, lightning and thunder (scripts/game/weather.gd)
 var _whisper_cd := {}         # peer id -> seconds until the trees may call their name again
 var _t_whisper := 5.0
 var _fog_warned := false
@@ -125,6 +127,9 @@ func _ready() -> void:
 	fire = FireSystem.new()
 	add_child(fire)
 	fire.setup(self)
+	weather = WEATHER.new()
+	add_child(weather)
+	weather.setup(self)
 	var lit: Array = c.get("beacons", [])
 	for i in range(mini(lit.size(), world.beacons.size())):
 		if bool(lit[i]):
@@ -492,6 +497,7 @@ func _update_env(force: bool) -> void:
 	var target_fog := _fog_at(day, hour)
 	fog_amount = target_fog if force else lerpf(fog_amount, target_fog, 0.05)
 	visibility = lerpf(0.6, 1.25, daylight) * (1.0 - fog_amount * 0.5)
+	weather.update_env(force)   # a storm, from the seed, the day and the hour like the fog (sets world.storm)
 	world.set_time(hour, fog_amount)
 	if started and fog_amount > 0.5 and not _fog_warned:
 		_fog_warned = true
@@ -523,8 +529,8 @@ func _update_threat() -> void:
 	_heart.volume_db = linear_to_db(maxf(0.0005, threat * 0.6 + chase * 0.6)) - 4.0
 	_heart.pitch_scale = 1.0 + chase * 0.7 + threat * 0.2
 	var night := 1.0 - daylight
-	_crickets.volume_db = linear_to_db(maxf(0.0005, night * (1.0 - clampf(threat * 2.0, 0.0, 1.0)) * 0.35))
-	_wind.volume_db = -20.0 + fog_amount * 6.0 + (1.0 - daylight) * 2.0
+	_crickets.volume_db = linear_to_db(maxf(0.0005, night * (1.0 - clampf(threat * 2.0, 0.0, 1.0)) * 0.35 * (1.0 - weather.rain)))
+	_wind.volume_db = -20.0 + fog_amount * 6.0 + (1.0 - daylight) * 2.0 + weather.rain * 5.0
 
 
 func _ambience(delta: float) -> void:

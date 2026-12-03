@@ -628,6 +628,7 @@ func _ground() -> void:
 	nt.noise = fn
 	mat.set_shader_parameter("detail", nt)
 	mi.material_override = mat
+	ground_mat = mat
 	add_child(mi)
 	var body := StaticBody3D.new()
 	body.collision_layer = GameData.L_WORLD
@@ -649,6 +650,9 @@ func _ground() -> void:
 			2: wall.position = Vector3(-half, 100, 0)
 			3: wall.position = Vector3(half, 100, 0)
 		body.add_child(wall)
+
+
+var ground_mat: ShaderMaterial   # the ground's (set_time wets it in the rain)
 
 
 const GRASS := preload("res://scripts/game/grass.gd")   # preloaded: exported builds can miss class names
@@ -708,6 +712,8 @@ float hash(vec3 p) {
 	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
 uniform float clouds = 0.4;
+uniform float flash = 0.0;
+uniform vec3 flash_dir = vec3(0.0, 1.0, 0.0);
 uniform vec3 cloud_lit : source_color = vec3(0.95, 0.95, 0.97);
 uniform vec3 cloud_dark : source_color = vec3(0.55, 0.58, 0.65);
 float vnoise(vec2 p) {
@@ -745,6 +751,11 @@ void sky() {
 			cc += cloud_lit * pow(sm, 12.0) * 0.5;   // bright edges round the sun
 		}
 		col = mix(col, cc, cov * 0.92);
+	}
+	// lightning lights the clouds up from inside, brightest over where it struck
+	if (flash > 0.0) {
+		float toward = pow(max(dot(EYEDIR, flash_dir), 0.0), 4.0);
+		col += vec3(0.55, 0.6, 0.85) * flash * (0.1 + cov * 0.55 + toward * (0.35 + cov * 0.9)) * smoothstep(-0.1, 0.1, EYEDIR.y);
 	}
 	vec3 cell = floor(EYEDIR * 280.0);
 	float s = hash(cell);
@@ -837,6 +848,8 @@ static func daylight_at(hour: float) -> float:
 
 
 var night_vision := false   # the local player wears night-vision goggles: light up the dark
+var storm := 0.0            # a thunderstorm, 0..1 (the game's weather sets it): heavy clouds, grey light
+var wet := 0.0              # how wet the ground is, 0..1
 
 
 func set_time(hour: float, fog_amount: float) -> void:
@@ -877,6 +890,10 @@ func set_time(hour: float, fog_amount: float) -> void:
 	env.adjustment_saturation = lerpf(1.0, 1.1, day)   # colour in the day; night stays as it was
 	env.adjustment_contrast = lerpf(1.0, 1.06, day)     # (more contrast at night would hide what's in the dark)
 	sky_mat.set_shader_parameter("moon", 1.0 if day < 0.05 else 0.0)
+	if storm > 0.0:
+		_stormy(day, fog_amount, fog_c, zen, hor, lit)
+	if ground_mat:
+		ground_mat.set_shader_parameter("wet", wet)
 	if night_vision:
 		# the goggles amplify what little light there is: the green screen tint comes from the HUD
 		env.ambient_light_color = Color(0.8, 0.85, 0.8)
@@ -884,6 +901,30 @@ func set_time(hour: float, fog_amount: float) -> void:
 		env.fog_density *= 0.35
 		env.volumetric_fog_density *= 0.3
 		env.fog_light_color = Color(0.06, 0.08, 0.06)
+
+
+## A storm over the top of set_time's sky: clouds close in and hide the stars and the moon, the day goes
+## grey and a little darker, and rain hazes the distance. Nights stay as easy to see in as ever (the
+## moon's light goes, but the rain's glow makes up for it), and the lightning brightens it all.
+func _stormy(day: float, fog_amount: float, fog_c: Color, zen: Color, hor: Color, lit: Color) -> void:
+	var st := storm
+	var grey := Color(0.012, 0.014, 0.019).lerp(Color(0.3, 0.33, 0.37), day)
+	sun.light_energy *= 1.0 - st * lerpf(0.35, 0.6, day)
+	env.ambient_light_energy = env.ambient_light_energy * (1.0 - st * 0.22 * day) + st * 0.02 * (1.0 - day)
+	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.5, 0.55, 0.62).lerp(Color(0.26, 0.3, 0.42), 1.0 - day), st * 0.5)
+	var fc := fog_c.lerp(grey, st * 0.75)
+	env.fog_light_color = fc
+	env.fog_density += st * 0.0045
+	env.volumetric_fog_density += st * 0.004
+	env.volumetric_fog_albedo = fc.lightened(0.25)
+	sky_mat.set_shader_parameter("zenith", zen.lerp(grey * 0.8, st * 0.8))
+	sky_mat.set_shader_parameter("horizon", hor.lerp(grey, st * 0.8))
+	sky_mat.set_shader_parameter("stars", (1.0 - day) * (1.0 - fog_amount) * (1.0 - st))
+	sky_mat.set_shader_parameter("clouds", lerpf(0.28, 0.38, day) + fog_amount * 0.45 + st * 0.75)
+	sky_mat.set_shader_parameter("cloud_lit", lit.lerp(Color(0.05, 0.055, 0.07).lerp(Color(0.52, 0.55, 0.6), day), st * 0.8))
+	var dark: Color = sky_mat.get_shader_parameter("cloud_dark")
+	sky_mat.set_shader_parameter("cloud_dark", dark.lerp(Color(0.008, 0.009, 0.012).lerp(Color(0.2, 0.22, 0.26), day), st * 0.85))
+	env.adjustment_saturation = lerpf(1.0, 1.1, day) * (1.0 - st * 0.12 * day)
 
 
 # ------------------------------------------------------------ town

@@ -3,6 +3,8 @@ extends Node3D
 ## Brush fires. Every rhododendron / laurel thicket is fuel. A molotov, a flare, a torch or a burning
 ## monster can set one alight. Burning thickets spread to their neighbours, burn anything standing in
 ## them, keep monsters away, and leave charred stumps that can no longer hide you.
+## Rain (a storm) damps them: they spread to fewer neighbours and burn out sooner. A molotov, a torch or a
+## burning monster still sets a thicket alight in the rain, and the signal fires don't mind it at all.
 ## The host runs the simulation; everyone else just shows what the host says.
 
 const SPREAD_RADIUS := 7.5
@@ -107,6 +109,21 @@ func ignite_area(p: Vector3, radius: float, by: int, hit_creatures: bool = true,
 				game.burn_player(pid, 3.0)
 
 
+## How wet it is (0..1): the storm's rain, the same on every computer.
+func wetness() -> float:
+	return clampf(float(game.weather.rain), 0.0, 1.0) if game and game.weather else 0.0
+
+
+## The chance each second that a burning thicket lights each of its neighbours (much lower in the rain).
+func spread_chance() -> float:
+	return SPREAD_CHANCE * (1.0 - 0.75 * wetness())
+
+
+## Seconds of a thicket's burning used up each second (it burns out sooner in the rain).
+func burn_rate() -> float:
+	return 1.0 + 0.9 * wetness()
+
+
 func add_ground_fire(p: Vector3, r: float, dur: float) -> void:
 	if multiplayer.is_server():
 		game._ground_fire.rpc(p, r, dur)
@@ -126,13 +143,16 @@ func _physics_process(delta: float) -> void:
 		return
 	_tick = 1.0
 	# burn out, and spread to neighbours
+	var chance := spread_chance()
+	var extra := burn_rate() - 1.0
 	for id in burning.keys():
 		var c: Dictionary = cells[id]
+		c["until"] = float(c["until"]) - extra   # (only the host's copy: it decides when a thicket is out)
 		if game.now >= float(c["until"]):
 			_set_cell(id, 2)
 			continue
 		for n in cells_near(c["pos"], SPREAD_RADIUS):
-			if int(cells[n]["state"]) == 0 and burning.size() < MAX_BURNING and randf() < SPREAD_CHANCE:
+			if int(cells[n]["state"]) == 0 and burning.size() < MAX_BURNING and randf() < chance:
 				_set_cell(n, 1)
 	for gf in ground:
 		for n in cells_near(gf["pos"], float(gf["r"]) + 1.0):
