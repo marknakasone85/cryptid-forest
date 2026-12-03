@@ -461,7 +461,7 @@ The user said yes to the bandage side quest. The first side quest: it runs besid
     through several points as one climb (the steepest bit on seven seeds is now 21-30 degrees), and big
     rocks and fallen logs keep 3.5 m off the trail.
 
-### v0.9 — "Stormy nights" (in progress 2026-12-03)
+### v0.9 — "Stormy nights" (done 2026-12-03)
 The user: "ok keep going". Next on Milestone 2: the Tailypo (item 3) and rain and storms.
 - **The Tailypo** (an Appalachian tale: a critter loses its tail and comes back every night for it):
   - A low, dark varmint the size of a big cat, with tall pointed ears, huge yellow eyes and a long bushy
@@ -478,6 +478,34 @@ The user: "ok keep going". Next on Milestone 2: the Tailypo (item 3) and rain an
     the tale. Danger 1; the weapon guide says nothing hurts it.
 - **Side quests** can now run side by side (`Game.side_steps`); the purple light follows the first one that
   has somewhere to point.
+- **Stormy nights** (scripts/game/weather.gd, built by a helper agent in its own worktree and merged):
+  - One stormy evening in every three days from day 2 (never day 1, never two nights running), picked from
+    the campaign seed, so every LAN computer has the same storm with no network messages. It starts between
+    5:30 and 10 PM and lasts 3.5-6 game hours, building up, with heavier and lighter spells.
+  - Rain streaks on the graphics card round the camera (4,000 drops on Low, 14,000 on Ultra), kept out of
+    the nearest buildings and porches; indoors you hear it drumming on the roof.
+  - Lightning from the same seed (the same strikes everywhere): the clouds flash, a bluish light, a bolt over
+    the ridges, and thunder 1-6 s later (a sharp crack when it's close).
+  - Heavy clouds hide the stars and moon, the ground gets wet and shiny, and nights stay as easy to see in.
+  - Grass and thicket fires spread at a quarter of the rate and burn out sooner in full rain; molotovs,
+    torches, burning monsters and signal fires are unchanged.
+  - One message per storm: "A storm is coming. Thunder and rain tonight! Fires burn out sooner in the rain."
+  - `--storm` forces one (with `--strike-at=S` for a lightning screenshot).
+- **The reviews** caught:
+  - Rain that would turn into flickering static a few minutes into a game: a speed that changed with the
+    clock was multiplied by the clock. The drift is now steady, and the gusts sway on top. Screenshots
+    taken right after launch hid it: a shader that uses TIME needs a look after minutes, not seconds.
+  - Thunder timed at random: each strike now has a distance (150-1,800 m), the thunder takes as long as
+    sound does, near ones crack, and the bolt is drawn that far away (up to 260 m).
+  - A strike that could show twice on a friend's computer when its clock was set back; the moon's halo
+    showing through storm clouds; every sound being made again on the first launch (the cache version
+    bump wasn't needed).
+  - The test only proved a forced strike: it now waits for a real one on the schedule and times its
+    thunder, measures a thicket burning out sooner in the rain, and puts its test fire out.
+  - The Tailypo floating a metre up at windows (now doors only), counting as a monster at the edge of town
+    and setting the heartbeat going all night, its E taking a tap meant for the cabin door (now a short
+    hold), scratching at a door it hadn't reached yet (now it scurries there first), and its missing tail
+    not sent to a friend who joins (net flag bit 7).
 
 ### v0.6 plan — "Real and Raw" (planned 2026-12-02, from the user's requests in order; 1-3, 9, 10 done in v0.6)
 1. **Bodies stay until looted** ("it's hard at night because if they go away you lose the harvest"). A

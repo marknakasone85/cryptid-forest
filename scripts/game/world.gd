@@ -765,7 +765,7 @@ void sky() {
 		float m = dot(EYEDIR, LIGHT0_DIRECTION);
 		float through = 1.0 - cov * 0.85;
 		col += vec3(0.85, 0.88, 1.0) * smoothstep(0.99935, 0.99965, m) * moon * through;
-		col += vec3(0.08, 0.1, 0.14) * pow(max(m, 0.0), 160.0) * moon;
+		col += vec3(0.08, 0.1, 0.14) * pow(max(m, 0.0), 160.0) * moon * through;   // (no halo through storm clouds)
 		col += vec3(1.0, 0.85, 0.6) * smoothstep(0.9993, 0.9997, m) * (1.0 - moon) * 4.0 * through;
 	}
 	COLOR = col;

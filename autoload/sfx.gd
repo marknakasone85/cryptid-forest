@@ -4,7 +4,7 @@ extends Node
 ## Milestone 3 swaps these for recorded sounds: keep the same names and nothing else changes.
 
 const RATE := 22050
-const CACHE_VERSION := 5
+const CACHE_VERSION := 4   # (sounds missing from the cache are made on their own: no need to bump for new ones)
 
 var streams := {}
 

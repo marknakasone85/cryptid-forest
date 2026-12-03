@@ -13,6 +13,7 @@ const BLOCK := 3               # one stormy evening in every three days, from da
 const DROPS := [4000, 9000, 14000]           # raindrops round the camera on Low, High, Ultra
 const BOX := Vector3(36.0, 18.0, 36.0)       # the block of rain that travels with the camera
 const HOLES := 4               # the nearest buildings the rain keeps out of
+const SOUND := 343.0           # metres a second: a strike 1 km away is heard about 3 s after the flash
 
 var game: Game
 var rain := 0.0           # how hard it's raining now, 0..1 (eases toward the schedule)
@@ -41,6 +42,8 @@ var _power := 1.0
 var _thunder_q: Array = []    # thunder on its way: {in (seconds), near, vol, pitch, log (its strike_log entry)}
 var _last_d := -1
 var _last_s := -1.0
+var _done_d := -1           # the day, and the latest time in it, whose strikes have been shown
+var _done_s := -1.0
 var _told := false
 var _t_place := 0.0
 var _forced_strike := -1.0
@@ -100,7 +103,17 @@ static func since_dawn(h: float) -> float:
 
 ## The storm on day `d` as [start, end] in hours since dawn, or [] if that day stays dry.
 ## One day in every three from day 2 on: never day 1, and never two nights running.
+static var _windows := {}   # [seed, day] -> window (asked every frame)
+
+
 static func window(seed_value: int, d: int) -> Array:
+	var key := Vector2i(seed_value, d)
+	if not _windows.has(key):
+		_windows[key] = _window(seed_value, d)
+	return _windows[key]
+
+
+static func _window(seed_value: int, d: int) -> Array:
 	if d < 2:
 		return []
 	var block := floori(float(d - 2) / BLOCK)
@@ -147,8 +160,9 @@ static func strike_at(seed_value: int, d: int, k: int, floor_level: float) -> Di
 	r.seed = hash([seed_value, d, k, 913])
 	if r.randf() > STRIKE_CHANCE * lvl:
 		return {}
-	return {"at": (k + r.randf_range(0.05, 0.95)) * SLOT, "delay": r.randf_range(0.8, 6.0),
-		"yaw": r.randf() * TAU, "bolt": r.randf() < 0.7, "seed": r.randi()}
+	var dist := r.randf_range(150.0, 1800.0)   # metres away: the thunder takes as long as sound does
+	return {"at": (k + r.randf_range(0.05, 0.95)) * SLOT, "dist": dist, "delay": dist / SOUND,
+		"yaw": r.randf() * TAU, "bolt": dist < 700.0 and r.randf() < 0.8, "seed": r.randi()}
 
 
 # ------------------------------------------------------------ every 0.1 s, from Game._update_env
@@ -189,12 +203,18 @@ func _process(delta: float) -> void:
 	# lightning on the schedule: strikes in the slots the clock went past since the last frame
 	var d: int = game.day
 	var s := since_dawn(game.hour)
+	if d != _done_d:
+		_done_d = d
+		_done_s = -1.0
 	if d == _last_d and s >= _last_s and s - _last_s < 0.3:
 		var fl := 1.0 if forced else 0.0
 		for k in range(floori(_last_s / SLOT), floori(s / SLOT) + 1):
 			var st := strike_at(game.campaign_seed, d, k, fl)
-			if not st.is_empty() and float(st["at"]) > _last_s and float(st["at"]) <= s:
+			# (after the latest strike time already seen today: a client whose clock was set back a little
+			# doesn't see the same strike twice)
+			if not st.is_empty() and float(st["at"]) > maxf(_last_s, _done_s) and float(st["at"]) <= s:
 				_strike(st)
+		_done_s = maxf(_done_s, s)
 	_last_d = d
 	_last_s = s
 	if _forced_strike > 0.0:
@@ -205,7 +225,8 @@ func _process(delta: float) -> void:
 			if c:   # in front of you, so you see it
 				var fwd := -c.global_basis.z
 				yaw = atan2(fwd.z, fwd.x) + randf_range(-0.5, 0.5)
-			_strike({"delay": randf_range(1.2, 3.0), "yaw": yaw, "bolt": true, "seed": randi()})
+			var fd := randf_range(250.0, 600.0)
+			_strike({"dist": fd, "delay": fd / SOUND, "yaw": yaw, "bolt": true, "seed": randi()})
 	_animate_flash(delta)
 	for i in range(_thunder_q.size() - 1, -1, -1):
 		var th: Dictionary = _thunder_q[i]
@@ -252,8 +273,10 @@ func _strike(st: Dictionary) -> void:
 	strike_log.append(entry)
 	if strike_log.size() > 12:
 		strike_log.pop_front()
-	var near := delay < 2.0
-	_power = lerpf(1.0, 0.55, clampf((delay - 1.0) / 5.0, 0.0, 1.0))
+	var dist: float = st.get("dist", delay * SOUND)
+	var near := dist < 450.0   # a sharp crack, not a rumble
+	var far := clampf((dist - 150.0) / 1500.0, 0.0, 1.0)
+	_power = lerpf(1.0, 0.5, far)
 	var r := RandomNumberGenerator.new()
 	r.seed = int(st["seed"])
 	# two or three flickers, like the real thing
@@ -272,8 +295,8 @@ func _strike(st: Dictionary) -> void:
 	if _bolt:
 		_bolt.mesh = null   # a far strike only lights the clouds up
 		if cam and bool(st["bolt"]):
-			_make_bolt(cam.global_position, dir, r)
-	_thunder_q.append({"in": delay, "near": near, "log": entry, "vol": lerpf(-6.0, -16.0, clampf((delay - 1.0) / 5.0, 0.0, 1.0)),
+			_make_bolt(cam.global_position, dir, r, dist)
+	_thunder_q.append({"in": delay, "near": near, "log": entry, "vol": lerpf(-6.0, -18.0, far),
 		"pitch": r.randf_range(0.8, 1.1)})
 
 
@@ -305,9 +328,10 @@ func _animate_flash(delta: float) -> void:
 			(_bolt.material_override as ShaderMaterial).set_shader_parameter("glow", flash)
 
 
-## A jagged bolt from the clouds to the ground, 150-240 m away that way, with a branch or two.
-func _make_bolt(cam_pos: Vector3, dir: Vector3, r: RandomNumberGenerator) -> void:
-	var base := cam_pos + dir * r.randf_range(130.0, 200.0)
+## A jagged bolt from the clouds to the ground that way, as far as it struck (but no further than 260 m:
+## past that the ridges and the rain hide it), with a branch or two.
+func _make_bolt(cam_pos: Vector3, dir: Vector3, r: RandomNumberGenerator, dist: float) -> void:
+	var base := cam_pos + dir * clampf(dist, 130.0, 260.0)
 	var t: Terrain = game.world.terrain
 	base.y = t.sample(base.x, base.z) if t.in_bounds(base.x, base.z, 0.0) else cam_pos.y - 5.0
 	var top := base + Vector3(r.randf_range(-30.0, 30.0), 260.0, r.randf_range(-30.0, 30.0))   # up into the clouds
@@ -423,10 +447,12 @@ void vertex() {
 	vec3 cam = INV_VIEW_MATRIX[3].xyz;
 	vec3 seed = MODEL_MATRIX[3].xyz;   // where this drop started in the block
 	float rnd = fract(sin(dot(seed, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-	vec2 wnd = wind * (0.7 + 0.5 * sin(TIME * 0.6 + seed.x * 0.04));
-	vec3 vel = vec3(wnd.x, -fall * (0.85 + 0.3 * rnd), wnd.y);
+	// a steady drift times the clock, and the gusts as a sway on top (a speed that changed with the clock,
+	// times the clock, would race off faster and faster into flickering static after a few minutes)
+	vec3 vel = vec3(wind.x, -fall * (0.85 + 0.3 * rnd), wind.y);
+	vec3 gust = vec3(wind.x, 0.0, wind.y) * 0.8 * sin(TIME * 0.6 + seed.x * 0.04);
 	vec3 lo = cam - vec3(box.x * 0.5, box.y * 0.35, box.z * 0.5);
-	vec3 p = lo + mod(seed + vel * TIME - lo, box);
+	vec3 p = lo + mod(seed + vel * TIME + gust - lo, box);
 	float show = step(rnd, density);
 	show *= outside(hole0, hh0, p) * outside(hole1, hh1, p) * outside(hole2, hh2, p) * outside(hole3, hh3, p);
 	vec3 dir = normalize(vel);

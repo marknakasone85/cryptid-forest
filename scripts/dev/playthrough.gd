@@ -1379,14 +1379,22 @@ func _tailypo_check() -> void:
 		await _press("flashlight")
 	var close := false
 	var fled := false
+	var gap := INF
 	for i in range(250):
 		await _wait(0.1)
 		_look_at(c2.global_position + Vector3.UP * 0.3)
 		fled = fled or c2.state == Creature.FLEE
-		if c2.global_position.distance_to(me.global_position) < 2.8:
+		gap = INF   # (with friends about, it creeps up to whoever is nearest)
+		for pid in game.players:
+			gap = minf(gap, c2.global_position.distance_to((game.players[pid] as Player).global_position))
+		if gap < 2.8:
 			close = true
 			break
-	_check(close and not fled and me.flashlight_on, "outside it creeps right up to you, and your flashlight doesn't scare it off (%.1f m)" % c2.global_position.distance_to(me.global_position))
+	_check(close and not fled and me.flashlight_on, "outside it creeps right up to you, and your flashlight doesn't scare it off (%.1f m from the nearest of you)" % gap)
+	# walk up to it, the way a kid would
+	var up := c2.global_position + (me.global_position - c2.global_position).normalized() * 1.6
+	up.y = game.world.terrain.sample(up.x, up.z)
+	await _walk_to(up)
 	_look_at(c2.global_position + Vector3.UP * 0.3)
 	await _wait(0.4)
 	var prompt2: String = me.interact_text
@@ -1509,7 +1517,7 @@ func _storm_check() -> void:
 		await _wait(0.1)
 		t += 0.1
 	var lag: float = float(first.get("heard", -1.0)) - float(first.get("at", 0.0))
-	_check(not first.is_empty() and lag > 0.5 and lag < 7.0, "the thunder follows the flash (%.1f s later)" % lag)
+	_check(not first.is_empty() and lag > 0.3 and lag < 7.0, "the thunder follows the flash (%.1f s later)" % lag)
 	# indoors: no rain falls inside, it drums on the roof
 	var st: Building = game.world.station_house
 	if st:
@@ -1534,10 +1542,16 @@ func _storm_check() -> void:
 			fuel = i
 			break
 	var lit := false
+	var burned := 0.0
 	if fuel >= 0:
 		fs.ignite_area(fs.cells[fuel]["pos"], 0.5, 1, false, false)
 		await _wait(0.4)
 		lit = int(fs.cells[fuel]["state"]) == 1
+		var until0 := float(fs.cells[fuel]["until"])
+		await _wait(2.3)
+		burned = until0 - float(fs.cells[fuel]["until"])   # time taken off its burning by the rain
+		for id in fs.burning.keys():
+			fs._set_cell(id, 2)   # put the test fire out
 	wx.force(false)
 	t = 0.0
 	while t < 6.0 and wx.rain > 0.0:
@@ -1545,8 +1559,45 @@ func _storm_check() -> void:
 		t += 0.2
 	var dry_chance := fs.spread_chance()
 	var dry_burn := fs.burn_rate()
-	_check(lit and wet_chance < dry_chance * 0.5 and wet_burn > dry_burn,
-		"fire spreads less in the rain (%.3f a second, dry %.3f) and burns out sooner (x%.1f), but still lights (%s)" % [wet_chance, dry_chance, wet_burn, lit])
+	_check(lit and wet_chance < dry_chance * 0.5 and burned > 1.0,
+		"fire still lights in the rain (%s), spreads less (%.3f a second, dry %.3f) and burns out sooner (%.1f s off in 2 s)" % [lit, wet_chance, dry_chance, burned])
+	# the lightning on the schedule (not forced): find this campaign's next strike and wait for it there
+	var found: Dictionary = {}
+	var fd := 0
+	for d2 in range(maxi(game.day, 2), game.day + 40):
+		for k in range(85, 141):   # since-dawn hours 17-28: the evenings and nights
+			var stk: Dictionary = wx.strike_at(sd, d2, k, 0.0)
+			if not stk.is_empty():
+				found = stk
+				fd = d2
+				break
+		if not found.is_empty():
+			break
+	var d0: int = game.day
+	var h0: float = game.hour
+	var f1: int = wx.flashes
+	var lag2 := -1.0
+	if not found.is_empty():
+		game.day = fd
+		game.hour = fmod(float(found["at"]) - 0.004, 24.0)
+		var tt := 0.0
+		while tt < 4.0 and wx.flashes == f1:
+			await _wait(0.1)
+			tt += 0.1
+		var e: Dictionary = wx.strike_log[-1] if not wx.strike_log.is_empty() else {}
+		tt = 0.0
+		while tt < 7.0 and not e.is_empty() and float(e["heard"]) < 0.0:
+			await _wait(0.1)
+			tt += 0.1
+		lag2 = float(e.get("heard", -1.0)) - float(e.get("at", 0.0))
+	_check(not found.is_empty() and wx.flashes == f1 + 1 and absf(lag2 - float(found.get("delay", 0.0))) < 0.35,
+		"a strike on the schedule (day %d) flashes on time, and its thunder takes as long as sound does (%.1f s for %.0f m)" % [fd, lag2, float(found.get("dist", 0.0))])
+	game.day = d0
+	game.hour = h0
+	var tw := 0.0
+	while tw < 10.0 and wx.rain > 0.0:   # that storm's rain eases off again
+		await _wait(0.2)
+		tw += 0.2
 	_check(wx.rain == 0.0 and not wx.rain_here, "the storm can be stopped again")
 
 
