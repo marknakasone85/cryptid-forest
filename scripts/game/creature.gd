@@ -2087,9 +2087,9 @@ func _think_tailypo() -> void:
 	face_point = p.global_position
 	var to := global_position - p.global_position
 	to.y = 0.0
-	if to.length() > 2.4:
+	if to.length() > 2.0:   # (close enough to hand its tail back, even with you a little uphill)
 		_set_state(WANDER, 3.0)
-		goal = p.global_position + to.normalized() * 1.8
+		goal = p.global_position + to.normalized() * 1.4
 	elif state != IDLE:
 		_set_state(IDLE, 2.0)
 
