@@ -358,6 +358,15 @@ void fragment() {
 	col *= 0.7 + 0.6 * n3;
 	ALBEDO = col;
 	ROUGHNESS = 0.96;
+	// small bumps that catch the light: the slope of the fine noise tips the normal (more on rock)
+	float e = 0.06;
+	float hx = texture(detail, (wpos.xz + vec2(e, 0.0)) * 0.9).r - n3;
+	float hz = texture(detail, (wpos.xz + vec2(0.0, e)) * 0.9).r - n3;
+	float hx2 = texture(detail, (wpos.xz + vec2(e * 3.0, 0.0)) * 0.19).r - n2;
+	float hz2 = texture(detail, (wpos.xz + vec2(0.0, e * 3.0)) * 0.19).r - n2;
+	float bump = 0.6 + smoothstep(0.22, 0.4, slope) * 1.0;
+	vec3 nw = normalize(wnorm + vec3(-(hx * 0.5 + hx2 * 0.8), 0.0, -(hz * 0.5 + hz2 * 0.8)) * bump * 1.6);
+	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 }
 """
 	return s

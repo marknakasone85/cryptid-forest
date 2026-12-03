@@ -10,15 +10,45 @@ var mouse_sensitivity := 0.0022
 ## Mouse players can switch to holding the right button instead.
 var hold_to_aim := false
 var volumetric_fog := true
+var blood := true   # wounds, blood sprays and blood trails (a parent can turn them off)
 var master_volume := 0.85
 var music_volume := 0.7
-var quality := 1  # 0 = low, 1 = high
+var quality := 2  # 0 = low, 1 = high, 2 = ultra (bounced light, sharper shadows)
 var args := {}
+
+
+## The game adds two items to the Mac's menu bar (menu.gd: the version and the download link). Left there,
+## macOS frees them while quitting, after the engine behind them is gone, and the game "quits
+## unexpectedly" (a crash report every time). So they come out again while the game is still running.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE or what == NOTIFICATION_PREDELETE:
+		drop_app_menu()
+
+
+## An Apple-chip Mac (fast enough for Ultra out of the box; older Intel Macs start on High).
+static func apple_gpu() -> bool:
+	return "apple" in RenderingServer.get_video_adapter_name().to_lower()
+
+
+func open_downloads(_tag: Variant) -> void:
+	OS.shell_open("https://github.com/marknakasone85/cryptid-forest/releases/latest")
+
+
+static func drop_app_menu() -> void:
+	if not NativeMenu.has_feature(NativeMenu.FEATURE_GLOBAL_MENU):
+		return
+	var app := NativeMenu.get_system_menu(NativeMenu.APPLICATION_MENU_ID)
+	for i in range(NativeMenu.get_item_count(app) - 1, -1, -1):
+		var tag = NativeMenu.get_item_tag(app, i)
+		if tag is String and str(tag).begins_with("cf_"):
+			NativeMenu.remove_item(app, i)
 
 
 func _ready() -> void:
 	_parse_args()
 	_setup_inputs()
+	if not apple_gpu():
+		quality = 1   # the first time on an older Mac: High, not Ultra (the settings file keeps any choice)
 	_load()
 	apply_audio()
 
@@ -102,7 +132,10 @@ func _load() -> void:
 	mouse_sensitivity = float(cfg.get_value("input", "mouse_sensitivity", mouse_sensitivity))
 	hold_to_aim = bool(cfg.get_value("input", "hold_to_aim", hold_to_aim))
 	volumetric_fog = bool(cfg.get_value("video", "volumetric_fog", volumetric_fog))
+	blood = bool(cfg.get_value("video", "blood", blood))
 	quality = int(cfg.get_value("video", "quality", quality))
+	if int(cfg.get_value("video", "gfx_v", 1)) < 2 and quality == 1 and apple_gpu():
+		quality = 2   # v0.7 added Ultra: "most computers are fast", so High players on Apple chips move up once
 	master_volume = float(cfg.get_value("audio", "master", master_volume))
 	music_volume = float(cfg.get_value("audio", "music", music_volume))
 
@@ -112,7 +145,9 @@ func save() -> void:
 	cfg.set_value("input", "mouse_sensitivity", mouse_sensitivity)
 	cfg.set_value("input", "hold_to_aim", hold_to_aim)
 	cfg.set_value("video", "volumetric_fog", volumetric_fog)
+	cfg.set_value("video", "blood", blood)
 	cfg.set_value("video", "quality", quality)
+	cfg.set_value("video", "gfx_v", 2)
 	cfg.set_value("audio", "master", master_volume)
 	cfg.set_value("audio", "music", music_volume)
 	cfg.save(SAVE_PATH)

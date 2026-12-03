@@ -47,11 +47,11 @@ func _add_app_menu() -> void:
 		return
 	_app_menu_done = true
 	var app := NativeMenu.get_system_menu(NativeMenu.APPLICATION_MENU_ID)
-	var i := NativeMenu.add_item(app, "Cryptid Forest version %s" % GameData.GAME_VERSION, Callable(), Callable(), null, KEY_NONE, 0)
+	# tagged "cf_..." so Settings.drop_app_menu can take them out again before the game quits
+	var i := NativeMenu.add_item(app, "Cryptid Forest version %s" % GameData.GAME_VERSION, Callable(), Callable(), "cf_version", KEY_NONE, 0)
 	NativeMenu.set_item_disabled(app, i, true)
-	NativeMenu.add_item(app, "Download the latest version...", func(_tag: Variant) -> void:
-		OS.shell_open("https://github.com/marknakasone85/cryptid-forest/releases/latest"), Callable(), null, KEY_NONE, 1)
-	NativeMenu.add_separator(app, 2)
+	NativeMenu.add_item(app, "Download the latest version...", Settings.open_downloads, Callable(), "cf_download", KEY_NONE, 1)
+
 
 
 func _ready() -> void:
@@ -730,9 +730,10 @@ func _build_settings() -> void:
 	qrow.add_theme_constant_override("separation", 12)
 	qrow.add_child(_label("Quality", 19, TEXT))
 	var q := OptionButton.new()
-	q.add_item("Low", 0)
+	q.add_item("Low (older Macs)", 0)
 	q.add_item("High", 1)
-	q.select(clampi(Settings.quality, 0, 1))
+	q.add_item("Ultra (best looking)", 2)
+	q.select(clampi(Settings.quality, 0, 2))
 	q.item_selected.connect(func(idx: int): Settings.quality = idx)
 	qrow.add_child(q)
 	v.add_child(qrow)

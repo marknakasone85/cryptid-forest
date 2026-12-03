@@ -328,6 +328,54 @@ Shipped first so the kids get them sooner (items 1-3, 9 and 10 below). Notes:
   forever, bodies blocking deer spawns, walking off the ladder opening, a monster's knock carried off the
   ladder, Space letting go with a menu open, and torch numbers 3 times too low.
 
+### v0.7 — "Blood and weather" (done 2026-12-03)
+- **Wounds:** each bullet, pellet (up to 4 per shot), arrow or swing that hits sends its line with the hit.
+  Every computer works out where it entered the visible body, taking each mesh part as the ellipsoid of its
+  box. A shot that only clipped the hit capsule (Easy's aim help aims at its middle, between a deer's
+  legs) goes to the nearest part. The wound (a dark hole, a ring of wet blood and a streak running down) is
+  stuck to that part, so it moves with the animation and stays on the body, up to 14 per creature.
+  - Blood sprays out of the wound along the shot and splashes the ground and whatever is behind.
+  - Greys bleed green, the wendigo nearly black, the mothman dark purple. Wisp fairies don't bleed.
+  - A wounded creature leaves drops of blood as it runs (more wounds, more drops): follow the trail.
+  - Esc > Blood turns all of it off (on by default).
+- **Graphics** (the user: "most computers are fast"):
+  - **Every quality:** drifting procedural clouds (moonlit at night), and a little more colour and
+    contrast by day.
+  - **High and Ultra:** nearby bounced light (SSIL), temporal anti-aliasing (no shimmering leaves), trees
+    and bushes swaying in the wind, and grass. The grass is MultiMesh tufts in 8 m cells within 30 m of you,
+    built as you walk, only on dry, flat-ish ground off the roads, railway and town.
+  - **Ultra** (new, now the default; High moved up once): 4 shadow splits to 120 m, 4096 shadow map, soft
+    shadows high.
+  - About 114 fps on the M5 with all of it.
+  - **Ground:** small bumps from the noise catch the light.
+  - **Tried and rejected, side by side:**
+    - AgX tone mapping: greyer and flatter.
+    - SDFGI: dulled the river and put a blue cast under the trees.
+    - A first bump 4x too strong ("leopard print").
+    - More contrast at night: 30% darker. Night now measures the same as v0.6.
+- **The review** of the first version caught:
+  - Wounds buried inside capsule, cylinder and box parts (they were placed on each part's inscribed
+    ellipsoid). Each part's real shape is now tested.
+  - Easy's near-miss wounds landing on the deer's belly. They now go straight at the nearest part's middle,
+    on the side facing you.
+  - New wounds stacking on old ones.
+  - Grass stutter. It's now built about 1.5 ms a frame, dropped only at 42 m, and works out what's near
+    each cell once.
+  - Wounds landing on different parts on each LAN computer. Shot lines now travel in the creature's own
+    frame.
+  - Grass over the chapter-1 journal. It now keeps clear of spots, locations, camps and fires, and the
+    blades are shorter.
+  - Blades dark from behind.
+  - Endless blood trails. They now last 75 s, 45 drops at most, only within 80 m of a player.
+  - Splats underground when shooting down from the tower.
+  - Greys spraying red.
+  - Gold glow on the wounds of loot bodies.
+  - The Blood toggle not clearing blood already there.
+  - The Ultra soft shadows sticking after choosing a lower setting. Only Apple-chip Macs move up to Ultra.
+- **Quit crash fixed:** the app crashed on every quit (the "Cryptid Forest quit unexpectedly" report),
+  because macOS freed our two menu-bar items after the engine was gone. They're tagged and removed while the
+  game is still running (`Settings.drop_app_menu`).
+
 ### v0.6 plan — "Real and Raw" (planned 2026-12-02, from the user's requests in order; 1-3, 9, 10 done in v0.6)
 1. **Bodies stay until looted** ("it's hard at night because if they go away you lose the harvest"). A
    body that hasn't been skinned survives the 4-minute timer, being far away (190 m), dawn despawns and

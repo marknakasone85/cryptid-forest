@@ -4,9 +4,9 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.6.0"   # both computers need the same version to play together
+const GAME_VERSION := "0.7.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: a Map (press M), a Weapon guide (Tab), bodies that wait for you with a golden arrow until you skin them, rest by any lit signal fire, and climb the water tower for a sniper's view."
+const WHATS_NEW := "New: wounds where your shots hit, blood trails to follow, swaying trees and grass, clouds, and an Ultra graphics setting. (Blood can be turned off in the Esc menu.) Also: no more crash when you quit."
 
 # Collision layers (bit values).
 const L_WORLD := 1

@@ -874,6 +874,7 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 	var fwd := _assist(origin, -b.z, range_m, 3.5, true) if easy else -b.z
 	var right := fwd.cross(b.y).normalized()
 	var up := right.cross(fwd).normalized()
+	var rays := {}   # cid -> [[origin, dir], ...] of what hit it
 	var lethal := false
 	var any_head := false   # some pellet, the bullet or the arrow went into a head
 	for i in range(int(w["pellets"])):
@@ -903,13 +904,18 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 				hits[c.cid] = float(hits.get(c.cid, 0.0)) + dmg * falloff
 				if float(hits[c.cid]) >= c.hp:
 					lethal = true
-				if i < 3:
-					Mats.gore(game, end, dir, 0.9)
+				if not rays.has(c.cid):
+					rays[c.cid] = []
+				if (rays[c.cid] as Array).size() < 4:
+					# where the wounds go (Creature._add_wound), in the creature's own frame so every computer
+					# puts them on the same part of its own copy
+					var inv := c.global_transform.affine_inverse()
+					(rays[c.cid] as Array).append([inv * origin, inv.basis * dir])
 			elif i < 3:
 				Mats.spark(game, end, Color(1.0, 0.8, 0.5), 5)
 		ends.append(end)
 	for cid in hits:
-		game.request_hit(int(cid), float(hits[cid]), false, -b.z)
+		game.request_hit(int(cid), float(hits[cid]), false, -b.z, rays.get(cid, []))
 	if not hits.is_empty():
 		Sfx.play("hit", -9.0, rng.randf_range(1.1, 1.3))
 		if any_head:
@@ -1022,9 +1028,9 @@ func _melee(w: Dictionary) -> void:
 			if col is Creature:
 				var c: Creature = col
 				game.hud.hit_marker(dmg >= c.hp)
-				game.request_hit(c.cid, dmg, is_fire, dir)
+				var inv := c.global_transform.affine_inverse()
+				game.request_hit(c.cid, dmg, is_fire, dir, [[inv * origin, inv.basis * dir]])
 				Sfx.play("hit", -2.0, rng.randf_range(0.9, 1.1))
-				Mats.gore(game, hit["position"], dir, 0.8)
 				shake = minf(1.0, shake + 0.15)
 				return
 	)

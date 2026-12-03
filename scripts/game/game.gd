@@ -1968,17 +1968,27 @@ func on_roof_thump(bid: int) -> void:
 
 
 # ------------------------------------------------------------ requests from players
-func request_hit(cid: int, dmg: float, is_fire: bool, dir: Vector3 = Vector3.ZERO) -> void:
-	_hit.rpc_id(1, cid, dmg, is_fire, dir)
+## `shots`: up to four [origin, direction] lines of the bullets, pellets or swing that hit, so every
+## computer can put the wounds where they went in.
+## The Blood setting changed: wounds already showing hide (or show again), and the splats go.
+func blood_toggled(on: bool) -> void:
+	for cid in creatures:
+		(creatures[cid] as Creature).show_wounds(on)
+	if not on:
+		Mats.clear_blood()
+
+
+func request_hit(cid: int, dmg: float, is_fire: bool, dir: Vector3 = Vector3.ZERO, shots: Array = []) -> void:
+	_hit.rpc_id(1, cid, dmg, is_fire, dir, shots)
 
 
 @rpc("any_peer", "call_local", "reliable")
-func _hit(cid: int, dmg: float, is_fire: bool, dir: Vector3) -> void:
+func _hit(cid: int, dmg: float, is_fire: bool, dir: Vector3, shots: Array) -> void:
 	if not multiplayer.is_server():
 		return
 	var c: Creature = creatures.get(cid)
 	if c and c.state != Creature.DEAD:
-		c.take_hit(dmg, _sender(), is_fire, dir)
+		c.take_hit(dmg, _sender(), is_fire, dir, shots.slice(0, 4))
 
 
 func damage_player(pid: int, dmg: float, from: Vector3, knockback: float) -> void:
@@ -2431,13 +2441,33 @@ func _debug_spawns() -> void:
 		fwd = fwd.normalized()
 		var right := fwd.cross(Vector3.UP)
 		var kinds := ["squirrel", "deer", "bobcat", "bear", "dwarf", "fairy", "wendigo", "bigfoot", "grey", "mothman"]
+		if Settings.arg("showcase") not in ["", "1", "true"]:   # --showcase=bigfoot,deer: just these
+			kinds = Array(Settings.arg("showcase").split(","))
+		var sdist := float(Settings.arg("showcase-dist", "11"))
 		for i in range(kinds.size()):
-			var at := local_player.global_position + fwd * 11.0 + right * (i - 4.5) * 2.6
+			var at := local_player.global_position + fwd * sdist + right * (i - (kinds.size() - 1) * 0.5) * 2.6
 			var c := spawn_creature(kinds[i], at)
 			if c:
 				c.frozen = true
 				c.yaw = atan2(-fwd.x, -fwd.z)
 				c.rotation.y = c.yaw
+	if Settings.has_arg("wound-test") and local_player:
+		# screenshots of wounds: every half second, a shot from where you stand into every creature's body
+		var wt := Timer.new()
+		wt.wait_time = 0.5
+		wt.autostart = true
+		add_child(wt)
+		wt.timeout.connect(func() -> void:
+			for cid in creatures.keys():
+				var c: Creature = creatures.get(cid)
+				if c == null or c.state == Creature.DEAD:
+					continue
+				var o := local_player.camera.global_position
+				var h := float(c.cfg["height"])
+				var tgt := c.global_position + Vector3.UP * h * randf_range(0.35, 0.85) + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * h * 0.12
+				var sd := (tgt - o).normalized()
+				var inv := c.global_transform.affine_inverse()
+				c.take_hit(1.0, local_player.peer_id, false, sd, [[inv * o, inv.basis * sd]]))
 	if Settings.has_arg("molotov-test") and local_player:
 		# after a few seconds, lob a molotov at the nearest monster
 		get_tree().create_timer(float(Settings.arg("molotov-test")), true).timeout.connect(func() -> void:

@@ -50,6 +50,39 @@ static func vcolor(rough: float = 0.92) -> StandardMaterial3D:
 	return m
 
 
+## Leaves, pine boughs, bushes and ferns: the instance colour, swaying gently in the wind. Each tree has
+## its own rhythm (from where it stands) and the tops move more than the bottoms. `sway` is in the mesh's
+## own units, so bigger trees sway further.
+static func foliage(sway: float, rough: float = 0.85) -> ShaderMaterial:
+	var key := "fol%.3f" % sway
+	if _cache.has(key):
+		return _cache[key]
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+uniform float sway = 0.02;
+uniform float rough = 0.85;
+void vertex() {
+	vec3 o = MODEL_MATRIX[3].xyz;
+	float ph = o.x * 0.37 + o.z * 0.23;
+	float h = clamp(VERTEX.y + 0.5, 0.0, 2.0);
+	float gust = 0.7 + 0.3 * sin(TIME * 0.31 + o.x * 0.01);
+	VERTEX.x += (sin(TIME * 1.3 + ph) * 0.6 + sin(TIME * 2.9 + ph * 1.7) * 0.2) * sway * h * gust;
+	VERTEX.z += cos(TIME * 1.1 + ph * 1.3) * 0.45 * sway * h * gust;
+}
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = rough;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("sway", sway)
+	m.set_shader_parameter("rough", rough)
+	_cache[key] = m
+	return m
+
+
 static func glass() -> StandardMaterial3D:
 	if _cache.has("glass"):
 		return _cache["glass"]
@@ -291,7 +324,61 @@ static func spark(scene: Node3D, pos: Vector3, c: Color = Color(1.0, 0.8, 0.4), 
 	tw.tween_callback(e.queue_free)
 
 
-static func blood(scene: Node3D, pos: Vector3) -> void:
+## Blood from a wound: a spray out along the shot, a splash on the ground below and on whatever is
+## close behind (a wall, a tree, the ground), in the creature's own colour (greys bleed green).
+static func bleed(scene: Node3D, at: Vector3, shot_dir: Vector3, col: Color, amount: float = 1.0) -> void:
+	if not Settings.blood:
+		return
+	var d := shot_dir.normalized() if shot_dir.length() > 0.01 else Vector3.UP
+	var e := CPUParticles3D.new()
+	e.one_shot = true
+	e.emitting = true
+	e.amount = int(14 + 12 * amount)
+	e.lifetime = 0.65
+	e.explosiveness = 1.0
+	var q := QuadMesh.new()
+	q.size = Vector2(0.07, 0.07)
+	q.material = particle_mat(false)
+	e.mesh = q
+	e.direction = (d + Vector3.UP * 0.25).normalized()
+	e.spread = 24.0
+	e.initial_velocity_min = 2.0
+	e.initial_velocity_max = 6.5
+	e.gravity = Vector3(0, -9.8, 0)
+	e.scale_amount_min = 0.5
+	e.scale_amount_max = 1.4
+	e.color = Color(col.r * 1.3, col.g * 1.3, col.b * 1.3)
+	scene.add_child(e)
+	e.global_position = at
+	var tw := e.create_tween()
+	tw.tween_interval(1.2)
+	tw.tween_callback(e.queue_free)
+	var space := scene.get_world_3d().direct_space_state
+	var down := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.3, at + Vector3.DOWN * 4.0, GameData.L_WORLD))
+	if not down.is_empty():
+		var n: Vector3 = down["normal"]
+		var flat := d - n * d.dot(n)   # a little way on along the ground (not down into it or up off it)
+		decal(scene, down["position"] + flat * randf_range(0.2, 0.6), n, randf_range(0.35, 0.7) * amount, col, 240.0, true)
+	var behind := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + d * 0.3, at + d * 3.5, GameData.L_WORLD | GameData.L_DOOR))
+	if not behind.is_empty():
+		decal(scene, behind["position"], behind["normal"], randf_range(0.4, 0.9) * amount, col, 240.0, true)
+
+
+## A drop of blood on the ground under a wounded creature, so you can follow its trail.
+static func drip(scene: Node3D, at: Vector3, col: Color) -> bool:
+	if not Settings.blood:
+		return false
+	var space := scene.get_world_3d().direct_space_state
+	var down := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.5, at + Vector3.DOWN * 6.0, GameData.L_WORLD))
+	if down.is_empty():
+		return false
+	decal(scene, down["position"], down["normal"], randf_range(0.18, 0.34), col, 300.0, true)
+	return true
+
+
+static func blood(scene: Node3D, pos: Vector3, col: Color = Color(0.35, 0.02, 0.02)) -> void:
+	if not Settings.blood:
+		return
 	var e := CPUParticles3D.new()
 	e.one_shot = true
 	e.emitting = true
@@ -307,7 +394,7 @@ static func blood(scene: Node3D, pos: Vector3) -> void:
 	e.initial_velocity_min = 1.5
 	e.initial_velocity_max = 4.5
 	e.gravity = Vector3(0, -9.8, 0)
-	e.color = Color(0.35, 0.02, 0.02)
+	e.color = col
 	scene.add_child(e)
 	e.global_position = pos
 	var tw := e.create_tween()
@@ -343,7 +430,15 @@ static func dust(scene: Node3D, pos: Vector3, area: Vector3) -> void:
 
 # ---------------------------------------------------------------- lasting splatters (blood, scorch marks)
 static var _decals: Array = []
-const MAX_DECALS := 90
+const MAX_DECALS := 140
+
+
+## The Blood setting turned off: every blood splat goes at once.
+static func clear_blood() -> void:
+	for d in _decals:
+		if is_instance_valid(d) and (d as Node).has_meta("blood"):
+			(d as Node).queue_free()
+	_decals = _decals.filter(func(x): return is_instance_valid(x) and not (x as Node).is_queued_for_deletion())
 
 
 static func splat_texture() -> Texture2D:
@@ -379,8 +474,10 @@ static func splat_texture() -> Texture2D:
 
 
 ## Paints a splatter onto whatever surface is at `pos`, facing `normal`. Old ones fade away.
-static func decal(scene: Node3D, pos: Vector3, normal: Vector3, size: float, color: Color, life: float = 150.0) -> void:
+static func decal(scene: Node3D, pos: Vector3, normal: Vector3, size: float, color: Color, life: float = 150.0, is_blood: bool = false) -> void:
 	var d := Decal.new()
+	if is_blood:
+		d.set_meta("blood", true)   # cleared when the Blood setting is turned off
 	d.texture_albedo = splat_texture()
 	d.size = Vector3(size, 0.7, size)
 	d.modulate = color
@@ -410,21 +507,23 @@ static func decal(scene: Node3D, pos: Vector3, normal: Vector3, size: float, col
 
 
 ## Blood on the ground (and on anything behind the hit when `spray_dir` is given).
-static func gore(scene: Node3D, at: Vector3, spray_dir: Vector3 = Vector3.ZERO, amount: float = 1.0) -> void:
+static func gore(scene: Node3D, at: Vector3, spray_dir: Vector3 = Vector3.ZERO, amount: float = 1.0, col: Color = Color(0.22, 0.008, 0.008, 0.92)) -> void:
+	if not Settings.blood:
+		return
 	var space := scene.get_world_3d().direct_space_state
-	var red := Color(0.22, 0.008, 0.008, 0.92)
+	var red := col
 	var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.5, at + Vector3.DOWN * 4.0, GameData.L_WORLD)
 	var hit := space.intersect_ray(q)
 	if not hit.is_empty():
-		decal(scene, hit["position"], hit["normal"], randf_range(0.7, 1.3) * amount, red)
+		decal(scene, hit["position"], hit["normal"], randf_range(0.7, 1.3) * amount, red, 150.0, true)
 	if spray_dir != Vector3.ZERO:
 		var q2 := PhysicsRayQueryParameters3D.create(at, at + spray_dir.normalized() * 4.5, GameData.L_WORLD | GameData.L_DOOR)
 		var hit2 := space.intersect_ray(q2)
 		if not hit2.is_empty():
-			decal(scene, hit2["position"], hit2["normal"], randf_range(0.6, 1.2) * amount, red)
-	blood(scene, at)
+			decal(scene, hit2["position"], hit2["normal"], randf_range(0.6, 1.2) * amount, red, 150.0, true)
+	blood(scene, at, Color(col.r * 1.6, col.g * 1.6, col.b * 1.6))
 	if amount > 1.2:
-		blood(scene, at + Vector3.UP * 0.3)
+		blood(scene, at + Vector3.UP * 0.3, Color(col.r * 1.6, col.g * 1.6, col.b * 1.6))
 
 
 static func scorch(scene: Node3D, at: Vector3, size: float) -> void:

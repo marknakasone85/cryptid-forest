@@ -1221,6 +1221,16 @@ func _build_pause() -> void:
 		Settings.hold_to_aim = on
 		Settings.save())
 	v.add_child(hold)
+	var gore_cb := CheckBox.new()
+	gore_cb.text = "Blood: wounds, blood sprays and blood trails (untick for the little ones)"
+	gore_cb.button_pressed = Settings.blood
+	gore_cb.focus_mode = Control.FOCUS_NONE
+	gore_cb.toggled.connect(func(on: bool):
+		Settings.blood = on
+		Settings.save()
+		if game and game.has_method("blood_toggled"):
+			game.blood_toggled(on))
+	v.add_child(gore_cb)
 	v.add_child(_slider_row("Volume", 0.0, 1.0, Settings.master_volume, func(x: float):
 		Settings.master_volume = x
 		Settings.apply_audio()))

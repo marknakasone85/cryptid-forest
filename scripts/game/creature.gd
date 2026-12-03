@@ -78,6 +78,12 @@ var _reveal_cd := 0.0
 var _creak_t := 6.0
 var _was_lit := false
 var _burn_fx: Node3D
+var _wounds := 0               # wounds showing on this body (Creature._add_wound); a wounded one leaves a blood trail
+var _trail_d := 0.0
+var drips := 0                  # drops of blood left so far (the robot checks the trail)
+var _since_wound := 999.0       # a wound bleeds for a minute or so...
+var _drops_left := 0            # ...and only so many drops (they share the blood splats with everything else)
+var _next_drip := 1.5
 var _loot_mark: Node3D          # the bouncing arrow and "$ at Mae's" label over a body with loot on it
 var _glowing := false
 var _depart_t := -1.0         # host: counting down to removal after depart()
@@ -993,11 +999,11 @@ func _face(delta: float, hv: Vector3) -> void:
 
 
 # ------------------------------------------------------------ damage & death
-func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO) -> void:
+func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO, shots: Array = []) -> void:
 	if state == DEAD:
 		return
 	hp -= dmg
-	_event("hurt", dir)
+	_event("hurt", {"dir": dir, "shots": shots, "dmg": dmg / maxf(shots.size(), 1)} if not shots.is_empty() else dir)
 	if dir != Vector3.ZERO and state != LEAP:
 		# heavy hits knock things back and make them stagger; small things fly
 		var shove := clampf(dmg / maxf(max_hp, 1.0) * 30.0, 0.6, 7.0)
@@ -1318,20 +1324,30 @@ func on_event(ev: String, data: Variant) -> void:
 					"grey": Sfx.play_at("grey_warble", pos, 0.0, randf_range(1.5, 1.8), 40.0)
 					"mothman": Sfx.play_at("hiss", pos, 2.0, randf_range(0.55, 0.7), 50.0)
 					_: Sfx.play_at("growl" if group != "prey" else "snort", pos, -2.0, randf_range(1.1, 1.4), 40.0)
-			if type != "fairy":
+			if type != "fairy" and Settings.blood:
 				var spray: Vector3 = data if data is Vector3 else Vector3.ZERO
-				Mats.gore(game, pos, spray, clampf(float(cfg["height"]) * 0.6, 0.5, 1.5))
+				var wounded := false
+				if data is Dictionary:
+					spray = data.get("dir", Vector3.ZERO)
+					for sh in (data.get("shots", []) as Array):
+						var hit := _add_wound(sh[0], sh[1], float(data.get("dmg", 40.0)))
+						if not hit.is_empty():
+							Mats.bleed(game, hit[0], hit[1], blood_color(), clampf(float(data.get("dmg", 40.0)) / 60.0, 0.5, 1.4))
+							wounded = true
+				if not wounded:
+					Mats.gore(game, pos, spray, clampf(float(cfg["height"]) * 0.6, 0.5, 1.5), blood_color())
 		"die":
 			pose = POSE_DEAD
 			Sfx.play_at("death", pos, 2.0, {"wendigo": 0.7, "bigfoot": 0.55, "bear": 0.5, "squirrel": 2.2, "fairy": 2.5, "grey": 1.9, "mothman": 0.6}.get(type, 1.1), 80.0)
 			if type == "mothman":
 				Sfx.play_at("moth_screech", pos, 4.0, 0.6, 200.0)
 			if type != "fairy":
-				Mats.gore(game, pos, Vector3.ZERO, clampf(float(cfg["height"]), 0.8, 2.6))
+				Mats.gore(game, pos, Vector3.ZERO, clampf(float(cfg["height"]), 0.8, 2.6), blood_color())
 				var at := global_position + Vector3.UP * 0.2
 				if flying or type == "mothman":   # killed in the air: the stain goes on the ground below
 					at.y = game.world.terrain.sample(at.x, at.z) + 0.2
-				Mats.decal(game, at, Vector3.UP, clampf(float(cfg["height"]) * 1.2, 1.0, 3.2), Color(0.26, 0.01, 0.01, 0.95), 240.0)
+				if Settings.blood:
+					Mats.decal(game, at, Vector3.UP, clampf(float(cfg["height"]) * 1.2, 1.0, 3.2), blood_color(), 900.0, true)
 		"ignite":
 			Sfx.play_at("ignite", pos, 4.0, 0.9, 60.0)
 			if type == "mothman":
@@ -1351,6 +1367,294 @@ func on_event(ev: String, data: Variant) -> void:
 			game.on_revealed(int(data))
 		"creak":
 			Sfx.play_at("snap", global_position + Vector3.UP, -3.0, randf_range(0.7, 1.2), 45.0)
+
+
+const MAX_WOUNDS := 14
+
+
+## This creature's blood: dark red, near black for the wendigo, green for the grey visitors.
+func blood_color() -> Color:
+	match type:
+		"grey":
+			return Color(0.13, 0.42, 0.08, 0.92)
+		"mothman":
+			return Color(0.11, 0.06, 0.13, 0.92)
+		"wendigo":
+			return Color(0.14, 0.01, 0.01, 0.95)
+	return Color(0.32, 0.012, 0.012, 0.92)
+
+
+## A shot that hit this creature, as a line in the creature's own frame (`lo` + t `ld`: every computer
+## turns it back with its own copy, so the wound lands on the same part everywhere). Finds where it went
+## into the visible body, testing each part's real shape (ball, capsule, cylinder or box), and leaves a
+## wound there: a wet dark hole in a ring of blood with a streak running down, stuck to that part so it
+## moves with it and stays on the body. A shot that only clipped the hit capsule (Easy's aim help aims at
+## its middle, which on a deer is between the legs) goes to the part it passed closest to, on the side
+## facing the shooter. Returns where it went in (world), and the shot's world direction, or [] if nothing.
+func _add_wound(lo: Vector3, ld: Vector3, dmg: float) -> Array:
+	var o := global_transform * lo
+	var d := (global_transform.basis * ld).normalized()
+	var parts := _body_parts()
+	var best := {}
+	for m in parts:
+		var h := _part_hit(m, o, d)
+		if not h.is_empty() and (best.is_empty() or float(h["t"]) < float(best["t"])):
+			best = h
+	if best.is_empty():
+		var near: MeshInstance3D = null
+		var gap := INF
+		for m in parts:
+			var c: Vector3 = m.global_transform * m.mesh.get_aabb().get_center()
+			var along := (c - o).dot(d)
+			var miss := (c - o - d * along).length()
+			if along > 0.0 and miss < gap:
+				gap = miss
+				near = m
+		if near == null or gap > 0.9:
+			return []
+		d = ((near.global_transform * near.mesh.get_aabb().get_center()) - o).normalized()   # straight at its middle
+		best = _part_hit(near, o, d)
+		if best.is_empty():
+			return []
+	var part: MeshInstance3D = best["part"]
+	var at: Vector3 = o + d * float(best["t"])
+	if _wounds >= MAX_WOUNDS:
+		return [at, d]
+	_wounds += 1
+	_since_wound = 0.0
+	_drops_left = 45
+	var up := (part.global_basis.inverse().transposed() * Vector3(best["n"])).normalized()
+	if up.length() < 0.5 or up.dot(-d) < 0.0:
+		up = -d
+	var ref := Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+	var x := up.cross(ref).normalized()
+	var z := x.cross(up).normalized()
+	var size := clampf(0.022 + dmg / 2600.0, 0.022, 0.07) * clampf(float(cfg["height"]) / 1.6, 0.6, 1.4)
+	var w := Node3D.new()
+	w.set_meta("wound", true)
+	var col := blood_color()
+	var ring := _wound_disc(w, col, false, Vector3(size * 3.0, 1.0, size * 3.0), Vector3.ZERO)
+	ring.name = "Ring"
+	# blood running down from it, along the body
+	var down := Vector3.DOWN - up * Vector3.DOWN.dot(up)
+	if down.length() > 0.2:
+		down = down.normalized()
+		var dl := Vector3(down.dot(x), 0.0, down.dot(z))   # "down" in the wound's own flat axes
+		var streak := _wound_disc(w, col, false, Vector3(size * 1.1, 1.0, size * randf_range(4.0, 7.0)), dl * size * randf_range(2.2, 3.2) + Vector3(0, 0.001, 0))
+		streak.rotation.y = atan2(dl.x, dl.z)
+	_wound_disc(w, col, true, Vector3(size * 1.1, 1.4, size * 1.1), Vector3(0, 0.003, 0))
+	w.visible = Settings.blood
+	part.add_child(w)
+	w.transform = part.global_transform.affine_inverse() * Transform3D(Basis(x, up, z), at + up * 0.004)
+	return [at, d]
+
+
+func _wound_disc(w: Node3D, col: Color, hole: bool, scl: Vector3, pos: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _disc_mesh()
+	mi.material_override = _wound_mat(col, hole)
+	mi.scale = scl
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_meta("wound_part", true)
+	w.add_child(mi)
+	return mi
+
+
+## The visible parts a shot can go into (not the eyes, claws or wounds already there).
+func _body_parts() -> Array:
+	var out: Array = []
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null or not m.is_visible_in_tree() or m.has_meta("wound_part"):
+			continue
+		if m.mesh.get_aabb().size.length() < 0.12:
+			continue
+		out.append(m)
+	return out
+
+
+## Where the line o + t d enters part m: {part, t, n (normal in the mesh's own space)} or {}. Each kind
+## of mesh is tested as itself: a ball (a stretched sphere), a capsule, a cylinder or cone, a box;
+## anything else as the ball inside its box.
+func _part_hit(m: MeshInstance3D, o: Vector3, d: Vector3) -> Dictionary:
+	var inv := m.global_transform.affine_inverse()
+	var lo := inv * o
+	var ld := inv.basis * d
+	var mesh := m.mesh
+	var r := {}
+	if mesh is CapsuleMesh:
+		r = _hit_capsule(lo, ld, (mesh as CapsuleMesh).radius, (mesh as CapsuleMesh).height)
+	elif mesh is CylinderMesh:
+		var cm := mesh as CylinderMesh
+		r = _hit_frustum(lo, ld, cm.bottom_radius, cm.top_radius, cm.height)
+	elif mesh is BoxMesh:
+		r = _hit_box(lo, ld, (mesh as BoxMesh).size * 0.5)
+	elif mesh is SphereMesh:
+		var sm := mesh as SphereMesh
+		r = _hit_ellipsoid(lo, ld, Vector3.ZERO, Vector3(sm.radius, sm.height * 0.5, sm.radius))
+	else:
+		var ab := mesh.get_aabb()
+		r = _hit_ellipsoid(lo, ld, ab.get_center(), (ab.size * 0.5).max(Vector3(0.01, 0.01, 0.01)))
+	if r.is_empty():
+		return {}
+	r["part"] = m
+	return r
+
+
+static func _hit_ellipsoid(lo: Vector3, ld: Vector3, c: Vector3, h: Vector3) -> Dictionary:
+	var so := (lo - c) / h
+	var sd := ld / h
+	var a := sd.dot(sd)
+	var b := so.dot(sd)
+	var disc := b * b - a * (so.dot(so) - 1.0)
+	if a <= 0.0 or disc < 0.0:
+		return {}
+	var t := (-b - sqrt(disc)) / a
+	if t < 0.0:
+		return {}
+	var p := lo + ld * t
+	return {"t": t, "n": (p - c) / (h * h)}
+
+
+## A capsule along Y: `height` from end to end, `radius` round it.
+static func _hit_capsule(lo: Vector3, ld: Vector3, radius: float, height: float) -> Dictionary:
+	var hh := maxf(height * 0.5 - radius, 0.0)
+	var best := {}
+	# the side: x^2 + z^2 = r^2 between the two caps
+	var a := ld.x * ld.x + ld.z * ld.z
+	if a > 1e-8:
+		var b := lo.x * ld.x + lo.z * ld.z
+		var disc := b * b - a * (lo.x * lo.x + lo.z * lo.z - radius * radius)
+		if disc >= 0.0:
+			var t := (-b - sqrt(disc)) / a
+			var y := lo.y + ld.y * t
+			if t >= 0.0 and absf(y) <= hh:
+				best = {"t": t, "n": Vector3(lo.x + ld.x * t, 0.0, lo.z + ld.z * t)}
+	for cy: float in [hh, -hh]:   # the two round ends
+		var h := _hit_ellipsoid(lo, ld, Vector3(0, cy, 0), Vector3(radius, radius, radius))
+		if not h.is_empty() and (best.is_empty() or float(h["t"]) < float(best["t"])):
+			var p := lo + ld * float(h["t"])
+			if (cy > 0.0 and p.y >= cy) or (cy < 0.0 and p.y <= cy):
+				best = h
+	return best
+
+
+## A cylinder or cone along Y, `height` tall, radius r0 at the bottom and r1 at the top, with flat ends.
+static func _hit_frustum(lo: Vector3, ld: Vector3, r0: float, r1: float, height: float) -> Dictionary:
+	var hh := height * 0.5
+	var k := (r1 - r0) / maxf(height, 0.0001)
+	var rm := (r0 + r1) * 0.5   # the radius at y = 0
+	var best := {}
+	var q := rm + k * lo.y
+	var a := ld.x * ld.x + ld.z * ld.z - k * k * ld.y * ld.y
+	var b := lo.x * ld.x + lo.z * ld.z - k * ld.y * q
+	var c := lo.x * lo.x + lo.z * lo.z - q * q
+	if absf(a) > 1e-8:
+		var disc := b * b - a * c
+		if disc >= 0.0:
+			var sq := sqrt(disc)
+			for t: float in [(-b - sq) / a, (-b + sq) / a]:
+				var y := lo.y + ld.y * t
+				if t >= 0.0 and absf(y) <= hh and rm + k * y >= 0.0 and (best.is_empty() or t < float(best["t"])):
+					var p := lo + ld * t
+					best = {"t": t, "n": Vector3(p.x, -k * (rm + k * p.y), p.z)}
+	if absf(ld.y) > 1e-8:   # the flat ends
+		for cy: float in [hh, -hh]:
+			var t := (cy - lo.y) / ld.y
+			var p := lo + ld * t
+			var rr := r1 if cy > 0.0 else r0
+			if t >= 0.0 and p.x * p.x + p.z * p.z <= rr * rr and (best.is_empty() or t < float(best["t"])):
+				best = {"t": t, "n": Vector3(0, signf(cy), 0)}
+	return best
+
+
+static func _hit_box(lo: Vector3, ld: Vector3, h: Vector3) -> Dictionary:
+	var tmin := -INF
+	var tmax := INF
+	var axis := 0
+	var sgn := 1.0
+	for i in range(3):
+		if absf(ld[i]) < 1e-8:
+			if absf(lo[i]) > h[i]:
+				return {}
+			continue
+		var t1 := (-h[i] - lo[i]) / ld[i]
+		var t2 := (h[i] - lo[i]) / ld[i]
+		var s := -1.0
+		if t1 > t2:
+			var tmp := t1
+			t1 = t2
+			t2 = tmp
+			s = 1.0
+		if t1 > tmin:
+			tmin = t1
+			axis = i
+			sgn = s
+		tmax = minf(tmax, t2)
+	if tmin > tmax or tmin < 0.0:
+		return {}
+	var n := Vector3.ZERO
+	n[axis] = sgn
+	return {"t": tmin, "n": n}
+
+
+## How far a point (in the part's own space) is from the part's real surface: the robot checks that
+## wounds sit on the skin, not inside it.
+static func surface_gap(m: MeshInstance3D, lp: Vector3) -> float:
+	var mesh := m.mesh
+	if mesh is CapsuleMesh:
+		var cm := mesh as CapsuleMesh
+		var hh := maxf(cm.height * 0.5 - cm.radius, 0.0)
+		return (lp - Vector3(0, clampf(lp.y, -hh, hh), 0)).length() - cm.radius
+	if mesh is SphereMesh:
+		var sm := mesh as SphereMesh
+		var h := Vector3(sm.radius, sm.height * 0.5, sm.radius)
+		return ((lp / h).length() - 1.0) * minf(h.x, h.y)
+	if mesh is BoxMesh:
+		var hb := (mesh as BoxMesh).size * 0.5
+		return maxf(maxf(absf(lp.x) - hb.x, absf(lp.y) - hb.y), absf(lp.z) - hb.z)
+	if mesh is CylinderMesh:
+		var cy := mesh as CylinderMesh
+		var rr := lerpf(cy.bottom_radius, cy.top_radius, clampf(lp.y / cy.height + 0.5, 0.0, 1.0))
+		return maxf(Vector2(lp.x, lp.z).length() - rr, absf(lp.y) - cy.height * 0.5)
+	return 0.0
+
+
+## The Blood setting turned off (or on): hide (or show) the wounds already on this body.
+func show_wounds(on: bool) -> void:
+	for n in model.find_children("*", "Node3D", true, false):
+		if n.has_meta("wound"):
+			(n as Node3D).visible = on
+
+
+static var _disc: CylinderMesh
+static var _wound_mats := {}
+
+
+static func _disc_mesh() -> CylinderMesh:
+	if _disc == null:
+		_disc = CylinderMesh.new()
+		_disc.top_radius = 0.5
+		_disc.bottom_radius = 0.5
+		_disc.height = 0.006
+		_disc.radial_segments = 12
+		_disc.rings = 1
+	return _disc
+
+
+## Wet and glossy: the ring is the blood around the wound, the hole is nearly black.
+static func _wound_mat(col: Color, hole: bool) -> StandardMaterial3D:
+	var key := "%s%s" % [col.to_html(), str(hole)]
+	if not _wound_mats.has(key):
+		var m := StandardMaterial3D.new()
+		# fresh blood is a bright, wet red (greys: green); the hole itself is nearly black
+		var wet := Color(minf(col.r * 1.7, 1.0), minf(col.g * 1.7, 1.0), minf(col.b * 1.7, 1.0))
+		m.albedo_color = Color(col.r * 0.2, col.g * 0.2, col.b * 0.2) if hole else wet
+		m.roughness = 0.35 if hole else 0.42
+		m.metallic_specular = 0.45
+		_wound_mats[key] = m
+	return _wound_mats[key]
 
 
 ## A body with loot on it glows softly and has a bouncing golden arrow with what it's worth over it, so
@@ -1439,7 +1743,8 @@ void fragment() {
 		_glow_mat = ShaderMaterial.new()
 		_glow_mat.shader = sh
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).material_overlay = _glow_mat if on else null
+		if not mi.has_meta("wound_part"):   # the body glows, not its wounds
+			(mi as MeshInstance3D).material_overlay = _glow_mat if on else null
 
 
 func _animate(delta: float) -> void:
@@ -1462,6 +1767,18 @@ func _animate(delta: float) -> void:
 	voice_cd -= delta
 	if not multiplayer.is_server() and pose_t > 0.0:
 		pose_t -= delta
+	# a wounded creature leaves drops of blood behind it: follow them, even in the dark
+	_since_wound += delta
+	if _wounds > 0 and state != DEAD and type != "fairy" and Settings.blood and _since_wound < 75.0 and _drops_left > 0:
+		_trail_d += vis_speed * delta
+		if _trail_d > _next_drip:
+			_trail_d = 0.0
+			_next_drip = randf_range(1.6, 3.0) / minf(float(_wounds), 3.0)
+			var lp: Player = game.local_player
+			if lp and lp.global_position.distance_to(global_position) < 80.0 \
+					and Mats.drip(game, global_position + Vector3.UP * 0.3, blood_color()):
+				drips += 1
+				_drops_left -= 1
 	if state == DEAD or pose == POSE_DEAD:
 		_loot_marker()
 		var fall := -PI * 0.5 if rig["kind"] == "biped" else PI * 0.5

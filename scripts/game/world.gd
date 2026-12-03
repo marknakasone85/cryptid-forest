@@ -51,6 +51,7 @@ func build(seed_value: int) -> void:
 	terrain.compute()
 	_ground()
 	_water()
+	_grass()
 	_environment()
 	_town()
 	_cabins()
@@ -622,6 +623,20 @@ func _ground() -> void:
 		body.add_child(wall)
 
 
+const GRASS := preload("res://scripts/game/grass.gd")   # preloaded: exported builds can miss class names
+var grass: Node3D
+
+
+## Grass round the player (High and Ultra). The headless robot only gets it when a check asks for it.
+func _grass() -> void:
+	if Settings.quality < 1 or (DisplayServer.get_name() == "headless" and not Settings.has_arg("grass")):
+		return
+	grass = GRASS.new()
+	grass.name = "Grass"
+	add_child(grass)
+	grass.setup(self, 160 if Settings.quality >= 2 else 90)
+
+
 func _water() -> void:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
@@ -664,18 +679,55 @@ float hash(vec3 p) {
 	p *= 17.0;
 	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
+uniform float clouds = 0.4;
+uniform vec3 cloud_lit : source_color = vec3(0.95, 0.95, 0.97);
+uniform vec3 cloud_dark : source_color = vec3(0.55, 0.58, 0.65);
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = hash(vec3(i, 1.0));
+	float b = hash(vec3(i + vec2(1.0, 0.0), 1.0));
+	float c = hash(vec3(i + vec2(0.0, 1.0), 1.0));
+	float d = hash(vec3(i + vec2(1.0, 1.0), 1.0));
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 5; i++) {
+		v += a * vnoise(p);
+		p = p * 2.03 + vec2(17.1, 9.2);
+		a *= 0.5;
+	}
+	return v;
+}
 void sky() {
 	float h = clamp(EYEDIR.y, 0.0, 1.0);
 	vec3 col = mix(horizon, zenith, pow(h, 0.45));
+	// drifting clouds on a dome overhead, thinning out towards the horizon
+	float cov = 0.0;
+	if (EYEDIR.y > 0.0) {
+		vec2 uv = EYEDIR.xz / (EYEDIR.y + 0.15) * 1.4 + vec2(TIME * 0.004, TIME * 0.002);
+		float c = fbm(uv);
+		cov = smoothstep(1.0 - clouds, 1.0 - clouds + 0.32, c) * smoothstep(0.0, 0.2, EYEDIR.y);
+		vec3 cc = mix(cloud_dark, cloud_lit, smoothstep(0.35, 0.85, fbm(uv * 1.7 + vec2(3.0, 7.0))));
+		if (LIGHT0_ENABLED) {
+			float sm = max(dot(EYEDIR, LIGHT0_DIRECTION), 0.0);
+			cc += cloud_lit * pow(sm, 12.0) * 0.5;   // bright edges round the sun
+		}
+		col = mix(col, cc, cov * 0.92);
+	}
 	vec3 cell = floor(EYEDIR * 280.0);
 	float s = hash(cell);
 	float star = step(0.9965, s) * smoothstep(0.02, 0.3, EYEDIR.y);
-	col += vec3(0.9, 0.92, 1.0) * star * stars * (0.55 + 0.45 * sin(TIME * 1.7 + s * 60.0));
+	col += vec3(0.9, 0.92, 1.0) * star * stars * (1.0 - cov) * (0.55 + 0.45 * sin(TIME * 1.7 + s * 60.0));
 	if (LIGHT0_ENABLED) {
 		float m = dot(EYEDIR, LIGHT0_DIRECTION);
-		col += vec3(0.85, 0.88, 1.0) * smoothstep(0.99935, 0.99965, m) * moon;
+		float through = 1.0 - cov * 0.85;
+		col += vec3(0.85, 0.88, 1.0) * smoothstep(0.99935, 0.99965, m) * moon * through;
 		col += vec3(0.08, 0.1, 0.14) * pow(max(m, 0.0), 160.0) * moon;
-		col += vec3(1.0, 0.85, 0.6) * smoothstep(0.9993, 0.9997, m) * (1.0 - moon) * 4.0;
+		col += vec3(1.0, 0.85, 0.6) * smoothstep(0.9993, 0.9997, m) * (1.0 - moon) * 4.0 * through;
 	}
 	COLOR = col;
 }
@@ -684,8 +736,11 @@ void sky() {
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC   # (AgX looked greyer and flatter here, in side-by-side shots)
 	env.tonemap_exposure = 1.05
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.1
 	env.glow_enabled = true
 	env.glow_intensity = 0.7
 	env.glow_bloom = 0.04
@@ -699,6 +754,27 @@ void sky() {
 	env.ssao_enabled = Settings.quality >= 1
 	env.ssao_radius = 1.2
 	env.ssao_intensity = 1.6
+	# light bouncing off nearby surfaces (High and Ultra). SDFGI (bounce off the whole valley) is left off:
+	# side by side it dulled the river and put a blue cast under the trees (--gfx-sdfgi=1 to try it)
+	env.ssil_enabled = Settings.quality >= 1
+	env.ssil_radius = 4.0
+	env.ssil_intensity = 0.8
+	env.sdfgi_enabled = false
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_cascades = 4
+	env.sdfgi_min_cell_size = 0.25
+	env.sdfgi_energy = 0.85
+	env.sdfgi_bounce_feedback = 0.4
+	# testing flags for comparing looks in screenshots: --gfx-tonemap=filmic|agx --gfx-exposure=1.2
+	# --gfx-sdfgi=0|1 --gfx-ssil=0|1 --gfx-sat=1.1
+	if Settings.has_arg("gfx-tonemap"):
+		env.tonemap_mode = Environment.TONE_MAPPER_AGX if Settings.arg("gfx-tonemap") == "agx" else Environment.TONE_MAPPER_FILMIC
+	if Settings.has_arg("gfx-exposure"):
+		env.tonemap_exposure = float(Settings.arg("gfx-exposure"))
+	if Settings.has_arg("gfx-sdfgi"):
+		env.sdfgi_enabled = Settings.arg("gfx-sdfgi") == "1"
+	if Settings.has_arg("gfx-ssil"):
+		env.ssil_enabled = Settings.arg("gfx-ssil") == "1"
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -707,7 +783,18 @@ void sky() {
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 75.0
 	sun.light_angular_distance = 0.5
+	if Settings.quality >= 2:
+		# sharper, softer-edged shadows that reach further
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_max_distance = 120.0
+	# a setting for the whole renderer: set it every time, so going back to High or Low undoes Ultra's
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH if Settings.quality >= 2 else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	add_child(sun)
+	# temporal anti-aliasing: leaves and branches stop shimmering as you move (High and Ultra)
+	var vp := get_viewport()
+	if vp:
+		vp.use_taa = Settings.quality >= 1
+		vp.msaa_3d = Viewport.MSAA_DISABLED if Settings.quality >= 1 else Viewport.MSAA_2X
 
 
 ## 0 = night, 1 = full day.
@@ -755,6 +842,12 @@ func set_time(hour: float, fog_amount: float) -> void:
 	sky_mat.set_shader_parameter("zenith", zen)
 	sky_mat.set_shader_parameter("horizon", hor)
 	sky_mat.set_shader_parameter("stars", (1.0 - day) * (1.0 - fog_amount))
+	sky_mat.set_shader_parameter("clouds", lerpf(0.28, 0.38, day) + fog_amount * 0.45)
+	var lit := Color(0.09, 0.1, 0.13).lerp(Color(0.97, 0.96, 0.95).lerp(Color(1.0, 0.62, 0.42), dusk), day)   # moonlit at night
+	sky_mat.set_shader_parameter("cloud_lit", lit)
+	sky_mat.set_shader_parameter("cloud_dark", Color(0.015, 0.018, 0.025).lerp(Color(0.5, 0.53, 0.6).lerp(Color(0.45, 0.32, 0.36), dusk), day))
+	env.adjustment_saturation = lerpf(1.0, 1.1, day)   # colour in the day; night stays as it was
+	env.adjustment_contrast = lerpf(1.0, 1.06, day)     # (more contrast at night would hide what's in the dark)
 	sky_mat.set_shader_parameter("moon", 1.0 if day < 0.05 else 0.0)
 	if night_vision:
 		# the goggles amplify what little light there is: the green screen tint comes from the HUD
@@ -1330,7 +1423,9 @@ func _forest() -> void:
 				mm.set_instance_color(i, list[i][1])
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
-			mmi.material_override = leaf_mat
+			# leaves and boughs sway in the wind (Low quality keeps them still); trunks and rocks don't
+			var sways := {"cone": 0.018, "blob": 0.03, "bush": 0.05, "fern": 0.09}
+			mmi.material_override = Mats.foliage(sways[kind]) if Settings.quality >= 1 and sways.has(kind) else leaf_mat
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows[kind] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mmi.visibility_range_end = ranges[kind]
 			mmi.visibility_range_end_margin = 20.0

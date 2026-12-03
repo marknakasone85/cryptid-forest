@@ -737,6 +737,130 @@ func _rest_by_fire() -> void:
 	bc["lit"] = was
 
 
+func _first_wound(c: Creature) -> Node3D:
+	for n in c.model.find_children("*", "Node3D", true, false):
+		if n.has_meta("wound"):
+			return n
+	return null
+
+
+## A bullet leaves a wound where it went in (stuck to that part of the body) and blood on the ground; a
+## wounded animal leaves a blood trail; greys bleed green; the Blood setting turns all of it off.
+func _blood_check() -> void:
+	Profile.give_weapon("revolver")
+	Profile.add_item("ammo_357", 24)
+	me.refresh_loadout()
+	var shoot_at := func(kind: String, dist: float) -> Creature:
+		for c2 in game.creatures.keys():
+			game.remove_creature(c2)
+		var at := me.global_position + _lane_dir * dist
+		at.y = game.world.terrain.sample(at.x, at.z)
+		var c: Creature = game.spawn_creature(kind, at)
+		if c == null:
+			return null
+		c.set_physics_process(false)
+		c.hp = 99999.0   # stays standing to be looked at
+		if me.weapon_id != "revolver":
+			await _press("slot_%d" % GameData.weapon_key("revolver"))
+			await _wait(0.6)
+		for i in range(50):
+			if not me.reloading and me.mag > 0:
+				break
+			if not me.reloading:
+				await _press("reload")
+			await _wait(0.1)
+		await _aim(true)
+		await _wait(0.5)
+		_look_at(c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.6)
+		await _wait(0.1)
+		_look_at(c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.6)
+		await _press("fire", 0.05)
+		await _wait(0.6)
+		await _aim(false)
+		return c
+	var o: Vector3 = me.camera.global_position
+	var deer: Creature = await shoot_at.call("deer", 10.0)
+	var aim_dir := ((deer.global_position + Vector3.UP * float(deer.cfg["height"]) * 0.6) - o).normalized() if deer else Vector3.FORWARD
+	var wound: Node3D = _first_wound(deer) if deer else null
+	var off := 99.0
+	var gap := 99.0
+	var facing := -1.0
+	if wound:
+		var rel := wound.global_position - o
+		off = (rel - aim_dir * rel.dot(aim_dir)).length()
+		var part := wound.get_parent() as MeshInstance3D
+		gap = Creature.surface_gap(part, part.global_transform.affine_inverse() * wound.global_position) * part.global_basis.get_scale().x
+		facing = wound.global_basis.y.normalized().dot((o - wound.global_position).normalized())
+	_check(deer != null and deer._wounds >= 1 and wound != null and off < 0.4 and absf(gap) < 0.02 and facing > 0.1,
+		"a revolver shot leaves a wound on the deer's skin where the bullet went in (%.2f m from the shot, %.3f m off the skin, facing you %.2f)" % [off, gap, facing])
+	if deer:
+		var from := deer.global_position
+		deer.set_physics_process(true)   # let it run off, the way a shot deer does
+		deer._start_flee(me.global_position, 6.0)
+		await _wait(4.0)
+		_check(deer.drips > 0, "a wounded deer leaves a blood trail (%d drops over %.0f m)" % [deer.drips, deer.global_position.distance_to(from)])
+	var grey: Creature = await shoot_at.call("grey", 8.0)
+	var green := false
+	var gw := _first_wound(grey) if grey else null
+	if gw:
+		var ring := gw.get_child(0) as MeshInstance3D
+		var col: Color = (ring.material_override as StandardMaterial3D).albedo_color
+		green = col.g > col.r * 1.5
+	_check(green, "the grey visitors bleed green")
+	# Blood off (as the menu's tick box does): the wounds showing hide, and new shots leave none
+	Settings.blood = false
+	game.blood_toggled(false)
+	var hidden := gw == null or not gw.is_visible_in_tree()
+	var deer2: Creature = await shoot_at.call("deer", 10.0)
+	_check(hidden and deer2 != null and deer2._wounds == 0 and _first_wound(deer2) == null,
+		"with Blood turned off in the menu, wounds hide and a shot leaves none (old one hidden=%s)" % hidden)
+	Settings.blood = true
+	game.blood_toggled(true)
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+
+
+## Grass grows round you on the grassy ground (never in the water, on a road or in town), and the cells
+## you walk away from are dropped again. (Headless runs don't draw grass, so the check makes its own.)
+func _grass_check() -> void:
+	var w = game.world
+	var g = w.grass
+	var made := false
+	if g == null:
+		g = w.GRASS.new()
+		w.add_child(g)
+		g.setup(w, 160)
+		made = true
+	var at: Vector3 = w.locations.get("cabin_0", me.global_position)
+	at += Vector3(14, 0, 0)
+	g.update_around(at, 999)
+	var tufts := 0
+	var bad := 0
+	var first_bad := ""
+	for k in g.points:
+		for p: Vector3 in g.points[k]:
+			tufts += 1
+			if w.terrain.sample(p.x, p.z) < Terrain.WATER + 0.3 or w.terrain.road_mask(p.x, p.z) > 0.2 or w.in_town(p):
+				if bad == 0:
+					first_bad = "first at %s: ground %.2f, road %.2f, in town %s, %.0f m from town (cell %s, grass node at %s)" % [str(p.snapped(Vector3.ONE * 0.1)), w.terrain.sample(p.x, p.z), w.terrain.road_mask(p.x, p.z), w.in_town(p), Vector2(p.x - w.town_center.x, p.z - w.town_center.z).length(), str(k), str(g.global_position)]
+				bad += 1
+	_check(tufts > 500 and bad == 0, "grass grows round you on the grassy ground (%d tufts within 30 m, %d in water, on a road or in town%s)" % [tufts, bad, ("; " + first_bad) if bad > 0 else ""])
+	var rd: Array = w.terrain.roads[0] if not w.terrain.roads.is_empty() else []
+	var road_mid: Vector2 = (Vector2(rd[0]) + Vector2(rd[1])) * 0.5 if not rd.is_empty() else Vector2(w.town_center.x, w.town_center.z)
+	var spot: Vector3 = w.spots[0]["pos"] if not w.spots.is_empty() else w.town_center
+	_check(not g.grows_at(w.town_center.x + 3.0, w.town_center.z) and not g.grows_at(road_mid.x, road_mid.y) and not g.grows_at(spot.x + 0.5, spot.z),
+		"no grass in town, on the roads or over things to find")
+	var before: int = g.cells.size()
+	g.update_around(at + Vector3(0, 0, 200), 999)
+	var stale := 0
+	for k in g.cells:
+		if Vector2((k.x + 0.5) * g.CELL, (k.y + 0.5) * g.CELL).distance_to(Vector2(at.x, at.z)) < 40.0:
+			stale += 1
+	_check(stale == 0 and g.cells.size() > 0, "walking away drops the grass behind you (%d cells there, %d left behind)" % [before, stale])
+	if made:
+		g.queue_free()
+
+
 ## A body with loot on it stays until it's taken, however far you go or however long it takes, and it
 ## glows under a golden arrow that says what it's worth at Mae's. Only the oldest go when too many pile up.
 func _bodies_stay() -> void:
@@ -1295,9 +1419,11 @@ func _features() -> void:
 	await _wait(0.4)
 	_check(zoomed and not me.ads, "Q zooms in and a right click zooms out again (no holding needed)")
 	await _gun_range()
+	await _blood_check()
 	await _bodies_stay()
 	await _climb_tower()
 	await _rest_by_fire()
+	await _grass_check()
 	await _cross_bridge()
 	await _walk_into_station()
 	# selling at Mae's
