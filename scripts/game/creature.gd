@@ -78,6 +78,8 @@ var _reveal_cd := 0.0
 var _creak_t := 6.0
 var _was_lit := false
 var _burn_fx: Node3D
+var _loot_mark: Node3D          # the bouncing arrow and "$ at Mae's" label over a body with loot on it
+var _glowing := false
 var _depart_t := -1.0         # host: counting down to removal after depart()
 var _tumbled := false         # grey: already did its "keep coming back" flip
 var _tumble_t := 0.0          # everyone: time left on the flip animation
@@ -1100,8 +1102,40 @@ func _dead_tick(delta: float) -> void:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		move_and_slide()
-	if dead_t > 240.0 or (harvested and dead_t > 3.0):
+	# A body with something to take waits for you (the game clears the oldest if too many pile up), for
+	# half an hour at most. One with nothing on it, or out of reach (up on a roof or the water tank), goes
+	# after a few minutes like before.
+	if (harvested and dead_t > 3.0) or dead_t > 1800.0 or ((not has_loot() or _out_of_reach()) and dead_t > 240.0):
 		game.remove_creature(cid)
+
+
+## Lying somewhere nobody can stand: well above the ground and not on a building's floor.
+func _out_of_reach() -> bool:
+	var above := global_position.y - game.world.terrain.sample(global_position.x, global_position.z)
+	if above < 1.5:
+		return false
+	var b: Building = game.world.building_at(global_position + Vector3.UP * 0.5)
+	return b == null or b.to_local(global_position).y > 1.0
+
+
+## Still has something to skin or take (and so stays, glowing, with an arrow over it).
+func has_loot() -> bool:
+	return not harvested and not (cfg.get("loot", {}) as Dictionary).is_empty()
+
+
+## What the harvest from this body sells for at Mae's, for whoever is looking (their Hunter skill gets more
+## hides and meat out of it, the same as `Game._harvest`).
+func loot_worth() -> int:
+	var hunter := Profile.skill_rank("hunter")
+	var total := 0
+	var loot: Dictionary = cfg.get("loot", {})
+	for k in loot:
+		var id := str(k)
+		var n := int(loot[k])
+		if id == "raw_meat" or id.begins_with("fur") or id.begins_with("hide") or id.begins_with("pelt"):
+			n += hunter
+		total += n * int((GameData.ITEMS.get(id, {}) as Dictionary).get("sell", 0))
+	return total
 
 
 # ------------------------------------------------------------ puppets & presentation
@@ -1319,6 +1353,95 @@ func on_event(ev: String, data: Variant) -> void:
 			Sfx.play_at("snap", global_position + Vector3.UP, -3.0, randf_range(0.7, 1.2), 45.0)
 
 
+## A body with loot on it glows softly and has a bouncing golden arrow with what it's worth over it, so
+## it's easy to find again (at night, through the trees) and nobody walks off without the harvest.
+func _loot_marker() -> void:
+	var want := has_loot() and model.scale.y > 0.5
+	if want and _loot_mark == null:
+		_loot_mark = Node3D.new()
+		_loot_mark.name = "LootMark"
+		add_child(_loot_mark)
+		_loot_mark.top_level = true   # upright and unturned, whatever the body does
+		var gold := StandardMaterial3D.new()
+		gold.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gold.albedo_color = Color(1.0, 0.82, 0.2)
+		gold.no_depth_test = true    # seen through trees and grass
+		gold.render_priority = 10
+		var tip := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.24
+		cone.bottom_radius = 0.0
+		cone.height = 0.42
+		cone.radial_segments = 12
+		tip.mesh = cone
+		tip.material_override = gold
+		tip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tip.visibility_range_end = 140.0
+		_loot_mark.add_child(tip)
+		var shaft := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.08
+		cyl.bottom_radius = 0.08
+		cyl.height = 0.4
+		cyl.radial_segments = 8
+		shaft.mesh = cyl
+		shaft.material_override = gold
+		shaft.position = Vector3(0, 0.4, 0)
+		shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shaft.visibility_range_end = 140.0
+		_loot_mark.add_child(shaft)
+		var lbl := Label3D.new()
+		lbl.name = "Worth"
+		lbl.text = "%s\n$%d at Mae's" % [str(cfg["name"]), loot_worth()]
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.no_depth_test = true
+		lbl.render_priority = 11
+		lbl.outline_render_priority = 10
+		lbl.font_size = 44
+		lbl.outline_size = 12
+		lbl.pixel_size = 0.005
+		lbl.modulate = Color(1.0, 0.92, 0.6)
+		lbl.outline_modulate = Color(0.1, 0.06, 0.0, 0.9)
+		lbl.position = Vector3(0, 1.0, 0)
+		lbl.visibility_range_end = 45.0
+		_loot_mark.add_child(lbl)
+		_set_glow(true)
+	elif not want and _loot_mark:
+		_loot_mark.queue_free()
+		_loot_mark = null
+		_set_glow(false)
+	if _loot_mark:
+		var lie := clampf(float(cfg["height"]) * 0.55, 0.35, 1.4)   # how high the body lies on the ground
+		_loot_mark.global_position = global_position + Vector3(0, lie + 0.75 + sin(t * 3.0) * 0.15, 0)
+		_loot_mark.rotation.y = t * 1.6
+
+
+static var _glow_mat: ShaderMaterial
+
+
+## A soft golden rim on every part of the body, pulsing, so it stands out in the dark.
+func _set_glow(on: bool) -> void:
+	if on == _glowing:
+		return
+	_glowing = on
+	if on and _glow_mat == null:
+		var sh := Shader.new()
+		sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_back;
+uniform vec3 rim : source_color = vec3(1.0, 0.78, 0.25);
+void fragment() {
+	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
+	float pulse = 0.55 + 0.45 * sin(TIME * 3.0);
+	ALBEDO = rim * (0.12 + f * 0.9) * pulse;
+}
+"""
+		_glow_mat = ShaderMaterial.new()
+		_glow_mat.shader = sh
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_overlay = _glow_mat if on else null
+
+
 func _animate(delta: float) -> void:
 	# flames on anything that's burning (the host knows burn_t, everyone else gets the flag)
 	var on_fire := burn_t > 0.0 if multiplayer.is_server() else burning
@@ -1340,6 +1463,7 @@ func _animate(delta: float) -> void:
 	if not multiplayer.is_server() and pose_t > 0.0:
 		pose_t -= delta
 	if state == DEAD or pose == POSE_DEAD:
+		_loot_marker()
 		var fall := -PI * 0.5 if rig["kind"] == "biped" else PI * 0.5
 		if rig["kind"] == "biped":
 			model.rotation.x = lerpf(model.rotation.x, fall, 1.0 - exp(-5.0 * delta))

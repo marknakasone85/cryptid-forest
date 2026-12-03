@@ -1325,18 +1325,32 @@ static func water_tower(parent: Node3D) -> Dictionary:
 			var out := (bot[k] + bot[k2]).normalized() * 0.06
 			_bseg(b, timber, bot[k].lerp(tops[k], t0) + out, bot[k2].lerp(tops[k2], t1) + out, 0.12, 0.18)
 			_bseg(b, timber, bot[k2].lerp(tops[k2], t0) - out, bot[k].lerp(tops[k], t1) - out, 0.12, 0.18)
-	# deck with joists and a railing (open on the spout side)
-	b.box(timber, Vector3(5.0, 0.16, 5.0), Vector3(0, top_y + 0.08, 0))
-	for z: float in [-1.75, 0.0, 1.75]:
-		b.box(timber, Vector3(4.6, 0.24, 0.24), Vector3(0, top_y - 0.12, z))
-	_shape(sb, Vector3(5.0, 0.16, 5.0), Vector3(0, top_y + 0.08, 0))
+	# deck with joists and a solid railing all round (a gap where the ladder comes up): wide enough to walk
+	# round the tank and look out (a sniper's perch)
+	var dh := 3.1   # half the deck's width: a 0.9 m walkway round the 2.2 m tank
+	b.box(timber, Vector3(dh * 2.0, 0.16, dh * 2.0), Vector3(0, top_y + 0.08, 0))
+	for z: float in [-dh + 0.2, -1.75, 0.0, 1.75, dh - 0.2]:
+		b.box(timber, Vector3(dh * 2.0 - 0.4, 0.24, 0.24), Vector3(0, top_y - 0.12, z))
+	_shape(sb, Vector3(dh * 2.0, 0.16, dh * 2.0), Vector3(0, top_y + 0.08, 0))
 	var ry := top_y + 1.1
-	b.box(timber, Vector3(0.08, 0.08, 5.0), Vector3(-2.45, ry, 0))
-	for s: float in [-1.0, 1.0]:
-		b.box(timber, Vector3(5.0, 0.08, 0.08), Vector3(0, ry, s * 2.45))
-		for x: float in [-2.45, 0.0, 2.45]:
-			b.box(timber, Vector3(0.08, 0.95, 0.08), Vector3(x, top_y + 0.6, s * 2.45))
-		b.box(timber, Vector3(0.08, 0.95, 0.08), Vector3(-2.45, top_y + 0.6, s * 1.2))
+	var gap := 0.55   # half the opening at the top of the ladder (-Z side)
+	for side: Array in [[Vector3(1, 0, 0), Vector3(0, 0, 1)], [Vector3(-1, 0, 0), Vector3(0, 0, 1)], [Vector3(0, 0, 1), Vector3(1, 0, 0)]]:
+		var n: Vector3 = side[0]
+		var along: Vector3 = side[1]
+		var c := n * (dh - 0.05)
+		b.box(timber, (along * dh * 2.0 + Vector3(0.08, 0.08, 0.08)).abs().max(Vector3(0.08, 0.08, 0.08)), c + Vector3(0, ry, 0))
+		for k in range(-2, 3):
+			b.box(timber, Vector3(0.08, 0.95, 0.08), c + along * (k * dh * 0.48) + Vector3(0, top_y + 0.6, 0))
+		_shape(sb, (along * dh * 2.0).abs() + n.abs() * 0.1 + Vector3(0, 1.1, 0), c + Vector3(0, top_y + 0.71, 0))
+	for sx: float in [-1.0, 1.0]:   # the ladder side, either side of the opening
+		var run := dh - gap
+		var c := Vector3(sx * (gap + run * 0.5), 0, -(dh - 0.05))
+		b.box(timber, Vector3(run, 0.08, 0.08), c + Vector3(0, ry, 0))
+		for k in range(3):
+			b.box(timber, Vector3(0.08, 0.95, 0.08), Vector3(sx * (gap + run * k * 0.5), top_y + 0.6, -(dh - 0.05)))
+		_shape(sb, Vector3(run, 1.1, 0.1), c + Vector3(0, top_y + 0.71, 0))
+	# and an invisible bar across the opening: the ladder is climbed with E, so nobody walks off the edge
+	_shape(sb, Vector3(gap * 2.0, 1.1, 0.1), Vector3(0, top_y + 0.71, -(dh - 0.05)))
 	# tank, iron hoops, conical tin roof
 	var ty0 := top_y + 0.16
 	b.cyl(staves, 2.2, 2.2, 3.2, Vector3(0, ty0 + 1.6, 0), Vector3.ZERO, 28)
@@ -1351,12 +1365,14 @@ static func water_tower(parent: Node3D) -> Dictionary:
 	tcs.shape = cyl
 	tcs.position = Vector3(0, ty0 + 1.6, 0)
 	sb.add_child(tcs)
-	# ladder up the -Z face
+	# ladder up the -Z face to the opening in the railing (players climb it: Player._climb_step)
+	var lad_bot := Vector3(0, 0, -(dh + 0.85))
+	var lad_top := Vector3(0, top_y + 0.2, -(dh + 0.2))
 	for s: float in [-1.0, 1.0]:
-		_bseg(b, timber, Vector3(s * 0.25, 0, -3.1), Vector3(s * 0.25, top_y + 0.2, -2.38), 0.07, 0.1)
-	for i in range(16):
-		var t := (i + 0.5) / 16.0
-		b.box(timber, Vector3(0.5, 0.05, 0.05), Vector3(0, t * (top_y + 0.2), lerpf(-3.1, -2.38, t)))
+		_bseg(b, timber, lad_bot + Vector3(s * 0.25, 0, 0), lad_top + Vector3(s * 0.25, 0.9, 0.12), 0.07, 0.1)
+	for i in range(18):
+		var t := (i + 0.5) / 18.0
+		b.box(timber, Vector3(0.5, 0.05, 0.05), lad_bot.lerp(lad_top, t))
 	# valve box and the swinging spout with its canvas sock and pull rope
 	b.box(iron, Vector3(0.45, 0.5, 0.55), Vector3(2.15, ty0 + 0.35, 0))
 	b.bake(parent, "Body")
@@ -1373,7 +1389,9 @@ static func water_tower(parent: Node3D) -> Dictionary:
 	sk.box(timber, Vector3(0.05, 0.25, 0.05), Vector3(0.2, -2.65, 0))
 	sk.bake(sock)
 	var end := piv.transform * Vector3(3.2, 0, 0)
-	return {"spout": end + Vector3(0, -0.9, 0), "spout_pivot": piv, "top": Vector3(0, ty0 + 4.35, 0)}
+	return {"spout": end + Vector3(0, -0.9, 0), "spout_pivot": piv, "top": Vector3(0, ty0 + 4.35, 0),
+		"ladder_bottom": lad_bot, "ladder_top": lad_top, "deck": Vector3(0, top_y + 0.16, -(dh - 0.45)),
+		"ladder_out": Vector3(0, 0, -1)}
 
 
 # ============================================================ 8. station platform

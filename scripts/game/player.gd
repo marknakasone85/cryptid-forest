@@ -73,6 +73,10 @@ var pitch := 0.0
 
 # puppet state
 var net_pos := Vector3.ZERO
+var climbing := false          # on a ladder (the water tower's): W up, S down, Space lets go
+var _ladder: Dictionary = {}
+var _climb_t := 0.0            # 0 at the foot of the ladder, 1 at the top
+const CLIMB_SPEED := 2.2       # metres a second
 var _trail: Array[Vector3] = []   # where you last walked freely: up to 7 spots, 1.5 s apart ("I'm stuck" falls back to it)
 var _trail_t := 0.0
 var net_yaw := 0.0
@@ -441,6 +445,8 @@ func _local_physics(delta: float) -> void:
 			game.hud.toggle_pause()
 		elif not downed and Input.is_action_just_pressed("inventory"):
 			game.hud.toggle_inventory()
+		elif not downed and Input.is_action_just_pressed("map"):
+			game.hud.toggle_map()
 	# environment checks a few times a second
 	env_t -= delta
 	if env_t <= 0.0:
@@ -469,8 +475,12 @@ func _local_physics(delta: float) -> void:
 	if hunger < 8.0 or thirst < 8.0:
 		spd *= 0.8
 	rotation.y = yaw
+	if climbing and (downed or riding):
+		climbing = false
 	if riding:
 		_ride_move(delta, input, spd)
+	elif climbing:
+		_climb_step(delta, input, act)
 	else:
 		var wish := global_basis * Vector3(input.x, 0.0, input.y)
 		wish.y = 0.0
@@ -512,16 +522,17 @@ func _local_physics(delta: float) -> void:
 	_survival(delta)
 	# actions
 	if act:
-		_weapons(delta)
+		if not climbing:   # both hands on the ladder
+			_weapons(delta)
 		if Input.is_action_just_pressed("flashlight"):
 			_toggle_flashlight()
 		if Input.is_action_just_pressed("night_vision"):
 			_toggle_goggles()
-		if Input.is_action_just_pressed("throw_flare"):
+		if not climbing and Input.is_action_just_pressed("throw_flare"):
 			_throw_flare()
-		if Input.is_action_just_pressed("throw_rock"):
+		if not climbing and Input.is_action_just_pressed("throw_rock"):
 			_throw_rock()
-		if Input.is_action_just_pressed("throw_molotov"):
+		if not climbing and Input.is_action_just_pressed("throw_molotov"):
 			_throw_molotov()
 		if Input.is_action_just_pressed("quick_heal"):
 			_quick_heal()
@@ -580,6 +591,7 @@ func board_train() -> void:
 	ride_local = Vector3((1.0 if idx % 2 == 0 else -1.0) * hw * 0.5, float(game.world.flat_info.get("deck_y", 1.25)),
 		clampf(-hl * 0.6 + float(idx / 2) * 2.0, -hl, hl))
 	riding = true
+	climbing = false
 	_trail.clear()
 	_ride_down_t = 0.0
 	if downed:
@@ -591,6 +603,7 @@ func leave_train() -> void:
 	if not riding:
 		return
 	riding = false
+	climbing = false
 	_trail.clear()
 	# off on the station side, away from the cars, each player in their own spot
 	var ids: Array = game.players.keys()
@@ -1145,9 +1158,28 @@ func _scan() -> void:
 	for cid in game.creatures:
 		var c: Creature = game.creatures[cid]
 		if c.state == Creature.DEAD and not c.harvested and c.global_position.distance_to(pos) < 2.8:
-			_set_target({"key": "c%d" % cid, "kind": "harvest", "id": cid, "hold": _hold(1.5)}, "Press E  Skin and butcher the %s" % str(c.cfg["name"]).to_lower())
+			_set_target({"key": "c%d" % cid, "kind": "harvest", "id": cid, "hold": _hold(1.5)}, "Press E  Skin and butcher the %s ($%d at Mae's)" % [str(c.cfg["name"]).to_lower(), c.loot_worth()])
 			return
+	# the water tower's ladder: E at the foot climbs up, E on the deck by the opening climbs down
+	if not climbing:
+		for lad in game.world.ladders:
+			var bot: Vector3 = lad["bottom"]
+			if Vector2(pos.x - bot.x, pos.z - bot.z).length() < 1.4 and absf(pos.y - bot.y) < 1.3:
+				_set_target({"key": "ladder_up", "kind": "ladder", "ladder": lad, "from": 0.0}, "E  Climb the ladder  (W up, S down)")
+				return
+			if pos.distance_to(lad["deck"]) < 1.3:
+				_set_target({"key": "ladder_down", "kind": "ladder", "ladder": lad, "from": 1.0}, "E  Climb down the ladder")
+				return
 	var inside := game.world.building_at(pos + Vector3.UP * 0.5)
+	# by a lit signal fire: rest there like in a cabin bed (sleep, or wait for the dark)
+	if inside == null and game.world.by_lit_fire(pos, 3.5):
+		var fopts: Array[String] = []
+		if game.can_wait_dark():
+			fopts.append("wait until dark")
+		if game.can_sleep():
+			fopts.append("sleep until morning")
+		_set_target({"key": "fire", "kind": "rest", "where": "fire"}, "E  Rest by the fire" + (": " + ", or ".join(fopts) if not fopts.is_empty() else ""))
+		return
 	# standing at the bed: rest wins over the crate beside it
 	if inside and inside.has_bed and inside.bed_world().distance_to(pos + Vector3.UP * 0.5) < 2.0:
 		var opts: Array[String] = []
@@ -1218,7 +1250,8 @@ func _do_interact() -> void:
 			if game.diff_id == "easy" or Profile.take_item("lamp_oil", 1):
 				game.request_beacon(int(target["id"]))
 		"workbench": game.hud.open_workbench()
-		"rest": game.hud.open_rest()
+		"rest": game.hud.open_rest(str(target.get("where", "bed")))
+		"ladder": _start_climb(target["ladder"], float(target["from"]))
 		"ignite":
 			game.request_ignite(game.fire.cells[int(target["id"])]["pos"])
 		"door": game.request_door(int(target["id"]))
@@ -1324,6 +1357,7 @@ func _black_out() -> void:
 	thirst = maxf(thirst, 40.0)
 	global_position = game.world.town_spawn + Vector3(rng.randf_range(-2, 2), 0.5, rng.randf_range(-2, 2))
 	velocity = Vector3.ZERO
+	climbing = false
 	_trail.clear()
 	game.hud.big_title("You blacked out", "Somebody dragged you back to Hollow Creek." + (" You lost $%d." % lost if lost > 0 else ""))
 	Profile.save_profile()
@@ -1377,6 +1411,7 @@ func unstick() -> String:
 	if to == Vector3.INF:
 		where = "town"
 		to = w.town_spawn
+	climbing = false   # off the ladder too, or the next frame would put you straight back on it
 	print("STUCK button at %s, chapter %d, day %d -> %s %s" % [str(here.snapped(Vector3.ONE * 0.01)), game.chapter, game.day, where, str(to.snapped(Vector3.ONE * 0.01))])
 	global_position = to + Vector3(0, 0.3, 0)
 	velocity = Vector3.ZERO
@@ -1457,6 +1492,44 @@ func _ways_out(p: Vector3) -> int:
 		if not test_move(Transform3D(global_basis, p + Vector3(0, 0.4, 0)), Vector3(cos(a), 0.0, sin(a)) * 1.5):
 			n += 1
 	return n
+
+
+func _start_climb(lad: Dictionary, from: float) -> void:
+	climbing = true
+	_ladder = lad
+	_climb_t = from
+	ads = false
+	aim_toggled = false
+	knock = Vector3.ZERO
+	_climb_step(0.0, Vector2.ZERO, false)
+
+
+## On the ladder: W climbs, S goes down, Space lets go. Off the top you step onto the deck, off the
+## bottom onto the ground. The body stays a hand's width out from the rungs.
+func _climb_step(delta: float, input: Vector2, act: bool) -> void:
+	var bot: Vector3 = _ladder["bottom"]
+	var top: Vector3 = _ladder["top"]
+	var out: Vector3 = _ladder["out"]
+	var length := maxf(bot.distance_to(top), 0.1)
+	_climb_t = clampf(_climb_t - input.y * CLIMB_SPEED * delta / length, 0.0, 1.0)
+	velocity = Vector3.ZERO
+	move_vel = Vector3.ZERO
+	knock = Vector3.ZERO   # a swipe taken on the ladder mustn't shove you off the deck when you step onto it
+	fall_speed = 0.0
+	global_position = bot.lerp(top, _climb_t) + out * 0.45
+	air_top_y = global_position.y
+	if _climb_t >= 1.0 and input.y < -0.1:
+		climbing = false
+		global_position = _ladder["deck"] + Vector3(0, 0.05, 0)
+		air_top_y = global_position.y
+		yaw = atan2(out.x, out.z)   # facing the tank, not the drop
+	elif _climb_t <= 0.0 and input.y > 0.1:
+		climbing = false
+		global_position = bot + out * 0.9 + Vector3(0, 0.05, 0)
+		air_top_y = global_position.y
+	elif act and Input.is_action_just_pressed("jump"):
+		climbing = false   # let go (a long drop hurts, like any fall)
+		knock = out * 2.0
 
 
 func _send_status() -> void:

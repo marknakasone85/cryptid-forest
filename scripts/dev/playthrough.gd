@@ -126,6 +126,8 @@ func _texts(n: Node) -> String:
 func _walk_to(p: Vector3) -> void:
 	me.global_position = p + Vector3(0, 0.4, 0)
 	me.velocity = Vector3.ZERO
+	me.fall_speed = 0.0               # a teleport isn't a fall
+	me.air_top_y = me.global_position.y
 	await _wait(0.5)
 
 
@@ -575,6 +577,243 @@ func _gun_range() -> void:
 		game.remove_creature(c2)
 
 
+## M opens the map (drawn from the valley itself), M closes it; the Tab menu's Weapon guide shows every
+## weapon with how many hits stop each creature; Hank's shop says what each gun is best for.
+func _map_and_guide() -> void:
+	var t0 := Time.get_ticks_usec()
+	await _key(KEY_M)
+	await _wait(0.4)
+	var built_ms := (Time.get_ticks_usec() - t0) / 1000.0
+	var mv = hud.map_view
+	_check(hud._open == "inventory" and hud.inv_tab == "map" and mv.is_visible_in_tree() and mv._tex != null \
+		and mv._tex.get_width() == game.world.terrain.n,
+		"M opens the map, drawn from the valley (%dx%d, ready in %d ms)" % [mv._tex.get_width() if mv._tex else 0, mv._tex.get_height() if mv._tex else 0, int(built_ms)])
+	var r: Rect2 = mv._map_rect()
+	_check(r.size.x >= 500.0 and r.has_point(mv._px(me.global_position)) and r.has_point(mv._px(game.world.town_center)),
+		"you and the town are on the map (%d px across)" % int(r.size.x))
+	await _key(KEY_M)
+	await _wait(0.4)
+	_check(hud._open == "", "M closes the map")
+	await _press("inventory")
+	await _wait(0.4)
+	_check(hud._open == "inventory" and hud.inv_tab == "pack", "Tab opens on the pack")
+	_click(hud.inv_panel, "Weapon guide")
+	await _wait(0.4)
+	var txt: String = _texts(hud.guide_box)
+	var cards := 0
+	for wid in GameData.WEAPON_ORDER:
+		if str(GameData.WEAPONS[wid]["name"]) in txt:
+			cards += 1
+	var rifle_bf: int = hud.shots_to_stop("rifle", "bigfoot")
+	var rifle_bf_head: int = hud.shots_to_stop("rifle", "bigfoot", true)
+	_check(hud.inv_tab == "guide" and cards == GameData.WEAPON_ORDER.size() and "Best for" in txt and rifle_bf_head < rifle_bf \
+		and hud.shots_to_stop("rifle", "deer") == 1 and hud.shots_to_stop("knife", "bear") > hud.shots_to_stop("shotgun", "bear"),
+		"the weapon guide shows all %d weapons and how many hits stop each creature (rifle on Bigfoot: %d, %d to the head)" % [cards, rifle_bf, rifle_bf_head])
+	_click(hud.inv_panel, "Map")
+	await _wait(0.3)
+	_check(hud.inv_tab == "map" and mv.is_visible_in_tree() and not hud.guide_box.is_visible_in_tree(), "the Map tab button shows the map")
+	hud.close_all()
+	await _wait(0.2)
+	hud.open_shop("gun_store")
+	await _wait(0.3)
+	var shop_txt: String = _texts(hud.shop_list)
+	_check("Best for:" in shop_txt and "to stop" in shop_txt, "Hank's shop says what each gun is best for and how many shots stop what")
+	hud.close_all()
+	await _wait(0.2)
+
+
+## Climb the water tower like a kid: E at the foot of the ladder, hold W to the top, step onto the deck,
+## lean on the railing (it holds), then E by the opening and hold S back down, unhurt.
+func _climb_tower() -> void:
+	if game.world.ladders.is_empty():
+		_check(false, "the water tower has a ladder to climb")
+		return
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	var lad: Dictionary = game.world.ladders[0]
+	var bot: Vector3 = lad["bottom"]
+	var out: Vector3 = lad["out"]
+	await _walk_to(bot + out * 1.0)
+	_look_at(lad["top"])
+	await _wait(0.4)
+	_check("Climb the ladder" in me.interact_text, "at the foot of the water tower's ladder, E says climb ('%s')" % me.interact_text)
+	await _press("interact")
+	await _wait(0.2)
+	var on := me.climbing
+	Input.action_press("move_forward")
+	var t := 0.0
+	while me.climbing and t < 8.0:
+		await _wait(0.1)
+		t += 0.1
+	Input.action_release("move_forward")
+	await _wait(0.6)
+	var deck: Vector3 = lad["deck"]
+	var up := me.global_position
+	_check(on and not me.climbing and me.is_on_floor() and up.y > deck.y - 0.3,
+		"held W up the ladder and stepped onto the tower's deck (%.1f m up, %.1f s)" % [up.y - bot.y, t])
+	# lean on the railing on the far side of the deck: it holds
+	var tower_c: Vector3 = deck - out * 2.65   # the tank's middle (the deck spot is 2.65 m out from it)
+	var round_pt := tower_c + (-out).rotated(Vector3.UP, PI * 0.5) * 2.65
+	me.global_position = Vector3(round_pt.x, up.y + 0.05, round_pt.z)
+	me.velocity = Vector3.ZERO
+	await _wait(0.3)
+	var edge_dir := (round_pt - tower_c)
+	edge_dir.y = 0.0
+	me.yaw = atan2(-edge_dir.x, -edge_dir.z)
+	Input.action_press("move_forward")
+	await _wait(1.5)
+	Input.action_release("move_forward")
+	await _wait(0.3)
+	_check(me.global_position.y > deck.y - 0.3 and Vector2(me.global_position.x - tower_c.x, me.global_position.z - tower_c.z).length() < 3.2,
+		"the railing round the deck holds you (still %.1f m up)" % (me.global_position.y - bot.y))
+	# the opening where the ladder comes up: walking at it from the deck doesn't drop you off
+	await _walk_to(deck)
+	me.yaw = atan2(-out.x, -out.z)   # facing out, over the ladder
+	Input.action_press("move_forward")
+	await _wait(1.2)
+	Input.action_release("move_forward")
+	await _wait(0.3)
+	_check(not me.climbing and me.global_position.y > deck.y - 0.3, "walking at the ladder's opening on the deck doesn't drop you off (%.1f m up)" % (me.global_position.y - bot.y))
+	# back down
+	await _walk_to(deck)
+	await _wait(0.4)
+	_check("Climb down" in me.interact_text, "by the opening on the deck, E says climb down ('%s')" % me.interact_text)
+	var hp0 := me.hp
+	godmode = false
+	await _press("interact")
+	await _wait(0.2)
+	Input.action_press("move_back")
+	t = 0.0
+	while me.climbing and t < 8.0:
+		await _wait(0.1)
+		t += 0.1
+	Input.action_release("move_back")
+	await _wait(0.6)
+	godmode = true
+	_check(not me.climbing and me.is_on_floor() and absf(me.global_position.y - bot.y) < 1.0 and me.hp >= hp0,
+		"held S back down the ladder to the ground, unhurt (%.1f m from the foot)" % Vector2(me.global_position.x - bot.x, me.global_position.z - bot.z).length())
+	# "I'm stuck" halfway up takes you off the ladder for good
+	await _walk_to(bot + out * 1.0)
+	await _wait(0.3)
+	await _press("interact")
+	Input.action_press("move_forward")
+	await _wait(1.0)
+	Input.action_release("move_forward")
+	var mid := me.climbing
+	me.unstick()
+	await _wait(0.5)
+	_check(mid and not me.climbing and me.is_on_floor(), "\"I'm stuck\" halfway up the ladder takes you off it (on the ground %s)" % str(me.is_on_floor()))
+
+
+## By a lit signal fire, E rests there like a cabin bed: the same Wait until dark / Sleep menu.
+func _rest_by_fire() -> void:
+	if game.world.beacons.is_empty():
+		return
+	var bc: Dictionary = game.world.beacons[0]
+	var was: bool = bc["lit"]
+	bc["lit"] = true
+	game.hour = 11.0
+	var p: Vector3 = bc["pos"]
+	await _walk_to(p + Vector3(2.2, 0, 0))
+	await _wait(0.5)
+	_check("Rest by the fire" in me.interact_text, "by a lit signal fire, E says rest ('%s')" % me.interact_text)
+	await _press("interact")
+	await _wait(0.5)
+	var role: String = hud.dlg_role.text if hud.dlg_role else ""
+	var opts := ""
+	for ch in (hud.dlg_node.get("choices", []) as Array):
+		opts += str(ch.get("text", "")) + " / "
+	_check(hud._open == "dialogue" and "signal fire" in role and "Wait until dark" in opts, "resting by the fire offers Wait until dark ('%s': %s)" % [role, opts])
+	# and the rest itself works out here (the lit fire counts like being indoors)
+	if hud._typing:
+		await _click_anywhere()
+		await _wait(0.2)
+	var picked := _click(hud.dlg_choices, "Wait until dark")
+	await _wait(1.5)
+	if hud._open != "":
+		hud.close_all()
+	_check(picked and game.hour >= game.NIGHT_START - 0.5, "waiting by the fire brings the dark (%.1f o'clock)" % game.hour)
+	game.hour = 11.0
+	bc["lit"] = was
+
+
+## A body with loot on it stays until it's taken, however far you go or however long it takes, and it
+## glows under a golden arrow that says what it's worth at Mae's. Only the oldest go when too many pile up.
+func _bodies_stay() -> void:
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	var home := me.global_position
+	var at := home + _lane_dir * 6.0
+	at.y = game.world.terrain.sample(at.x, at.z)
+	var cat: Creature = game.spawn_creature("bobcat", at)
+	if cat == null:
+		_check(false, "spawned a bobcat to leave a body")
+		return
+	var cid := cat.cid
+	cat.take_hit(99999.0, me.peer_id, false, _lane_dir)
+	await _wait(1.0)
+	var worth := cat.loot_worth()
+	var lbl: Label3D = cat._loot_mark.get_node_or_null("Worth") if cat._loot_mark else null
+	var lit_parts := 0
+	for mi in cat.model.find_children("*", "MeshInstance3D", true, false):
+		if (mi as MeshInstance3D).material_overlay != null:
+			lit_parts += 1
+	_check(cat._loot_mark != null and lit_parts > 0 and lbl != null and ("$%d" % worth) in lbl.text,
+		"a body with loot glows (%d parts) under an arrow that says what it's worth ('%s')" % [lit_parts, lbl.text.replace("\n", " / ") if lbl else "no label"])
+	await _walk_to(cat.global_position + _lane_dir * 1.2)
+	await _wait(0.4)
+	_check(("$%d" % worth) in me.interact_text, "standing at the body, the prompt says what it's worth ('%s')" % me.interact_text)
+	# walk far away, wait out the old 4-minute limit: still there
+	var away := Vector3.INF   # a real place on the map, well away (the edge of the world is no place to stand)
+	for loc in ["station", "farm", "wreck", "mine", "hiker_camp", "silas", "cabin_0", "cabin_3"]:
+		var lp: Vector3 = game.world.locations.get(loc, Vector3.INF)
+		if lp != Vector3.INF and Vector2(lp.x - at.x, lp.z - at.z).length() > 200.0:
+			away = lp
+			break
+	if away == Vector3.INF:
+		_check(false, "found a place 200 m from the body")
+		return
+	away.y = game.world.terrain.sample(away.x, away.z)
+	await _walk_to(away)
+	cat.dead_t = 400.0
+	game._spawn_tick()
+	await _wait(0.5)
+	_check(game.creatures.has(cid), "the body is still there after 6 minutes, with you %d m away" % int(Vector2(away.x - at.x, away.z - at.z).length()))
+	# lots of bodies: the oldest go, the newest stay
+	var heap: Array = []
+	var n_heap := game.MAX_BODIES + 2
+	for i in range(n_heap):
+		var sq: Creature = game.spawn_creature("squirrel", at + Vector3(randf_range(-3, 3), 0, randf_range(-3, 3)))
+		if sq:
+			sq.take_hit(99999.0, me.peer_id, false, Vector3.ZERO)
+			sq.dead_t = 10.0 + float(n_heap - i)   # the first ones are the oldest (set now: the game's own tick may run any time)
+			heap.append(sq.cid)
+	game._spawn_tick()
+	await _wait(0.3)
+	var left := 0
+	for cid2 in game.creatures:
+		var b: Creature = game.creatures[cid2]
+		if b.state == Creature.DEAD and b.has_loot():
+			left += 1
+	_check(left == game.MAX_BODIES and not game.creatures.has(cid) and not game.creatures.has(heap[0]) and game.creatures.has(heap[-1]),
+		"past %d bodies the oldest go first (%d left; heap %d; bobcat gone=%s, oldest squirrel gone=%s, newest there=%s)" \
+		% [game.MAX_BODIES, left, heap.size(), not game.creatures.has(cid), not game.creatures.has(heap[0]), game.creatures.has(heap[-1])])
+	# take one: the arrow goes, then the body (clear the rest away so E can only mean this one)
+	for c2 in game.creatures.keys():
+		if c2 != heap[-1]:
+			game.remove_creature(c2)
+	var last: Creature = game.creatures.get(heap[-1])
+	if last:
+		await _walk_to(last.global_position + _lane_dir * 0.8)
+		var furs := Profile.count("fur_squirrel")
+		await _tap_e_and_wait(2.5)
+		_check(Profile.count("fur_squirrel") > furs and (not game.creatures.has(heap[-1]) or last._loot_mark == null),
+			"skinning a body takes the loot and the arrow goes")
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	await _walk_to(home)
+
+
 ## Sniping the big ones: a rifle shot through the scope at the head of a wendigo or Bigfoot 40 m away,
 ## facing you, side-on or facing away (their bodies wrap round their heads, so the shot meets the body
 ## first), does HEAD_SHOT times the damage and says "HEAD SHOT!" in the scope. A chest or shoulder shot
@@ -742,6 +981,19 @@ func _range_lane() -> bool:
 					room.collision_mask = GameData.L_WORLD | GameData.L_DOOR
 					room.transform = Transform3D(Basis(), t + Vector3.UP * 2.2)
 					if not space.intersect_ray(qh).is_empty() or not space.intersect_shape(room, 1).is_empty():
+						ok = false
+						break
+					# and a body's width clear all the way there: a tree just off the middle of the lane once
+					# blocked a shot at a Bigfoot's shoulder
+					var sweep := PhysicsShapeQueryParameters3D.new()
+					var ball := SphereShape3D.new()
+					ball.radius = 0.65
+					sweep.shape = ball
+					sweep.collision_mask = GameData.L_WORLD | GameData.L_DOOR
+					sweep.exclude = [me.get_rid()]
+					sweep.transform = Transform3D(Basis(), base + Vector3.UP * 1.9)
+					sweep.motion = (t + Vector3.UP * 1.9) - (base + Vector3.UP * 1.9)
+					if not space.intersect_shape(sweep, 1).is_empty() or space.cast_motion(sweep)[0] < 1.0:
 						ok = false
 						break
 			if ok:
@@ -936,9 +1188,9 @@ func _rest_and_money() -> void:
 	# Mae buys everything from the woods with one click
 	Profile.add_item("pelt_bobcat", 1)
 	Profile.add_item("fur_squirrel", 2)
-	var worth := int(GameData.ITEMS["pelt_bobcat"]["sell"]) + 2 * int(GameData.ITEMS["fur_squirrel"]["sell"])
+	var worth := 0   # everything from the woods the robot carries now (earlier checks skin things too)
 	for k in Profile.items.keys():
-		if bool(GameData.ITEMS.get(str(k), {}).get("trophy", false)) and str(k) != "pelt_bobcat" and str(k) != "fur_squirrel":
+		if bool(GameData.ITEMS.get(str(k), {}).get("trophy", false)):
 			worth += Profile.count(str(k)) * int(GameData.ITEMS[str(k)]["sell"])
 	var m1 := Profile.money
 	hud.open_shop("trading_post")
@@ -984,6 +1236,7 @@ func _features() -> void:
 	await _key(KEY_TAB)
 	await _wait(0.4)
 	_check(hud._open == "", "Tab closes the pack")
+	await _map_and_guide()
 	# flashlight
 	var fl := me.flashlight_on
 	await _press("flashlight")
@@ -1042,6 +1295,9 @@ func _features() -> void:
 	await _wait(0.4)
 	_check(zoomed and not me.ads, "Q zooms in and a right click zooms out again (no holding needed)")
 	await _gun_range()
+	await _bodies_stay()
+	await _climb_tower()
+	await _rest_by_fire()
 	await _cross_bridge()
 	await _walk_into_station()
 	# selling at Mae's
@@ -1171,8 +1427,10 @@ func _stuck_scan(ahead: float, behind: float, wide: float, step: float, label: S
 				var hit := space.intersect_ray(q)
 				if hit.is_empty():
 					break
-				floors.append(hit["position"])
 				top = float(hit["position"].y) - 0.05
+				if w.train.is_ancestor_of(hit["collider"]):
+					continue   # up on the train: nobody can climb onto it (only the scripted ride puts you there)
+				floors.append(hit["position"])
 			for foot in floors:
 				shape.transform = Transform3D(Basis(), foot + Vector3(0, 0.95, 0))
 				if not space.intersect_shape(shape, 1).is_empty():

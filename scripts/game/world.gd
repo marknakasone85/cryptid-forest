@@ -11,6 +11,7 @@ var rng := RandomNumberGenerator.new()
 var buildings: Array = []
 var beacons: Array = []          # {pos, node, fire, lit}
 var locations := {}              # name -> Vector3
+var ladders: Array = []          # {bottom, top, deck, out}: ladders players can climb (the water tower's)
 var town_center := Vector3.ZERO
 var bush_grid := {}              # Vector2i -> Array[[Vector2, radius]]  (radius 0 once burnt)
 var bush_cells: Array = []       # fuel for brush fires: {pos, r, chunk, idx, entry}
@@ -362,6 +363,12 @@ func _build_station() -> void:
 		tinfo = _P.water_tower(tower)
 	else:
 		_placeholder(tower, Vector3(4, 10, 4), Vector3(0, 5, 0), Color(0.3, 0.22, 0.15))
+	if tinfo.has("ladder_bottom"):   # players climb the ladder to the deck (Player._climb_step)
+		var lb := tower.to_global(tinfo["ladder_bottom"])
+		lb.y = terrain.sample(lb.x, lb.z)
+		ladders.append({"bottom": lb, "top": tower.to_global(tinfo["ladder_top"]), "deck": tower.to_global(tinfo["deck"]),
+			"out": (tower.global_basis * Vector3(tinfo["ladder_out"])).normalized()})
+		locations["tower_deck"] = tower.to_global(tinfo["deck"])
 	var spout := tower.to_global(tinfo.get("spout", Vector3(3.0, 4.0, 0)))
 	locations["water_spout"] = _ground_at(tower.global_position.lerp(spout, 0.55))
 	locations["tower_top"] = tower.to_global(tinfo.get("top", Vector3(0, 10.5, 0)))
@@ -1471,6 +1478,14 @@ func in_bush(p: Vector3) -> bool:
 				for b in bush_grid[k]:
 					if p2.distance_to(b[0]) < float(b[1]):
 						return true
+	return false
+
+
+## Close to a signal fire that's burning (you can rest there).
+func by_lit_fire(p: Vector3, r: float) -> bool:
+	for bc in beacons:
+		if bool(bc["lit"]) and Vector2(p.x - bc["pos"].x, p.z - bc["pos"].z).length() < r and absf(p.y - bc["pos"].y) < 4.0:
+			return true
 	return false
 
 

@@ -48,12 +48,13 @@ Each player's character (level, skills, money, gear, inventory) is saved on thei
 | 1-8, mouse wheel | Weapons. Each one always has the same number, shown under its picture at the top right: 1 knife, 2 hatchet, 3 spear, 4 torch, 5 revolver, 6 shotgun, 7 rifle, 8 bow. The wheel goes through the ones you own |
 | F | Flashlight (swaps in a fresh battery when it's dead) |
 | N | Night-vision goggles, if you bought them ($200 at Hank's): a green view that sees in the dark, no light needed |
-| E | Interact: talk, open doors, search, skin a kill, sleep in a bed, drink from the creek, revive a friend, load the train. Tap it once: the bar fills by itself while you stay close |
+| E | Interact: talk, open doors, search, skin a kill, sleep in a bed or by a lit signal fire, climb the water tower's ladder, drink from the creek, revive a friend, load the train. Tap it once: the bar fills by itself while you stay close |
 | G | Throw a road flare (fire: monsters keep away) |
 | V | Throw a molotov (sets monsters and dry brush alight) |
 | T | Throw a rock (a noise that draws monsters away from you) |
 | H | Quick heal (bandage or first-aid kit) |
-| Tab / I | Pack: inventory, gear, skills |
+| Tab / I | Pack: inventory, gear, skills. Tabs along the top for the Map and the Weapon guide |
+| M | Map: the whole valley, where you are, your friends, NEXT, signal fires, and bodies still to skin |
 | Esc | Menu |
 
 ## Difficulty
@@ -89,9 +90,18 @@ and ride the last train out while the monsters chase it to the tunnel. Each chap
   Green: easy for your level. Yellow: a fair fight. Red: run, or use fire.
 - **No waiting around:** in a cabin, walk to the bed and press **E**. In the daytime pick **Wait until
   dark** (the monsters come out at night); in the evening (Easy: from noon) pick **Sleep until morning**
-  to skip the night and heal up. After waiting for the dark you can sleep from 10 at night. With friends, everyone has to be indoors first.
+  to skip the night and heal up. After waiting for the dark you can sleep from 10 at night. You can also rest by any
+  signal fire you've lit. With friends, everyone has to be indoors or by a lit fire first.
 - Just walking up to someone and pressing **E** completes "talk to" goals; click anywhere or press Space to
   read on.
+- **The Map** (press **M**) shows the whole valley: you, your friends, the NEXT goal, the signal fires and
+  every place in the story.
+- **Nothing you hunt goes to waste:** a body you haven't skinned waits for you with a golden arrow over it
+  saying what it's worth at Mae's (and a gold dot on the map), even if you go away for a while.
+- **Which weapon for what?** Tab > **Weapon guide** shows each weapon's damage, range, speed and noise, and
+  how many hits stop each creature today. Hank's shop says what each gun is best for.
+- **The water tower** by the station has a ladder: press **E** at the bottom and hold **W** to climb to the
+  deck, a safe lookout for sniping.
 - **Stuck?** Press **Esc** and click **I'm stuck!** It moves you a few steps to open ground you can walk
   from. Indoors it keeps you inside. Only if there's nowhere open nearby does it take you back to where you
   were walking, or to town. Nothing is lost.

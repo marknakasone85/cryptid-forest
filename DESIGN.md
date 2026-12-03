@@ -303,7 +303,32 @@ night, and guns were too hard to buy because nothing said how to get money.
     clear line to head height and room for a Bigfoot at 40 m, and a failed sniping shot names what the
     line of sight meets first.
 
-### v0.6 — "Real and Raw" (planned 2026-12-02, from the user's requests in order)
+### v0.6 — "Map, loot and lookout" (done 2026-12-02)
+Shipped first so the kids get them sooner (items 1-3, 9 and 10 below). Notes:
+- **Bodies:** each unskinned body glows (a pulsing golden rim, `material_overlay`) under a spinning golden
+  arrow and a label, "Bobcat / $53 at Mae's", seen through trees. The "press E" prompt shows the worth
+  too. A body waits up to 30 minutes (16 at most, oldest out first). One out of reach (on a roof, the water
+  tank) goes after 4 minutes as before. Unskinned bodies don't stop new deer coming (the prey count skips them).
+- **Map (M, or Tab > Map):** `scripts/game/map_view.gd` draws the terrain grid (one pixel per 2 m), shaded
+  from the north-west, with the river, clearings, roads, railway, footbridge, buildings (cabins with beds
+  lighter), signal fires (orange once lit), places, gold dots for bodies to skin, NEXT with its distance,
+  friends, and an arrow for you. It's preloaded (exports can miss new class names). The chapter's goals in
+  the top-left corner now hide behind the wide panels.
+- **Weapon guide (Tab > Weapon guide, and in the shops):** bars for damage, range, speed, magazine and
+  reload, and noise. Hits to stop each creature today (monster HP grows each day and with more players;
+  animals don't), with head shots for single-bullet guns and the bow (not the shotgun's spread). For the
+  torch it counts the burning (Creature.ignite: 4 s at 16/s, the wendigo 6 s at double). Plus "best for".
+- **Rest by a lit signal fire:** E there opens the bed's rest menu ("By the signal fire"). With friends,
+  everyone must be indoors or within 8 m of a lit fire.
+- **Water tower:** the deck is 6.2 m across (a 0.9 m walkway round the tank) with a solid railing all round.
+  An invisible bar spans the ladder opening, so you only go up and down by E. Climbing is scripted (W up,
+  S down, Space lets go, no weapons). You arrive facing the tank. Boarding the train, blacking out and
+  "I'm stuck" all take you off the ladder. Monsters can't reach the deck (it's above `REACH_UP`).
+- The review caught: being stuck "climbing" through the whole train ride, bodies out of reach staying
+  forever, bodies blocking deer spawns, walking off the ladder opening, a monster's knock carried off the
+  ladder, Space letting go with a menu open, and torch numbers 3 times too low.
+
+### v0.6 plan — "Real and Raw" (planned 2026-12-02, from the user's requests in order; 1-3, 9, 10 done in v0.6)
 1. **Bodies stay until looted** ("it's hard at night because if they go away you lose the harvest"). A
    body that hasn't been skinned survives the 4-minute timer, being far away (190 m), dawn despawns and
    sieges. It glows, with a bouncing arrow and a label ("Deer hide: $25 at Mae's, press E"). Only the

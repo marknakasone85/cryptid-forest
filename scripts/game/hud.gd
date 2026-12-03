@@ -7,6 +7,7 @@ extends CanvasLayer
 ## The HUD only talks to the game through a small contract (see setup()). Every read of the game or
 ## the local player is null-safe, so a missing field shows a default instead of crashing.
 
+const MAP_VIEW := preload("res://scripts/game/map_view.gd")   # preloaded: exported builds can miss class names
 const ACCENT := Color(0.95, 0.7, 0.3)
 const TEXT := Color(0.92, 0.9, 0.85)
 const DIM := Color(0.6, 0.58, 0.55)
@@ -115,6 +116,14 @@ var inv_panel: PanelContainer
 var inv_items: VBoxContainer
 var inv_gear: VBoxContainer
 var inv_char: VBoxContainer
+var inv_tab := "pack"              # which tab of the Tab menu shows: "pack", "map" or "guide"
+var _inv_title: Label
+var _inv_cols: Control
+var _map_box: Control
+var map_view: Control          # the map (scripts/game/map_view.gd)
+var guide_box: VBoxContainer       # the weapon guide (filled by _rebuild_guide)
+var _guide_scroll: Control
+var _tab_btns := {}
 var pause_panel: PanelContainer
 var _pause_note: Label
 var _leave_btn: Button
@@ -152,6 +161,7 @@ func close_all() -> void:
 	_typing = false
 	if msg_box:
 		msg_box.visible = true
+	_show_quest(true)
 	_closed_at = Time.get_ticks_msec()
 	get_tree().paused = false
 	if was == "pause":
@@ -224,7 +234,7 @@ func rest_fade(mode: String) -> void:
 
 
 ## The bed menu: wait until dark (to hunt) or sleep until morning. Uses the dialogue panel.
-func open_rest() -> void:
+func open_rest(where: String = "bed") -> void:
 	if game == null:
 		return
 	var h: float = float(game.get("hour"))
@@ -245,7 +255,7 @@ func open_rest() -> void:
 	dlg_node = {"choices": choices}
 	dlg_name.text = "Rest"
 	dlg_name.add_theme_color_override("font_color", ACCENT)
-	dlg_role.text = "Cabin bed"
+	dlg_role.text = "By the signal fire" if where == "fire" else "Cabin bed"
 	dlg_text.text = text
 	dlg_text.visible_characters = 0
 	_type_chars = 0.0
@@ -300,8 +310,37 @@ func toggle_inventory() -> void:
 		return
 	if _open != "":
 		return
+	inv_tab = "pack"
 	_set_open("inventory")
 	_rebuild_inventory()
+
+
+## M: the map, straight away (and M again closes it).
+func toggle_map() -> void:
+	if _open == "inventory" and inv_tab == "map":
+		close_all()
+		return
+	if _open != "" and _open != "inventory":
+		return
+	inv_tab = "map"
+	if _open == "":
+		_set_open("inventory")
+	_rebuild_inventory()
+
+
+## Shows one tab of the Tab menu: the pack and character, the map, or the weapon guide.
+func show_inv_tab(tab: String) -> void:
+	inv_tab = tab
+	_inv_cols.visible = tab == "pack"
+	_map_box.visible = tab == "map"
+	_guide_scroll.visible = tab == "guide"
+	_inv_title.text = {"pack": "PACK & CHARACTER", "map": "MAP", "guide": "WEAPON GUIDE"}.get(tab, "PACK")
+	for k in _tab_btns:
+		(_tab_btns[k] as Button).disabled = k == tab   # the tab you're on is greyed out
+	if tab == "map":
+		map_view.open(game)
+	elif tab == "guide" and has_method("_rebuild_guide"):
+		call("_rebuild_guide")
 
 
 func toggle_pause() -> void:
@@ -1067,12 +1106,53 @@ func _build_inventory() -> void:
 	var v := _vbox(10)
 	inv_panel.add_child(v)
 	var head := _hbox()
-	var t := _label("PACK & CHARACTER", 28, ACCENT, false)
-	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(t)
+	_inv_title = _label("PACK & CHARACTER", 28, ACCENT, false)
+	_inv_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_inv_title)
+	for tab: Array in [["pack", "Pack"], ["map", "Map  (M)"], ["guide", "Weapon guide"]]:
+		var tb := _button(str(tab[1]), show_inv_tab.bind(str(tab[0])), true, 130)
+		_tab_btns[str(tab[0])] = tb
+		head.add_child(tb)
 	head.add_child(_button("Close  (Tab)", close_all, true, 140))
 	v.add_child(head)
+	# the map: drawn from the valley itself, with a key beside it
+	var mb := _hbox(18)
+	_map_box = mb
+	v.add_child(mb)
+	map_view = MAP_VIEW.new()
+	map_view.custom_minimum_size = Vector2(600, 600)
+	mb.add_child(map_view)
+	var key := _vbox(8)
+	mb.add_child(key)
+	key.add_child(_label("KEY", 20, ACCENT, false))
+	for line: Array in [["You (the arrow points the way you face)", Color(1, 1, 1), "arrow"], ["Your friends", Color(0.45, 0.75, 1.0), "dot"],
+			["NEXT: where to go, and how far", Color(1.0, 0.82, 0.25), "dot"], ["A body to skin (money at Mae's)", Color(1.0, 0.82, 0.25), "dot"],
+			["Signal fire (orange once it's lit)", Color(1.0, 0.55, 0.15), "dot"], ["Cabin with a bed (rest here)", Color(0.62, 0.4, 0.24), "box"],
+			["Other building", Color(0.45, 0.3, 0.2), "box"], ["Railway", Color(0.55, 0.5, 0.45), "line"], ["Road", Color(0.78, 0.68, 0.48), "line"],
+			["River", Color(0.22, 0.42, 0.6), "line"]]:
+		var row := _hbox(10)
+		var sw := _KeySwatch.new()
+		sw.col = line[1]
+		sw.shape = str(line[2])
+		sw.custom_minimum_size = Vector2(22, 22)
+		row.add_child(sw)
+		row.add_child(_label(str(line[0]), 16, TEXT, false))
+		key.add_child(row)
+	var tip := _label("North is up, like the compass. M opens and closes the map.", 14, DIM, false)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip.custom_minimum_size = Vector2(380, 0)
+	key.add_child(tip)
+	# the weapon guide
+	var gs := ScrollContainer.new()
+	gs.custom_minimum_size = Vector2(1220, 600)
+	gs.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(gs)
+	_guide_scroll = gs
+	guide_box = _vbox(10)
+	guide_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gs.add_child(guide_box)
 	var cols := _hbox(18)
+	_inv_cols = cols
 	v.add_child(cols)
 	var lists: Array = []
 	for i in range(3):
@@ -1105,7 +1185,7 @@ func _build_pause() -> void:
 	for line in [["W A S D", "Move"], ["Mouse", "Look"], ["Shift", "Sprint"], ["C", "Crouch / sneak (hide in bushes)"],
 			["Space", "Jump"], ["Left click", "Shoot / swing (hold for bow)"], ["Right click / Q", "Aim (the rifle: its scope). Click again to stop"],
 			["R", "Reload"], ["1-8, wheel", "Switch weapon (its number is under its picture, top right)"], ["F", "Flashlight"], ["N", "Night-vision goggles"], ["E", "Talk, open, search, skin, drink, revive"],
-			["G", "Throw flare"], ["V", "Throw molotov"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["Tab", "Pack, gear and skills"], ["Esc", "This menu"]]:
+			["G", "Throw flare"], ["V", "Throw molotov"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["Tab", "Pack, gear, skills, weapon guide"], ["M", "Map"], ["Esc", "This menu"]]:
 		var row := _hbox(10)
 		var k := _label(str(line[0]), 15, ACCENT, false)
 		k.custom_minimum_size = Vector2(110, 0)
@@ -1307,12 +1387,19 @@ func _hide_panels() -> void:
 			(pnl as Control).visible = false
 
 
+func _show_quest(on: bool) -> void:
+	for n: Control in [chapter_label, obj_box, next_label]:
+		if n:
+			n.modulate.a = 1.0 if on else 0.0
+
+
 func _set_open(which: String) -> void:
 	_hide_panels()
 	_open = which
 	_opened_at = Time.get_ticks_msec()
 	if msg_box:
 		msg_box.visible = which == "dialogue"   # the wide panels would sit on top of the messages
+	_show_quest(which == "" or which == "dialogue")   # and the chapter's goals in the corner would show through them
 	match which:
 		"dialogue":
 			dlg_panel.visible = true
@@ -1356,6 +1443,9 @@ func _input(event: InputEvent) -> void:
 		"inventory":
 			if event.is_action_pressed("inventory"):
 				close_all()
+				get_viewport().set_input_as_handled()
+			elif event.is_action_pressed("map"):
+				toggle_map()
 				get_viewport().set_input_as_handled()
 		"shop", "workbench":
 			if event.is_action_pressed("interact") or event.is_action_pressed("inventory"):
@@ -1942,6 +2032,13 @@ func _rebuild_shop() -> void:
 				not owned and Profile.money >= price, _buy_weapon.bind(str(wid), price))
 			r.tooltip_text = str(w.get("desc", ""))
 			shop_list.add_child(_label("      " + str(w.get("desc", "")), 13, DIM, false))
+			var best := _label("      Best for: " + str(BEST_FOR.get(wid, "")), 13, Color(0.85, 0.78, 0.55), false)
+			best.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			best.custom_minimum_size = Vector2(560, 0)
+			shop_list.add_child(best)
+			shop_list.add_child(_label("      " + _stop_summary(str(wid)), 13, Color(0.75, 0.85, 0.7), false))
+		if not weps.is_empty():
+			shop_list.add_child(_label("Every weapon, side by side: Tab > Weapon guide.", 13, DIM, false))
 		var gear: Array = shop.get("gear", [])
 		if not gear.is_empty():
 			_header(shop_list, "GEAR")
@@ -2200,6 +2297,7 @@ func _weapon_key_tip(wid: String) -> void:
 
 # ================================================================ inventory / character
 func _rebuild_inventory() -> void:
+	show_inv_tab(inv_tab)
 	_clear(inv_items)
 	_clear(inv_gear)
 	_clear(inv_char)
@@ -2303,3 +2401,175 @@ func _add_skill(sid: String) -> void:
 		_refresh_player()
 		Sfx.play("coin", -4.0, 1.2)
 	_dirty = true
+
+
+# ================================================================ weapon guide
+## What each weapon is best for, in plain words (the weapon guide and the shops).
+const BEST_FOR := {
+	"knife": "Skinning, and squirrels up close. Quiet. Only a last resort against anything bigger.",
+	"hatchet": "Small biters up close: bobcats, dwarfs and fairies. Quiet, and it never needs ammo.",
+	"spear": "Keeping teeth at arm's length: bobcats and dwarfs. Quiet, and it never needs ammo.",
+	"torch": "Fire! Wisps and the wendigo fear it, and every hit sets monsters burning. Fire hurts the wendigo about three times as much.",
+	"revolver": "Everything at short to middle range: deer, bobcats, dwarfs and greys. Fires fast.",
+	"shotgun": "Close-up danger: bears, packs of dwarfs and greys, anything charging at you. Weak past 20 m.",
+	"rifle": "Sniping the big ones from far away: Bigfoot, the wendigo, bears and the Mothman. Aim for the head. Slow and very loud.",
+	"bow": "Quiet hunting: deer don't hear you coming and it won't wake the night. Hold to draw.",
+}
+const GUIDE_CREATURES := {"squirrel": "Squirrel", "deer": "Deer", "bobcat": "Bobcat", "bear": "Bear", "fairy": "Wisp fairy",
+	"dwarf": "Dwarf", "grey": "Grey visitor", "wendigo": "Wendigo", "bigfoot": "Bigfoot", "mothman": "Mothman"}
+
+
+## One hit's damage with this weapon, now: all of a shotgun's pellets up close and your Marksman skill.
+## (The torch's fire comes on top: see shots_to_stop.)
+func _hit_damage(wid: String, _kind: String = "") -> float:
+	var w: Dictionary = GameData.WEAPONS[wid]
+	return float(w["damage"]) * float(w.get("pellets", 1)) * (1.0 + 0.12 * Profile.skill_rank("marksman"))
+
+
+## How many hits stop a creature with a weapon today: its health now (monsters get tougher each day and
+## with more players; animals don't) over one hit. A head shot does HEAD_SHOT times as much. A torch hit
+## also sets it burning (Creature.ignite: 4 s at BURN_DPS_CREATURE, the wendigo 6 s at double), and each
+## hit keeps the fire going rather than starting a second one.
+func shots_to_stop(wid: String, kind: String, head: bool = false) -> int:
+	var animal := ["squirrel", "deer", "bobcat", "bear"].has(kind)
+	var hp := float(GameData.CREATURES[kind]["hp"]) * (1.0 if animal else float(_gget("hp_scale", 1.0)))
+	var dmg := _hit_damage(wid, kind) * (GameData.HEAD_SHOT if head else 1.0)
+	if wid == "torch":
+		var wen := kind == "wendigo"
+		var dps := GameData.BURN_DPS_CREATURE * (2.0 if wen else 1.0)
+		var secs := 4.0 * (1.5 if wen else 1.0)
+		var rate := float(GameData.WEAPONS["torch"]["rate"])
+		for k in range(1, 99):
+			if k * dmg + dps * (secs + (k - 1) * rate) >= hp:
+				return k
+		return 99
+	return maxi(1, ceili(hp / maxf(dmg, 0.01)))
+
+
+## Head-shot counts make sense for one bullet or arrow; a shotgun's pellets spread over the whole body.
+func _shows_heads(wid: String) -> bool:
+	return str(GameData.WEAPONS[wid]["kind"]) in ["gun", "bow"] and int(GameData.WEAPONS[wid].get("pellets", 1)) == 1
+
+
+## "Shots to stop: deer 2, bear 7, Bigfoot 13 (5 to the head)" for a shop row.
+func _stop_summary(wid: String) -> String:
+	var gun := _shows_heads(wid)
+	var parts: Array[String] = []
+	for kind in ["deer", "bear", "wendigo", "bigfoot"]:
+		var t := "%s %d" % [str(GUIDE_CREATURES[kind]).to_lower() if kind != "bigfoot" else "Bigfoot", shots_to_stop(wid, kind)]
+		if gun:
+			t += " (%d to the head)" % shots_to_stop(wid, kind, true)
+		parts.append(t)
+	return ("Shots" if gun else "Hits") + " to stop: " + ", ".join(parts)
+
+
+func _rebuild_guide() -> void:
+	_clear(guide_box)
+	var diff_name := str((GameData.DIFFICULTIES.get(str(_gget("diff_id", "normal")), {}) as Dictionary).get("name", "Normal"))
+	var pl = _gget("players", {})
+	var n_players: int = (pl as Dictionary).size() if pl is Dictionary else 1
+	var intro := _label("How many hits stop each creature today (%s, day %d%s). Monsters get tougher each day and with more friends; animals don't. A head shot with a gun or the bow does %dx the damage." \
+		% [diff_name, int(_gget("day", 1)), ", %d players" % n_players if n_players > 1 else "", int(GameData.HEAD_SHOT)], 15, DIM, false)
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.custom_minimum_size = Vector2(1180, 0)
+	guide_box.add_child(intro)
+	var top_dmg := 0.0
+	var top_speed := 0.0
+	for wid in GameData.WEAPON_ORDER:
+		top_dmg = maxf(top_dmg, _hit_damage(str(wid)))
+		top_speed = maxf(top_speed, 1.0 / float(GameData.WEAPONS[wid]["rate"]))
+	for wid in GameData.WEAPON_ORDER:
+		var w: Dictionary = GameData.WEAPONS[wid]
+		var gun := str(w["kind"]) in ["gun", "bow"]
+		var heads := _shows_heads(str(wid))
+		var card := _hbox(24)
+		guide_box.add_child(card)
+		var left := _vbox(5)
+		left.custom_minimum_size = Vector2(640, 0)
+		card.add_child(left)
+		var title := _hbox(12)
+		title.add_child(_label("%d  %s" % [GameData.weapon_key(str(wid)), str(w["name"])], 21, ACCENT, false))
+		var where := "You have it" if Profile.weapons.has(wid) else _where_to_get(str(wid))
+		title.add_child(_label(where, 15, GOOD if Profile.weapons.has(wid) else DIM, false))
+		left.add_child(title)
+		var best := _label("Best for: " + str(BEST_FOR.get(wid, "")), 15, Color(0.85, 0.78, 0.55), false)
+		best.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		best.custom_minimum_size = Vector2(620, 0)
+		left.add_child(best)
+		left.add_child(_stat_row("Damage", _hit_damage(str(wid)) / top_dmg, "%d a hit%s" % [int(_hit_damage(str(wid))), " (all pellets, up close)" if wid == "shotgun" else (", and it burns" if wid == "torch" else "")], Color(0.9, 0.45, 0.35)))
+		left.add_child(_stat_row("Range", float(w["range"]) / 250.0, "%d m" % int(w["range"]), Color(0.45, 0.7, 0.95)))
+		left.add_child(_stat_row("Speed", (1.0 / float(w["rate"])) / top_speed, "%.1f a second" % (1.0 / float(w["rate"])), Color(0.55, 0.85, 0.45)))
+		if gun:
+			left.add_child(_stat_row("Holds", float(w.get("mag", 1)) / 6.0, "%d, reload %s" % [int(w.get("mag", 1)), "one at a time" if bool(w.get("reload_each", false)) else ("%.1f s" % float(w.get("reload", 0.0)) if float(w.get("reload", 0.0)) > 0.0 else "instant")], Color(0.8, 0.75, 0.5)))
+		left.add_child(_stat_row("Noise", float(w["noise"]) / 95.0, "monsters hear it %d m away" % int(w["noise"]), Color(0.95, 0.55, 0.25)))
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 18)
+		grid.add_theme_constant_override("v_separation", 2)
+		card.add_child(grid)
+		grid.add_child(_label("To stop a...", 14, DIM, false))
+		grid.add_child(_label("hits" + (" (to the head)" if heads else (" (up close)" if wid == "shotgun" else "")), 14, DIM, false))
+		for kind in GUIDE_CREATURES:
+			grid.add_child(_label(str(GUIDE_CREATURES[kind]), 15, TEXT, false))
+			var n := shots_to_stop(str(wid), str(kind))
+			var t := "%d" % n
+			if heads:
+				t += "   (%d)" % shots_to_stop(str(wid), str(kind), true)
+			var col := GOOD if n <= 2 else (TEXT if n <= 5 else (ACCENT if n <= 10 else BAD))
+			grid.add_child(_label(t, 15, col, false))
+		var sep := HSeparator.new()
+		guide_box.add_child(sep)
+
+
+func _where_to_get(wid: String) -> String:
+	for sid in GameData.SHOPS:
+		if (GameData.SHOPS[sid].get("weapons", []) as Array).has(wid):
+			return "%s, $%d" % ["Hank's" if sid == "gun_store" else "Mae's", int(GameData.WEAPONS[wid]["price"])] + (", or make one at a workbench" if wid == "bow" else "")
+	return "Make one at a workbench"
+
+
+func _stat_row(name: String, frac: float, text: String, col: Color) -> HBoxContainer:
+	var row := _hbox(10)
+	var l := _label(name, 15, TEXT, false)
+	l.custom_minimum_size = Vector2(70, 0)
+	row.add_child(l)
+	var bar := _StatBar.new()
+	bar.frac = clampf(frac, 0.03, 1.0)
+	bar.col = col
+	bar.custom_minimum_size = Vector2(200, 16)
+	row.add_child(bar)
+	row.add_child(_label(text, 14, DIM, false))
+	return row
+
+
+## A simple filled bar for the weapon guide.
+class _StatBar extends Control:
+	var frac := 0.5
+	var col := Color.WHITE
+
+	func _draw() -> void:
+		var r := Rect2(Vector2(0, size.y * 0.2), Vector2(size.x, size.y * 0.6))
+		draw_rect(r, Color(0, 0, 0, 0.5))
+		draw_rect(Rect2(r.position, Vector2(r.size.x * frac, r.size.y)), col)
+		draw_rect(r, Color(0, 0, 0, 0.8), false, 1.0)
+
+
+## A little picture for the map's key: the arrow, a dot, a box or a line, in the map's own colours.
+class _KeySwatch extends Control:
+	var col := Color.WHITE
+	var shape := "dot"
+
+	func _draw() -> void:
+		var c := size * 0.5
+		match shape:
+			"arrow":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -10), c + Vector2(8, 8), c + Vector2(0, 4), c + Vector2(-8, 8)]), Color(0, 0, 0))
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(6, 6), c + Vector2(0, 3), c + Vector2(-6, 6)]), col)
+			"dot":
+				draw_circle(c, 7.0, Color(0, 0, 0, 0.8))
+				draw_circle(c, 5.5, col)
+			"box":
+				draw_rect(Rect2(c - Vector2(8, 6), Vector2(16, 12)), col)
+				draw_rect(Rect2(c - Vector2(8, 6), Vector2(16, 12)), Color(0, 0, 0), false, 1.0)
+			"line":
+				draw_line(c - Vector2(10, 0), c + Vector2(10, 0), col, 4.0)

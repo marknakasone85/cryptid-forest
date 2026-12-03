@@ -78,6 +78,7 @@ func _setup_inputs() -> void:
 	_add_key("throw_rock", [KEY_T])
 	_add_key("throw_molotov", [KEY_V])
 	_add_key("inventory", [KEY_TAB, KEY_I])
+	_add_key("map", [KEY_M])
 	_add_key("slot_1", [KEY_1])
 	_add_key("slot_2", [KEY_2])
 	_add_key("slot_3", [KEY_3])

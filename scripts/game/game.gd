@@ -72,6 +72,7 @@ var _siege_wave := 0.0
 var _t_siege := 0.0
 var _siege_near := false     # someone is at the farm while the siege is on (it pauses otherwise)
 var ride_on := false         # the train is running
+const MAX_BODIES := 16        # bodies with loot on them stay until taken; past this many, the oldest go
 var ride_t := 0.0            # seconds since the whistle
 var ride_len := 0.0          # metres the engine's nose travels before the end
 var _ride_spawn := 3.0
@@ -152,11 +153,16 @@ func _ready() -> void:
 		get_tree().create_timer(float(Settings.arg("test-return")), true).timeout.connect(func() -> void: Net.return_to_lobby())
 	if Settings.has_arg("open-pause"):
 		get_tree().create_timer(float(Settings.arg("open-pause")), true).timeout.connect(func() -> void: hud.toggle_pause())
-	if Settings.has_arg("open-panel"):   # screenshots of a menu: shop:gun_store, shop:trading_post, rest
+	if Settings.has_arg("open-panel"):   # screenshots of a menu: shop:gun_store, shop:trading_post, rest, map, guide
 		get_tree().create_timer(4.0, true).timeout.connect(func() -> void:
 			var what := Settings.arg("open-panel")
 			if what.begins_with("shop:"):
 				hud.open_shop(what.substr(5))
+			elif what == "map":
+				hud.toggle_map()
+			elif what == "guide":
+				hud.toggle_inventory()
+				hud.show_inv_tab("guide")
 			else:
 				hud.open_rest())
 	if Settings.has_arg("probe"):
@@ -577,8 +583,8 @@ func _rest_req(mode: String) -> void:
 		return
 	for pid in players:
 		var p: Player = players[pid]
-		if not p.downed and world.building_at(p.global_position + Vector3.UP * 0.5) == null:
-			_sleep_msg.rpc_id(who, "Everyone has to be inside first. %s is still outside." % p.player_name)
+		if not p.downed and world.building_at(p.global_position + Vector3.UP * 0.5) == null and not world.by_lit_fire(p.global_position, 8.0):
+			_sleep_msg.rpc_id(who, "Everyone has to be inside or by a lit signal fire first. %s is still out." % p.player_name)
 			return
 	_rest_fx.rpc(mode)
 	if mode == "dark":
@@ -1318,8 +1324,8 @@ func _siege_tick(dt: float) -> void:
 				_clock.rpc(day, hour)
 			for cid in creatures.keys():
 				var oc: Creature = creatures.get(cid)
-				if oc and oc.group != "prey" and oc.global_position.distance_to(at) < 90.0:
-					remove_creature(cid)
+				if oc and oc.group != "prey" and oc.state != Creature.DEAD and oc.global_position.distance_to(at) < 90.0:
+					remove_creature(cid)   # bodies stay: their loot is still yours
 			_siege_state.rpc(secs, true)
 		return
 	if not near:
@@ -1699,23 +1705,34 @@ func _spawn_tick() -> void:
 		return   # the train ride and the farmhouse siege bring their own monsters
 	for cid in _despawn.keys():
 		var c: Creature = creatures.get(cid)
-		if c == null:
-			_despawn.erase(cid)
+		if c == null or c.state == Creature.DEAD:
+			_despawn.erase(cid)   # killed before it left at dawn: its body stays like any other
 		elif nearest_player(c.global_position, false).global_position.distance_to(c.global_position) > 45.0:
 			remove_creature(cid)
 	var counts := {}
 	var far: Array = []
+	var bodies: Array = []   # [dead_t, cid] of bodies still holding loot
+	var living_n := 0
 	for cid in creatures:
 		var c: Creature = creatures[cid]
 		if c.state != Creature.DEAD:
 			counts[c.type] = int(counts.get(c.type, 0)) + 1
+			living_n += 1
+		elif c.has_loot():
+			bodies.append([c.dead_t, cid])
+			continue   # a body waits for you however far you go (until too many pile up)
 		var np := nearest_player(c.global_position, false)
 		if c.group != "stalker" and np and np.global_position.distance_to(c.global_position) > 190.0:
 			far.append(cid)
+	# too many bodies lying about: the oldest go first
+	if bodies.size() > MAX_BODIES:
+		bodies.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
+		for i in range(bodies.size() - MAX_BODIES):
+			far.append(bodies[i][1])
 	# Removing erases from `creatures`, which would silently end the loop above and under-count.
 	for cid in far:
 		remove_creature(cid)
-	if creatures.size() >= 45:
+	if living_n >= 45:
 		return
 	if daylight < 0.35:
 		_prowl_tick(2.5, living)
@@ -1727,8 +1744,8 @@ func _spawn_tick() -> void:
 	var prey_near := 0
 	for cid in creatures:
 		var c: Creature = creatures[cid]
-		if c.group == "prey" and c.global_position.distance_to(p.global_position) < 110.0:
-			prey_near += 1
+		if c.group == "prey" and c.state != Creature.DEAD and c.global_position.distance_to(p.global_position) < 110.0:
+			prey_near += 1   # bodies waiting to be skinned don't stop new deer coming
 	if prey_near < 5:
 		_spawn_near(p, "squirrel" if randf() < 0.55 else "deer", 40.0, 95.0, 1)
 	if int(counts.get("bobcat", 0)) < mini(3, n + 1) and randf() < 0.3:
