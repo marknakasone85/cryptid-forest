@@ -127,7 +127,14 @@ var voice_cd := 0.0
 var _howl_at := 0.0   # a coyote's next howl, the witch's next cackle (game.now)
 var _crone := false   # the witch in her old-woman shape (night); replicated (net flag 64)
 var tailless := false   # the Tailypo after its tail was shot off (from the campaign flags, and the "lose_tail" event)
-var _hurry := false     # the Tailypo scurrying to the door of the house you're in
+var _hurry := false     # the Tailypo scurrying to the door of the house you're in; the Hidebehind closing in
+var grabs := 0          # the Hidebehind: times it reached someone's back
+var _hb_frozen := false # the Hidebehind: someone is looking at it, so it can't move
+var _hb_watch := 0.0    # how long it's been stared at
+var _hb_cd := 0.0       # after a grab, or being chased off: it hangs back a while
+var _hb_snap := 0.0     # its next twig snap
+var _hb_unseen := 0.0   # how long nobody has seen it (a grab needs a moment of that)
+var _hb_hinted := 0.0   # when it last made someone look back
 var _rear_cd := 5.0
 var _rear_a := 0.0    # how far the white doe has risen on her back legs (radians)
 
@@ -330,6 +337,8 @@ func _ai(delta: float) -> void:
 	if type == "mothman":
 		_moth_ai(delta)
 		return
+	if group == "hidebehind":
+		_hb_frame(delta)
 	# the old woman by night, the doe by day; with her white skin taken, she can only be the old woman
 	if group == "witch" and (game.flags.has("witch_skin") or game.daylight < (0.4 if _crone else 0.3)) != _crone:
 		_set_form(not _crone)
@@ -431,6 +440,7 @@ func _think() -> void:
 		"stalker": _think_stalker()
 		"witch": _think_witch()
 		"tailypo": _think_tailypo()
+		"hidebehind": _think_hidebehind()
 
 
 func _think_prey() -> void:
@@ -953,6 +963,10 @@ func _reach_dist(p: Vector3) -> float:
 
 
 func _move(delta: float) -> void:
+	if _hb_frozen:   # the Hidebehind can't move (or turn) while anyone is looking at it (it still drops to the ground)
+		velocity = Vector3(0.0, 0.0 if is_on_floor() else velocity.y - GRAVITY * delta, 0.0)
+		move_and_slide()
+		return
 	if state == LEAP or (state == HARASS and (harass.get("phase", "") == "act" or harass.get("phase", "") == "roof")):
 		velocity = Vector3.ZERO
 		_face(delta, Vector3.ZERO)
@@ -1098,6 +1112,11 @@ func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO
 			# silver: she screams and runs, bleeding (follow the trail), and turns to face you again later
 			_event("shriek")
 			_start_flee(ap.global_position if ap else global_position, 7.0)
+		"hidebehind":
+			# shot (you can only hit it while you're looking at it): it shrieks and slips off into the trees
+			_event("shriek")
+			_hb_cd = randf_range(8.0, 14.0)
+			_hb_slip(22.0, 32.0)
 		"predator":
 			if bool(cfg.get("skittish", false)) or hp < max_hp * 0.3:
 				_start_flee(ap.global_position if ap else global_position, 12.0)
@@ -1410,6 +1429,15 @@ func on_event(ev: String, data: Variant) -> void:
 			else:
 				Sfx.play_at("breath", pos, 2.0, 0.7 if type != "fairy" else 1.6, 18.0)
 			game.on_peek(int(arr[0]), self)
+		"slip":
+			# gone behind the trees in a rustle
+			var from: Vector3 = data if data is Vector3 else global_position
+			Mats.dust(game, from + Vector3.UP * 0.6, Vector3(0.5, 1.0, 0.5))
+			Sfx.play_at("snap", from + Vector3.UP, 0.0, randf_range(0.6, 0.8), 40.0)
+		"behind":
+			game.on_hidebehind_near(int(data))
+		"grab":
+			game.on_hidebehind_grab(int(data), global_position)
 		"lose_tail":
 			tailless = true
 			Sfx.play_at("shriek", pos, 4.0, 2.1, 70.0)
@@ -2044,6 +2072,137 @@ func _animate(delta: float) -> void:
 	if type == "fairy":
 		base = 5.0
 	eyes.emission_energy_multiplier = lerpf(eyes.emission_energy_multiplier, base * (2.2 if chasing else 1.0) * (0.3 if lit else 1.0), 1.0 - exp(-6.0 * delta))
+
+
+# ------------------------------------------------------------ the Hidebehind
+## Is anyone looking at this spot (at chest height)? In their view, close enough to make it out in the
+## dark (or in a flashlight's reach), with nothing in the way.
+func _hb_seen_at(pos: Vector3) -> bool:
+	var at := pos + Vector3.UP * float(cfg["height"]) * 0.6
+	for id in game.players:
+		var p: Player = game.players[id]
+		if not p.alive() or p.in_building:
+			continue
+		var to := at - p.eye_pos()
+		var d := to.length()
+		var reach := 40.0 * clampf(game.visibility, 0.6, 1.25)
+		if p.light_on():
+			reach = maxf(reach, 45.0)
+		# a friend's look straight from the network, not the smoothed copy (that trails it by a moment)
+		var look := p.look_dir() if p.is_local else Basis.from_euler(Vector3(p.net_pitch, p.net_yaw, 0.0)) * Vector3.FORWARD
+		if d > reach or d < 0.01 or look.dot(to / d) < 0.6:
+			continue
+		if game.line_of_sight(p.eye_pos(), at):
+			return true
+	return false
+
+
+## Every frame (host): frozen while anyone looks at it; stared at for long, it slips away behind the trees.
+func _hb_frame(delta: float) -> void:
+	# burning, it just runs (no freezing, no slipping away behind you with the fire)
+	_hb_frozen = state != DEAD and burn_t <= 0.0 and _hb_seen_at(global_position)
+	_hb_unseen = 0.0 if _hb_frozen else _hb_unseen + delta
+	if _hb_frozen:
+		_hb_watch += delta
+		if _hb_watch > 1.3:
+			_hb_slip(18.0, 28.0)
+	else:
+		_hb_watch = maxf(0.0, _hb_watch - delta * 0.5)
+
+
+## The Hidebehind (a lumberjack tall tale). At night it creeps up behind whoever is nearest, fast, but only
+## while nobody is looking (_hb_frame). Close behind you, twigs snap. If it reaches your back unseen it grabs
+## you, and is gone for a while. Watch each other's backs.
+func _think_hidebehind() -> void:
+	if game.ride_on:   # the train ride brings its own monsters
+		depart()
+		return
+	if state == FLEE:
+		return
+	_hb_cd -= 0.2
+	if burn_t > 0.0:
+		_hurry = false
+		var fp := game.nearest_player(global_position, false)
+		_start_flee(fp.global_position if fp else global_position, 4.0)
+		return
+	var p := game.nearest_player(global_position, true)
+	if p == null or p.in_building or p.global_position.distance_to(global_position) > 120.0:
+		_hurry = false
+		_wander_tick(10.0, 25.0)
+		return
+	target_id = p.peer_id
+	var back := p.look_dir()
+	back.y = 0.0
+	back = back.normalized() if back.length() > 0.01 else Vector3.FORWARD
+	var d := p.global_position.distance_to(global_position)
+	if _hb_cd > 0.0:
+		# hanging back, well behind them, out of sight
+		_hurry = false
+		if state != WANDER or st > state_len or _flat_dist(goal) < 2.0:
+			_set_state(WANDER, 5.0)
+			goal = p.global_position - back * 26.0
+		return
+	_hurry = true
+	_set_state(WANDER, 3.0)
+	goal = p.global_position - back * 0.9
+	if d < 14.0 and game.now > _hb_snap:
+		_hb_snap = game.now + randf_range(3.0, 6.0)
+		_event("creak")
+	# the first moment it's close behind someone, they hear it (and are told to look back)
+	if d < 10.0 and game.now - _hb_hinted > 20.0:
+		_hb_hinted = game.now
+		_event("creak")
+		_event("behind", p.peer_id)
+	# a grab needs a moment unseen (a friend who just spun round isn't grabbed), and nothing in between
+	if d < float(cfg["attack_range"]) and atk_cd <= 0.0 and not _hb_frozen and _hb_unseen > 0.35 \
+			and game.line_of_sight(global_position + Vector3.UP * 1.4, p.eye_pos()):
+		atk_cd = float(cfg["attack_cd"])
+		grabs += 1
+		game.damage_player(p.peer_id, float(cfg["damage"]) * game.difficulty, global_position, float(cfg.get("knockback", 0.0)))
+		_event("grab", p.peer_id)
+		_hb_cd = randf_range(15.0, 25.0)
+		_hb_slip(25.0, 35.0)
+
+
+## Gone behind the trees: back somewhere behind whoever is nearest, out of everyone's sight.
+func _hb_slip(rmin: float, rmax: float) -> void:
+	var p := game.nearest_player(global_position, false)
+	var from := global_position
+	var spot := Vector3.INF
+	if p:
+		var back := p.look_dir()
+		back.y = 0.0
+		back = back.normalized() if back.length() > 0.01 else Vector3.FORWARD
+		var t: Terrain = game.world.terrain
+		for i in range(14):
+			var c := p.global_position - back.rotated(Vector3.UP, randf_range(-0.9, 0.9)) * randf_range(rmin, rmax)
+			if not t.in_bounds(c.x, c.z, 30.0):
+				continue
+			c.y = t.sample(c.x, c.z)
+			if c.y < Terrain.WATER + 0.3 or game.world.in_town(c, 10.0) or game.world.building_at(c + Vector3.UP) != null or _hb_seen_at(c):
+				continue
+			spot = c
+			break
+	if spot == Vector3.INF:
+		for i in range(4):
+			var rp := game.world.random_point(p.global_position if p else global_position, rmin, rmax)
+			if rp != Vector3.INF and not _hb_seen_at(rp):
+				spot = rp
+				break
+	if spot == Vector3.INF:
+		# nowhere out of sight (in the middle of town, say): it gives up for tonight
+		_hb_watch = 0.0
+		_hb_frozen = false
+		depart()
+		return
+	_event("slip", from)
+	global_position = Vector3(spot.x, game.world.terrain.sample(spot.x, spot.z) + 0.3, spot.z)
+	prev_pos = global_position
+	velocity = Vector3.ZERO
+	_hb_watch = 0.0
+	_hb_frozen = false
+	_set_state(WANDER, 2.0)
+	goal = global_position
 
 
 # ------------------------------------------------------------ the Tailypo

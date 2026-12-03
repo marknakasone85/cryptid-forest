@@ -1322,7 +1322,7 @@ func fade_in(secs: float) -> void:
 # ================================================================ creature tags
 ## How dangerous each creature is, as a level you can compare with your own.
 const DANGER := {"squirrel": 1, "deer": 1, "tailypo": 1, "coyote": 2, "fairy": 2, "bobcat": 3, "dwarf": 3, "grey": 4, "chupacabra": 5,
-	"bear": 6, "witch": 7, "mothman": 8, "bigfoot": 9, "wendigo": 10}
+	"bear": 6, "hidebehind": 5, "witch": 7, "mothman": 8, "bigfoot": 9, "wendigo": 10}
 
 
 func _draw_tags() -> void:
@@ -2441,7 +2441,7 @@ const BEST_FOR := {
 	"derringer": "The Hollow Witch: silver is the only thing that hurts her. Just two shots, so get close and make them count.",
 }
 const GUIDE_CREATURES := {"squirrel": "Squirrel", "deer": "Deer", "coyote": "Coyote", "bobcat": "Bobcat", "bear": "Bear",
-	"fairy": "Wisp fairy", "dwarf": "Dwarf", "grey": "Grey visitor", "chupacabra": "Chupacabra", "witch": "Hollow Witch", "tailypo": "Tailypo", "wendigo": "Wendigo",
+	"fairy": "Wisp fairy", "dwarf": "Dwarf", "grey": "Grey visitor", "chupacabra": "Chupacabra", "witch": "Hollow Witch", "tailypo": "Tailypo", "hidebehind": "Hidebehind", "wendigo": "Wendigo",
 	"bigfoot": "Bigfoot", "mothman": "Mothman"}
 
 

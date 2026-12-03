@@ -125,6 +125,7 @@ const ITEMS := {
 	"lunchbox": {"name": "Old lunchbox (D. Pruitt)", "sell": 0, "quest": true},
 	"witch_skin": {"name": "The witch's white doe skin", "sell": 0, "quest": true},
 	"tailypo_tail": {"name": "The Tailypo's long tail", "sell": 0, "quest": true},
+	"claw_hidebehind": {"name": "Hidebehind's twig finger", "sell": 55, "trophy": true},
 }
 
 # ---------------------------------------------------------------- shops
@@ -192,6 +193,12 @@ const CREATURES := {
 	"tailypo": {"name": "Tailypo", "group": "tailypo", "hp": 60.0, "walk": 1.7, "run": 8.0, "radius": 0.3,
 		"height": 0.6, "damage": 0.0, "attack_range": 0.0, "attack_cd": 1.0, "aggro": 0.0, "light_fear": 1.2,
 		"flee_range": 14.0, "xp": 0, "loot": {}, "bounty": 0, "night_only": true, "harass": ["door"]},
+	# The Hidebehind (a lumberjack tall tale): at night it creeps up behind you, and it can only move while
+	# nobody is looking at it. Watched, it freezes; stared at, it slips away behind the trees. Reach your back
+	# unseen and it grabs you, then it's gone. Friends: watch each other's backs.
+	"hidebehind": {"name": "Hidebehind", "group": "hidebehind", "hp": 90.0, "walk": 2.0, "run": 7.0, "radius": 0.3,
+		"height": 2.25, "damage": 12.0, "attack_range": 1.9, "attack_cd": 2.0, "aggro": 0.0, "light_fear": 0.0,
+		"knockback": 3.0, "xp": 70, "loot": {"claw_hidebehind": 1}, "bounty": 30, "night_only": true},
 	"chupacabra": {"name": "Chupacabra", "group": "predator", "hp": 130.0, "walk": 2.0, "run": 8.4, "radius": 0.38,
 		"height": 0.85, "damage": 13.0, "attack_range": 1.6, "attack_cd": 0.85, "aggro": 17.0, "light_fear": 1.0,
 		"xp": 70, "loot": {"hide_chupacabra": 1}, "bounty": 45, "night_only": true},

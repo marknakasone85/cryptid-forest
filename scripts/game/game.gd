@@ -1923,6 +1923,9 @@ func _spawn_tick() -> void:
 		_spawn_near(p, "witch", 55.0, 95.0, 1)
 	if night:
 		var waking := day >= 2 or chapter >= 1
+		# the Hidebehind: one at a time, now and then, from the third night (or chapter 2)
+		if (day >= 3 or chapter >= 2) and int(counts.get("hidebehind", 0)) < 1 and randf() < 0.05 * float(diff["spawn"]):
+			_spawn_near(p, "hidebehind", 45.0, 80.0, 1)
 		# the Tailypo: now and then a shy one; once its tail is taken it comes every night until it's given back
 		if waking and int(counts.get("tailypo", 0)) < 1 and not flags.has("tail_at"):
 			var wants := flags.has("tailypo_tail")
@@ -1965,7 +1968,7 @@ func _prowl_tick(dt: float, living: Array) -> void:
 	for cid in creatures:
 		var c: Creature = creatures[cid]
 		if c.state == Creature.DEAD or c.leaving or not bool(c.cfg.get("night_only", false)) or c.group == "stalker" or c.group == "predator" \
-				or c.group == "tailypo":
+				or c.group == "tailypo" or c.group == "hidebehind":
 			continue
 		if c.seek_id != 0:
 			coming += 1
@@ -2245,6 +2248,29 @@ func _skin_req() -> void:
 	if p and not alive and day >= int(flags.get("witch_back", 0)):
 		_spawn_near(p, "witch", 30.0, 45.0, 1)
 	save_campaign()
+
+
+# ------------------------------------------------------------ the Hidebehind
+var _behind_told := -100.0
+
+
+## Every computer: the Hidebehind is close behind player `pid` (a twig snapped). They get a warning,
+## now and then.
+func on_hidebehind_near(pid: int) -> void:
+	if local_player == null or local_player.peer_id != pid or now - _behind_told < 45.0:
+		return
+	_behind_told = now
+	hud.message("A twig snaps right behind you... Look back!", Color(0.85, 0.85, 0.75), 4.0)
+
+
+## Every computer: it grabbed player `pid` from behind (the host already did the damage).
+func on_hidebehind_grab(pid: int, at: Vector3) -> void:
+	if local_player and local_player.peer_id == pid:
+		Sfx.play("jumpscare", -2.0)
+		hud.message("Something grabbed you from behind! It can't move while someone is looking at it: watch each other's backs.",
+			Color(1.0, 0.6, 0.5), 7.0)
+	else:
+		Sfx.play_at("hiss", at + Vector3.UP * 1.5, 2.0, 0.6, 40.0)
 
 
 # ------------------------------------------------------------ side quest: the Tailypo's tail
@@ -2879,7 +2905,7 @@ func _debug_spawns() -> void:
 		fwd.y = 0.0
 		fwd = fwd.normalized()
 		var right := fwd.cross(Vector3.UP)
-		var kinds := ["squirrel", "deer", "coyote", "tailypo", "bobcat", "bear", "dwarf", "fairy", "chupacabra", "witch", "wendigo", "bigfoot", "grey", "mothman"]
+		var kinds := ["squirrel", "deer", "coyote", "tailypo", "bobcat", "bear", "dwarf", "fairy", "chupacabra", "witch", "hidebehind", "wendigo", "bigfoot", "grey", "mothman"]
 		if Settings.arg("showcase") not in ["", "1", "true"]:   # --showcase=bigfoot,deer: just these
 			kinds = Array(Settings.arg("showcase").split(","))
 		var sdist := float(Settings.arg("showcase-dist", "11"))

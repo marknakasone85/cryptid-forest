@@ -579,6 +579,7 @@ const RUMORS := {
 		"Bring me a white deer hide and I'll pay you more than for anything else in this store. Nobody ever has.",
 		"Granny Nell comes down from the hollow for salt and thread. Been old as long as anyone can remember. Funny, that.",
 		"Old Jack Hollis shot the tail off some critter once and kept it. It came scratching at his door every night after. Give it back, I always say.",
+		"The loggers had a saying: walk the woods at night, look behind you now and then. Something called a hidebehind gets the ones who never look back.",
 	],
 	"hank_tips": [
 		"Hold the right mouse button to aim. Then shoot. Shooting from the hip is for movies.",
@@ -598,6 +599,7 @@ const RUMORS := {
 		"A deer that doesn't run, and stands up like a person? That's no deer. That's the old woman of the hollow. Silver, child. Only silver.",
 		"At night she walks as an old woman in a shawl and calls to you from the trees. Keep your light on her and she'll be gone.",
 		"Hurt the white doe with silver, then look about town the next day. Whoever is hurt in the same spot... that's her.",
+		"Hear a twig snap behind you, and nothing's there when you turn? That's a hidebehind. It can't move while anybody's looking at it. Out in the woods, watch each other's backs.",
 		"Long bushy tail, big yellow eyes, comes scratchin' at your walls at night? That's a tailypo. Take its tail and it'll come for it every night. Give it back, child, and it'll leave you be.",
 	],
 }

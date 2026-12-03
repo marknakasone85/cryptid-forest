@@ -23,6 +23,7 @@ static func build(type: String, variant: int = 0) -> Dictionary:
 		"witch": return witch_deer()
 		"witch_crone": return crone()
 		"tailypo": return tailypo()
+		"hidebehind": return hidebehind()
 	return {}
 
 
@@ -559,6 +560,53 @@ static func wendigo() -> Dictionary:
 					end + Vector3(fx, -0.02, 0.0), Vector3(0, 0, fx * 3.0)))
 	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
 		"forearms": lims["forearms"], "eyes": em, "kind": "biped", "head_h": 2.68, "skull": skull}
+
+
+## The Hidebehind (a lumberjack tall tale): always behind you, never seen. Tall and thin as a sapling, with
+## bark for skin, twigs growing from its shoulders and head, arms down past its knees ending in long twig
+## fingers, and two tiny pale eyes in a narrow head. Standing still among the trees, it could be one.
+static func hidebehind() -> Dictionary:
+	var root := Node3D.new()
+	var bark := S.skin(Color(0.2, 0.17, 0.13), 0.95, 2.2, 0.0)
+	var look := bare(bark)
+	var twig := Mats.solid(Color(0.16, 0.13, 0.1), 0.95)
+	var body := Node3D.new()
+	root.add_child(body)
+	_p(body, "hb_torso", _v3([0, 1.2, 0.0, 0, 1.42, 0.01, 0, 1.66, 0.04, 0, 1.86, 0.08, 0, 1.98, 0.1]),
+		_v2([0.085, 0.065, 0.075, 0.058, 0.09, 0.062, 0.12, 0.07, 0.08, 0.06]), look, Vector3.ZERO, Vector3.ZERO, 12)
+	_p(body, "hb_neck", _v3([0, 1.96, 0.1, 0, 2.06, 0.15, 0, 2.12, 0.19]), _v2([0.035, 0.035, 0.03, 0.03, 0.028, 0.028]), look)
+	for i in range(4):   # bark ridges and a knot or two
+		Mats.ball(body, 0.03, Vector3(0.05 * (1 if i % 2 == 0 else -1), 1.35 + i * 0.16, 0.06 + i * 0.01), bark, Vector3(0.7, 1.6, 0.6), 6)
+	var head := Node3D.new()
+	head.position = Vector3(0, 2.16, 0.21)
+	body.add_child(head)
+	_p(head, "hb_head", _v3([0, -0.06, -0.03, 0, 0.04, 0.0, 0, 0.13, 0.01, 0, 0.2, -0.01]),
+		_v2([0.045, 0.05, 0.062, 0.066, 0.05, 0.055, 0.02, 0.025]), look, Vector3.ZERO, Vector3.ZERO, 10)
+	var em := _eyes(head, Color(0.86, 0.92, 0.8), 1.6, 0.04, Vector3(0, 0.06, 0.055), 0.011)
+	var skull := Mats.ball(head, 0.08, Vector3(0, 0.06, 0.0), bark, Vector3(0.9, 1.6, 0.9))
+	skull.visible = false
+	# twigs growing out of its head and shoulders
+	for tw: Array in [[head, Vector3(0.02, 0.19, -0.01), Vector3(0.3, 0, -0.4), 0.22], [head, Vector3(-0.03, 0.17, 0.0), Vector3(-0.2, 0, 0.5), 0.17],
+			[body, Vector3(0.12, 1.96, 0.06), Vector3(0.1, 0, -0.9), 0.3], [body, Vector3(-0.12, 1.95, 0.05), Vector3(-0.2, 0, 0.95), 0.26]]:
+		_spike(Mats.cyl(tw[0], 0.004, 0.014, float(tw[3]), (tw[1] as Vector3) + Vector3(0, float(tw[3]) * 0.4, 0), twig, tw[2], 5))
+	var lims := _biped_limbs(body, "hb",
+		{"at": Vector3(0.085, 1.24, 0.0), "up_p": [0, 0.03, 0, 0, -0.32, 0.03, 0, -0.6, 0.02], "up_r": [0.05, 0.055, 0.038, 0.042, 0.03, 0.032],
+			"lo_p": [0, 0, 0, 0, -0.32, -0.04, 0, -0.6, -0.02], "lo_r": [0.03, 0.032, 0.026, 0.028, 0.02, 0.022]},
+		{"at": Vector3(0.15, 1.9, 0.08), "up_p": [0, 0.02, 0, 0, -0.38, 0.03, 0, -0.72, 0.05], "up_r": [0.038, 0.04, 0.03, 0.032, 0.024, 0.026],
+			"lo_p": [0, 0, 0, 0, -0.38, 0.06, 0, -0.7, 0.1], "lo_r": [0.024, 0.026, 0.02, 0.022, 0.016, 0.018]},
+		look, {},
+		func(j: Node3D, end: Vector3) -> void:   # long, root-like toes
+			for f in range(3):
+				var fx := (f - 1.0) * 0.03
+				S.part(j, S.tube("hb_toe", _v3([0, 0, 0, 0, -0.02, 0.08, 0, -0.03, 0.16]), _v2([0.014, 0.014, 0.01, 0.01, 0.004, 0.004]), 5, 2), bark,
+					end + Vector3(fx, -0.01, 0.0), Vector3(0, fx * 4.0, 0)),
+		func(j: Node3D, end: Vector3) -> void:   # long twig fingers
+			for f in range(4):
+				var fx := (f - 1.5) * 0.02
+				S.part(j, S.tube("hb_finger", _v3([0, 0, 0, 0, -0.1, 0.02, 0, -0.2, 0.05]), _v2([0.008, 0.008, 0.006, 0.006, 0.002, 0.002]), 5, 2), bark,
+					end + Vector3(fx, -0.01, 0.0), Vector3(0, 0, fx * 3.0)))
+	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
+		"forearms": lims["forearms"], "eyes": em, "kind": "biped", "head_h": 2.22, "skull": skull}
 
 
 ## A 1955 Kelly-Hopkinsville "little man": 1.1 m, spindly, long arms, a bulb head with huge black

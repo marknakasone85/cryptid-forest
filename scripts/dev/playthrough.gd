@@ -1281,6 +1281,89 @@ func _witch_quest() -> void:
 	await _walk_to(back)
 
 
+## The Hidebehind: it creeps up behind you only while nobody is looking at it. Look at it and it freezes;
+## stare and it slips away behind the trees; shoot it while you watch and it runs; turn your back long
+## enough and it grabs you from behind.
+func _hidebehind_check() -> void:
+	for c0 in game.creatures.keys():
+		game.remove_creature(c0)
+	game._t_spawn = 99999.0   # no other monsters during the check
+	var back := me.global_position
+	var wild := _woods_spot()
+	if wild != Vector3.INF:
+		await _walk_to(wild)
+	var h0: float = game.hour
+	game.hour = 23.0
+	await _wait(0.5)
+	var at := _clear_spot(22.0)   # nothing in the way between you and there
+	var away := me.global_position - at
+	away.y = 0.0
+	away = away.normalized()
+	var look_away := func() -> void: _look_at(me.eye_pos() + away * 10.0)
+	look_away.call()
+	var c: Creature = game.spawn_creature("hidebehind", at)
+	await _wait(0.3)
+	if c == null:
+		_check(false, "spawned a Hidebehind")
+		game._t_spawn = 2.5
+		game.hour = h0
+		return
+	var d0 := c.global_position.distance_to(me.global_position)
+	await _wait(1.2)
+	var d1 := c.global_position.distance_to(me.global_position)
+	_check(d1 < d0 - 3.0 and not c._hb_frozen, "a Hidebehind creeps up behind you while you look the other way (%.0f m, then %.0f m)" % [d0, d1])
+	# turn round: it can't move while you look at it
+	_look_at(c.global_position + Vector3.UP * 1.3)
+	await _wait(0.25)
+	var p0 := c.global_position
+	await _wait(0.5)
+	_check(c._hb_frozen and c.global_position.distance_to(p0) < 0.3, "look at it and it can't move (moved %.2f m)" % c.global_position.distance_to(p0))
+	# keep staring: it slips away behind the trees
+	var slipped := false
+	for i in range(30):
+		await _wait(0.1)
+		if c.global_position.distance_to(p0) > 8.0:
+			slipped = true
+			break
+	_check(slipped and not c._hb_seen_at(c.global_position), "stare at it and it slips away behind the trees, out of sight")
+	# shoot it while you watch
+	c.global_position = at
+	c.prev_pos = at
+	await _wait(0.2)
+	c._hb_watch = -5.0   # (aiming takes a moment: don't let it slip away before the shot)
+	var hp0 := c.hp
+	await _fire_at(c, "revolver")
+	await _wait(0.3)
+	_check(c.hp < hp0 and c.global_position.distance_to(at) > 8.0, "shot while you watch it, it shrieks and slips off (hp %.0f of %.0f)" % [c.hp, hp0])
+	# turn your back on it, and keep it there
+	c.global_position = at
+	c.prev_pos = at
+	c._hb_cd = 0.0
+	c.atk_cd = 0.0
+	c._hb_hinted = -100.0
+	var g0 := c.grabs
+	var told0: float = game._behind_told
+	godmode = false   # (to see the grab hurt)
+	me.hp = me.max_hp
+	var hp_before := me.hp
+	var t := 0.0
+	while t < 20.0 and c.grabs == g0:
+		look_away.call()
+		await _wait(0.1)
+		t += 0.1
+	await _wait(0.2)
+	var hurt := hp_before - me.hp
+	godmode = true
+	_check(c.grabs > g0 and hurt > 0.0, "turn your back and it grabs you from behind (after %.1f s, %.0f damage)" % [t, hurt])
+	_check(game._behind_told > told0, "you're warned first: a twig snaps right behind you, look back")
+	_check(hud.shots_to_stop("revolver", "hidebehind") > 0, "the weapon guide shows how many shots stop it")
+	for c3 in game.creatures.keys():
+		game.remove_creature(c3)
+	game._t_spawn = 2.5
+	game.hour = h0
+	await _walk_to(back)
+
+
 ## The Tailypo: a shy night critter a bullet can't hurt, only take its tail off. Pick up the tail and that
 ## night it comes to your cabin, scratching at the door or peeking in, crying for its tail (it never
 ## bites). Outside it creeps right up to you, and E gives the tail back: it's whole again and leaves you a
@@ -2174,6 +2257,7 @@ func _features() -> void:
 	await _gun_range()
 	await _blood_check()
 	await _creature_bodies()
+	await _hidebehind_check()
 	await _witch_check()
 	await _witch_quest()
 	await _tailypo_check()
