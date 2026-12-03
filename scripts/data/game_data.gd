@@ -4,9 +4,9 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.9.1"   # both computers need the same version to play together
+const GAME_VERSION := "0.10.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: one big Play button for playing on your own, stormy nights (rain, thunder and lightning), and the Tailypo, a shy critter that comes back every night for its tail."
+const WHATS_NEW := "New: the Hidebehind (it only moves when nobody is looking: watch each other's backs) and the Grafton Monster, a blind, headless thing by the river that hunts by sound."
 
 # Collision layers (bit values).
 const L_WORLD := 1
@@ -222,7 +222,7 @@ const CREATURES := {
 	# Creature._think_grafton), so splashing through the river near it is no escape. A heavy, slow swing.
 	"grafton": {"name": "Grafton Monster", "group": "stalker", "hp": 300.0, "walk": 1.4, "run": 5.0, "radius": 0.5,
 		"height": 2.5, "damage": 22.0, "attack_range": 2.2, "attack_cd": 2.0, "aggro": 0.0, "light_fear": 0.0,
-		"sight": 0.0, "hearing": 1.0, "blind": true, "headless": true, "knockback": 9.0, "xp": 120,
+		"sight": 0.0, "hearing": 1.0, "blind": true, "headless": true, "knockback": 5.0, "xp": 120,
 		"loot": {"hide_grafton": 1}, "bounty": 60, "night_only": true},
 	# The Hollow Witch (Appalachian and Ozark tales): by day a white doe that's wrong (she doesn't run, she
 	# stares with a woman's eyes and stands up on her back legs); at night an old woman in a shawl who

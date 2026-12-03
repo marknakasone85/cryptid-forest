@@ -1664,6 +1664,22 @@ func _grafton_check() -> void:
 	Input.action_release("move_forward")
 	Input.action_release("crouch")
 	var crept := start.distance_to(me.global_position)
+	if crept <= 14.0:   # what stopped it?
+		var space := me.get_world_3d().direct_space_state
+		var q := PhysicsShapeQueryParameters3D.new()
+		var sph := SphereShape3D.new()
+		sph.radius = 1.0
+		q.shape = sph
+		q.transform = Transform3D(Basis(), me.global_position + Vector3.UP * 0.6)
+		q.exclude = [me.get_rid()]
+		var near := []
+		for h in space.intersect_shape(q, 8):
+			var col: Object = h["collider"]
+			near.append("%s %s" % [col.get_class(), (col as Node).name if col is Node else ""])
+		_say("  creep stopped at %s (lane %s -> %s), ground slope %.0f deg, crouching %s, downed %s, touching %s, Grafton at %s state %d" % [
+			str(me.global_position.snapped(Vector3.ONE * 0.1)), str((site["lane_a"] as Vector3).snapped(Vector3.ONE)), str((site["lane_b"] as Vector3).snapped(Vector3.ONE)),
+			rad_to_deg(acos(game.world.terrain.normal_at(me.global_position.x, me.global_position.z).y)), me.crouching, me.downed, str(near),
+			str(c.global_position.snapped(Vector3.ONE * 0.1)), c.state])
 	_check(crept > 14.0 and closest < 4.5 and not noticed and aw < 0.3,
 		"crouched, you can creep right past it (%.1f m away at the closest, %.0f m crept) and it never hears you (awareness %.2f)" % [closest, crept, aw])
 	_gf_place(c, g, n)

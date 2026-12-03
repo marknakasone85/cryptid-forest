@@ -461,6 +461,45 @@ The user said yes to the bandage side quest. The first side quest: it runs besid
     through several points as one climb (the steepest bit on seven seeds is now 21-30 degrees), and big
     rocks and fallen logs keep 3.5 m off the trail.
 
+### v0.10 — "Things behind you" (in progress 2026-12-03)
+The user: "ok keep going". Next on Milestone 2: the Hidebehind (item 7) and the Grafton Monster (item 6),
+built side by side (the Grafton Monster by a helper agent in its own worktree). The user on balance: one
+rifle head shot drops most things and Bigfoot can take two: "it can take 2 head shots on bigfoot". Left as is.
+- **The Hidebehind** (a lumberjack "fearsome critter", Cox 1910): always behind you, never seen.
+  - Tall and thin as a sapling, bark for skin, twigs growing from its head and shoulders, long twig fingers,
+    two tiny pale eyes. Night only, one at a time, from day 3 (or chapter 2).
+  - It hurries to the spot just behind whoever is nearest, but only while **no player is looking at it**
+    (in their view, within 40 m, or 45 m by flashlight, with nothing in the way). Looked at, it freezes on
+    the spot. Stared at for over a second, it slips away 18-28 m behind you, out of everyone's sight.
+  - Close behind you, twigs snap, and you're told to look back. If it reaches your back unseen it grabs you
+    (7 damage on Easy, a jumpscare), then hangs back for a while. Shot while you watch it, it shrieks and
+    slips off. It can be killed (Mae buys its twig finger, $55).
+  - Friends watch each other's backs: anyone's look freezes it (their look straight from the network, not
+    the smoothed copy, so a friend who just turned round isn't grabbed).
+  - The review caught: the warning almost never coming before the grab, staying frozen in plain view when
+    there was nowhere out of sight to slip to (it now leaves), following the train during the ride, rushing
+    you while on fire, hovering when frozen in mid-air, and taking a town-edge "monster call" slot.
+
+- **The Grafton Monster** (Grafton, West Virginia, 1964: tall, white and headless by the Tygart River), built
+  by a helper agent:
+  - Tall, smooth and pale, hunched shoulders, long arms, nothing above the shoulders. Night only, one at a
+    time, from day 3 (or chapter 3), on the riverbank away from everyone; it patrols the river, wading
+    across, and stops to listen.
+  - Blind: flashlights and standing still in plain sight do nothing. It hunts by sound: walking (8 m),
+    sprinting (22 m), crouch-walking (1.5 m), louder in the water (14 m walking), gunshots, rocks and
+    molotovs (a rock thrown away from you sends it to listen there). So the river, which washes your scent
+    away from the others, calls this one to you. Sneak past it (C).
+  - A heavy swing (about 15 on Easy), 300 hp, no head shots (it has no head). It gives up 42 m from the river.
+    Its white hide sells for $180.
+  - A safety for every creature: one that has somehow fallen more than 4 m under the ground is put back on
+    top (a robot run once lost a Tailypo 7 km down).
+  - The review caught (kid-fairness first): it swung at kids who had frozen ("it can't see me"); its shove
+    counted as a footstep, so it found them again; it out-ran kids wading the river and knocked them into it.
+    Now it only swings at someone it heard a moment ago, its shove isn't a footstep, it wades at 60%, and the
+    knockback is 5 (was 9). Also: it joined the train ride (the railway runs along the river: it now leaves
+    when the ride starts), it whispered kids' names in friends' voices (it has no mouth: left out of the
+    whispers), every missed shot started a fresh charge, and its walk came to the footbridge.
+
 ### v0.9 — "Stormy nights" (done 2026-12-03)
 The user: "ok keep going". Next on Milestone 2: the Tailypo (item 3) and rain and storms.
 - **The Tailypo** (an Appalachian tale: a critter loses its tail and comes back every night for it):
@@ -572,8 +611,8 @@ order from [CRYPTIDS.md](CRYPTIDS.md):
 4. **Tommyknocker rework of the dwarfs**: they knock before a cave-in, steal unwatched tools and break lamps,
    and you can leave them a crust of bread as an offering.
 5. **Flatwoods mist event**: a choking mist hazard with one tall boss.
-6. **Grafton Monster**: a headless river creature that hunts by sound, so the river is no longer a free escape.
-7. **Hidebehind**: only ever behind you, so friends must watch each other's backs.
+6. **Grafton Monster** (done in v0.10): a headless river creature that hunts by sound, so the river is no longer a free escape.
+7. **Hidebehind** (done in v0.10): only ever behind you, so friends must watch each other's backs.
 8. **Mangy chupacabra** (a canine rig that feeds the sickness system), 9. **Snallygaster** (screeches like a
    locomotive whistle), 10. **Beast of Bladenboro** (a bobcat reskin).
 

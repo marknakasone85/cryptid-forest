@@ -122,6 +122,11 @@ and ride the last train out while the monsters chase it to the tunnel. Each chap
   Silas's place to her cabin in the hollow, and take what hangs on her wall. Then run to Old Silas.
 - **Stormy nights:** every few days a storm rolls in at night: rain, thunder and lightning. Get inside and
   listen to it drum on the roof. Grass fires don't spread far in the rain.
+- **The Grafton Monster:** a tall, white, headless thing walks the river at night. It can't see you, not even
+  with your flashlight, but it hears you: running, shooting, splashing through the water. Crouch (C) and creep
+  past it, or throw a rock (T) the other way.
+- **The Hidebehind:** at night, something tall and thin creeps up behind you. It can only move while nobody is
+  looking at it. Hear a twig snap behind you? Turn round! With friends, watch each other's backs.
 - **The Tailypo:** a shy, dark critter with huge yellow eyes and a long bushy tail, out at night. Nothing
   hurts it: a shot only takes its tail off. Pick the tail up and it will come for it every night,
   scratching at your door and crying for its tail. Let it come close and press **E** to give it back.

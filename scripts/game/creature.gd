@@ -141,6 +141,7 @@ var _rear_cd := 5.0
 var _rear_a := 0.0    # how far the white doe has risen on her back legs (radians)
 var river_v := INF    # the Grafton Monster: the stretch of river it keeps to (its distance along the valley)
 var heard_t := -100.0 # the Grafton Monster: game.now when it last heard someone (it can't see)
+var _gf_charged := -100.0   # when it last started a charge
 
 
 func setup(id: int, kind: String, g: Game, hp_mult: float) -> void:
@@ -776,7 +777,8 @@ func _act(delta: float) -> void:
 					goal = tp.global_position
 					last_known = goal
 				var d := _reach_dist(tp.global_position)
-				if d < float(cfg["attack_range"]) and atk_cd <= 0.0 and not tp.in_building:
+				# (the blind Grafton Monster only swings at someone it heard a moment ago: keep still and it misses you)
+				if d < float(cfg["attack_range"]) and atk_cd <= 0.0 and not tp.in_building and (type != "grafton" or game.now - heard_t < 0.8):
 					_set_state(ATTACK, 0.45)
 					pose = POSE_ATTACK
 					pose_t = 0.5
@@ -982,6 +984,8 @@ func _move(delta: float) -> void:
 		_face(delta, Vector3.ZERO)
 		return
 	var spd := want_speed * (0.35 if lit else 1.0)
+	if type == "grafton" and global_position.y < Terrain.WATER + 0.3:
+		spd *= 0.6   # it wades slowly too: a kid running through the river keeps ahead
 	if stagger_t > 0.0:
 		spd = 0.0
 	var dest := goal
@@ -2713,7 +2717,10 @@ static var _grafton_told := false   # the "it hunts by sound" tip has been shown
 func grafton_ear_range(p: Player) -> float:
 	if p == null or not p.alive() or p.in_building:
 		return 0.0
-	var spd := p._speed if not p.is_local else Vector2(p.velocity.x, p.velocity.z).length()
+	# (being shoved by its own swing isn't a footstep: not the knock, and not just after it swung at you)
+	if p.peer_id == target_id and atk_cd > float(cfg["attack_cd"]) - 0.9:
+		return 0.0
+	var spd := p._speed if not p.is_local else Vector2(p.velocity.x - p.knock.x, p.velocity.z - p.knock.z).length()
 	if spd < 0.4:
 		return 0.0
 	var k := "crouch" if p.crouching else ("run" if p.sprinting else "walk")
@@ -2736,6 +2743,9 @@ func _river_dist(p: Vector3) -> float:
 
 
 func _think_grafton() -> void:
+	if game.ride_on:   # the railway runs along the river: the ride brings its own monsters
+		depart()
+		return
 	if state == FLEE or state == LEAP:
 		return
 	if river_v == INF:
@@ -2831,6 +2841,13 @@ func _grafton_patrol() -> void:
 		var at := ter.from_uv(ter.river_u(v) + randf_range(3.0, 11.0) * (1.0 if randf() < 0.5 else -1.0), v)
 		if not ter.in_bounds(at.x, at.z, 35.0) or game.world.in_town(at, 25.0):
 			continue
+		var near_crossing := false   # (it keeps clear of the footbridge and Silas's place, as it spawns)
+		for key in ["bridge", "silas"]:
+			var lc: Vector3 = game.world.locations.get(key, Vector3.INF)
+			if lc != Vector3.INF and Vector2(at.x - lc.x, at.z - lc.z).length() < 32.0:
+				near_crossing = true
+		if near_crossing:
+			continue
 		at.y = ter.sample(at.x, at.z)
 		goal = at
 		return
@@ -2848,6 +2865,7 @@ func _grafton_listen(at: Vector3, pid: int) -> void:
 
 ## It has heard enough: it runs at the sound, arms wide.
 func _grafton_charge(tp: Player) -> void:
+	_gf_charged = game.now
 	target_id = tp.peer_id
 	_set_state(CHASE, 20.0)
 	_event("charge", tp.peer_id)
@@ -2867,7 +2885,11 @@ func _grafton_noise(pos: Vector3, radius: float) -> void:
 		return
 	heard_t = game.now
 	var who := game.nearest_player(pos, true)
-	if radius >= 40.0 and who and who.global_position.distance_to(pos) < 3.0:
+	if radius >= 40.0 and who and who.global_position.distance_to(pos) < 3.0 and state == CHASE and game.now - _gf_charged < 6.0:
+		last_known = pos   # already coming: it just runs on toward the shots
+		last_seen_t = game.now
+		return
+	if radius >= 40.0 and who and who.global_position.distance_to(pos) < 3.0 and not who.in_building:
 		# a gunshot: now it knows just where you are
 		awareness[who.peer_id] = maxf(float(awareness.get(who.peer_id, 0.0)), 1.0)
 		last_known = pos

@@ -2858,7 +2858,7 @@ func _whisper_tick() -> void:
 		var stalker: Creature = null
 		for cid in creatures:
 			var c: Creature = creatures[cid]
-			if c.group == "stalker" and c.state != Creature.DEAD and c.global_position.distance_to(p.global_position) < 90.0:
+			if c.group == "stalker" and c.type != "grafton" and c.state != Creature.DEAD and c.global_position.distance_to(p.global_position) < 90.0:
 				stalker = c
 				break
 		if stalker == null and randf() > 0.3:
