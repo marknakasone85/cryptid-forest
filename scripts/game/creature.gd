@@ -126,6 +126,8 @@ var t := 0.0
 var voice_cd := 0.0
 var _howl_at := 0.0   # a coyote's next howl, the witch's next cackle (game.now)
 var _crone := false   # the witch in her old-woman shape (night); replicated (net flag 64)
+var tailless := false   # the Tailypo after its tail was shot off (from the campaign flags, and the "lose_tail" event)
+var _hurry := false     # the Tailypo scurrying to the door of the house you're in
 var _rear_cd := 5.0
 var _rear_a := 0.0    # how far the white doe has risen on her back legs (radians)
 
@@ -278,6 +280,10 @@ func _ready() -> void:
 	rig = Models.creature("witch_crone" if _crone else type, cid)
 	model = rig["root"]
 	add_child(model)
+	if type == "tailypo":
+		# while its tail lies in the woods or someone has it, every Tailypo is the one that lost it
+		tailless = game.flags.has("tail_at") or game.flags.has("tailypo_tail")
+		(rig["tail"] as Node3D).visible = not tailless
 	_add_head_hitbox()
 	net_pos = global_position
 	prev_pos = global_position
@@ -337,7 +343,7 @@ func _ai(delta: float) -> void:
 	# told to leave (depart): keep running from people until the timer removes it
 	if _depart_t >= 0.0 and state != FLEE:
 		_start_flee(_nearest_player_pos(), 30.0)
-	var hostile := group != "prey"
+	var hostile := group != "prey" and group != "tailypo"   # (the Tailypo never bites: it may follow you into town)
 	if not hostile and state != FLEE and game.fire.burning_at(global_position, 8.0).size() > 0:
 		_start_flee(game.fire.burning_at(global_position, 8.0)["pos"], 6.0)
 	if hostile and state != LEAP and state != FLEE:
@@ -353,6 +359,8 @@ func _ai(delta: float) -> void:
 			goal = tc + out.normalized() * (World.TOWN_RADIUS + 16.0)
 	# a flashlight in the eyes
 	var fear := float(cfg.get("light_fear", 0.0)) * float(game.diff.get("light_fear", 1.0))
+	if tailless:
+		fear = 0.0   # the Tailypo wants its tail too much to be scared off by a flashlight
 	lit = false
 	if fear > 0.0 and state != FLEE and state != LEAP:
 		var lo := game.light_on(self)
@@ -422,6 +430,7 @@ func _think() -> void:
 		"small_monster", "swarm": _think_pack()
 		"stalker": _think_stalker()
 		"witch": _think_witch()
+		"tailypo": _think_tailypo()
 
 
 func _think_prey() -> void:
@@ -704,7 +713,7 @@ func _act(delta: float) -> void:
 			want_speed = 0.0
 			goal = global_position
 		WANDER:
-			want_speed = float(cfg["walk"])
+			want_speed = float(cfg["walk"]) * (3.5 if _hurry else 1.0)
 		FLEE:
 			want_speed = float(cfg["run"]) * 1.05
 			if stagger_t <= 0.0:
@@ -1035,6 +1044,20 @@ func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO
 		_event("phase", attacker)
 		_vanish()
 		return
+	if group == "tailypo":
+		# nothing hurts the Tailypo: the first shot takes its tail clean off, after that it just runs
+		var shooter: Player = game.players.get(attacker)
+		var from := shooter.global_position if shooter else global_position - dir
+		if not tailless and not game.flags.has("tail_at") and not game.flags.has("tailypo_tail"):
+			tailless = true
+			_event("lose_tail")
+			game.on_tail_lost(self, attacker)
+			_start_flee(from, 10.0)
+			depart()   # off into the dark, crying
+		else:
+			_event("shriek")
+			_start_flee(from, 6.0)
+		return
 	if group == "witch" and silver and multiplayer.is_server():
 		game.on_witch_wounded(hit_region(shots), _crone, attacker)   # tomorrow, someone in town wears a bandage there
 	hp -= dmg
@@ -1200,6 +1223,9 @@ func apply_net(pos: Vector3, y: float, s: int, flags: int) -> void:
 	_airborne = flags & 32 != 0
 	if group == "witch" and (flags & 64 != 0) != _crone and s != DEAD:
 		_set_form(flags & 64 != 0)
+	if group == "tailypo" and (flags & 128 != 0) != tailless:
+		tailless = flags & 128 != 0
+		(rig["tail"] as Node3D).visible = not tailless
 	var p := (flags >> 1) & 7
 	if state != DEAD:
 		# a grey's flip normally starts from its "tumble" event; this catches it if that came late
@@ -1210,9 +1236,9 @@ func apply_net(pos: Vector3, y: float, s: int, flags: int) -> void:
 
 
 ## bit 0 lit by a flashlight, bits 1-3 pose, bit 4 burning, bit 5 wings spread (mothman airborne),
-## bit 6 the witch in her old-woman shape
+## bit 6 the witch in her old-woman shape, bit 7 the Tailypo without its tail
 func net_flags() -> int:
-	return (1 if lit else 0) | (pose << 1) | (16 if burn_t > 0.0 else 0) | (32 if _airborne else 0) | (64 if _crone else 0)
+	return (1 if lit else 0) | (pose << 1) | (16 if burn_t > 0.0 else 0) | (32 if _airborne else 0) | (64 if _crone else 0) | (128 if tailless else 0)
 
 
 func _start_tumble_anim() -> void:
@@ -1222,7 +1248,7 @@ func _start_tumble_anim() -> void:
 
 ## Set alight. The wendigo's heart is ice: fire hurts it twice as much and it burns longer.
 func ignite(secs: float, by: int) -> void:
-	if bool(cfg.get("silver_only", false)):
+	if bool(cfg.get("silver_only", false)) or group == "tailypo":
 		return
 	if state == DEAD or not multiplayer.is_server():
 		return
@@ -1384,6 +1410,20 @@ func on_event(ev: String, data: Variant) -> void:
 			else:
 				Sfx.play_at("breath", pos, 2.0, 0.7 if type != "fairy" else 1.6, 18.0)
 			game.on_peek(int(arr[0]), self)
+		"lose_tail":
+			tailless = true
+			Sfx.play_at("shriek", pos, 4.0, 2.1, 70.0)
+			if rig.has("tail"):
+				(rig["tail"] as Node3D).visible = false
+		"get_tail":
+			tailless = false
+			Sfx.play_at("chirp", pos, 2.0, 1.4, 40.0)
+			if rig.has("tail"):
+				(rig["tail"] as Node3D).visible = true
+		"chant":
+			# a thin, sad wail, and (for whoever is near) the words
+			Sfx.play_at("howl", pos, -4.0, randf_range(2.2, 2.5), 60.0)
+			game.on_tailypo_chant(global_position)
 		"scratch":
 			Sfx.play_at("scratch", global_position + Vector3.UP, 4.0, randf_range(0.85, 1.1), 35.0)
 			var b: Building = game.world.buildings[int(data)]
@@ -1968,6 +2008,10 @@ func _animate(delta: float) -> void:
 	if type == "mothman":
 		_moth_visuals(delta)
 	Models.animate_creature(rig, anim_phase, vis_speed, t, pose)
+	if rig.has("tail"):
+		var tl: Node3D = rig["tail"]
+		tl.rotation.y = sin(t * 1.3 + cid) * 0.25
+		tl.rotation.x = sin(t * 0.9) * 0.08 + minf(vis_speed, 4.0) * 0.06
 	# lean in so the face sits at the window
 	if pose == POSE_PEEK:
 		var want := clampf(peek_head_y - global_position.y - float(rig["head_h"]), -1.6, 1.2)
@@ -2000,6 +2044,54 @@ func _animate(delta: float) -> void:
 	if type == "fairy":
 		base = 5.0
 	eyes.emission_energy_multiplier = lerpf(eyes.emission_energy_multiplier, base * (2.2 if chasing else 1.0) * (0.3 if lit else 1.0), 1.0 - exp(-6.0 * delta))
+
+
+# ------------------------------------------------------------ the Tailypo
+## The Tailypo (an Appalachian tale). With its tail it's a shy night critter that runs from people. Once
+## someone has taken its tail it comes every night for it: it scratches at the door and peers in at the
+## windows of wherever you are, crying for its tail, and outside it creeps right up to you (it never
+## bites). Give the tail back (E when it's close) and it goes off happy.
+func _think_tailypo() -> void:
+	if state == FLEE or state == LEAP:
+		return
+	if not tailless:
+		_think_prey()
+		return
+	var p := game.nearest_player(global_position, true)
+	if game.now > _howl_at:
+		_howl_at = game.now + randf_range(8.0, 14.0)
+		_event("chant")
+	if state == HARASS:
+		if p == null or not p.in_building:
+			harass = {}
+			_set_state(WANDER, 2.0)
+		return
+	if p == null:
+		_wander_tick(8.0, 20.0)
+		return
+	if p.in_building:
+		var b := game.world.building_at(p.global_position + Vector3.UP * 0.5)
+		if b:
+			# hurry to the house first (it can come from far off), then scratch at the door
+			var door: Vector3 = b.door_spot()["stand"]
+			if _flat_dist(door) > 6.0:
+				_hurry = true
+				_set_state(WANDER, 3.0)
+				goal = door
+				return
+			_hurry = false
+			_start_harass(b)
+			return
+	_hurry = false
+	target_id = p.peer_id
+	face_point = p.global_position
+	var to := global_position - p.global_position
+	to.y = 0.0
+	if to.length() > 2.4:
+		_set_state(WANDER, 3.0)
+		goal = p.global_position + to.normalized() * 1.8
+	elif state != IDLE:
+		_set_state(IDLE, 2.0)
 
 
 # ------------------------------------------------------------ the Hollow Witch

@@ -1321,7 +1321,7 @@ func fade_in(secs: float) -> void:
 
 # ================================================================ creature tags
 ## How dangerous each creature is, as a level you can compare with your own.
-const DANGER := {"squirrel": 1, "deer": 1, "coyote": 2, "fairy": 2, "bobcat": 3, "dwarf": 3, "grey": 4, "chupacabra": 5,
+const DANGER := {"squirrel": 1, "deer": 1, "tailypo": 1, "coyote": 2, "fairy": 2, "bobcat": 3, "dwarf": 3, "grey": 4, "chupacabra": 5,
 	"bear": 6, "witch": 7, "mothman": 8, "bigfoot": 9, "wendigo": 10}
 
 
@@ -2441,7 +2441,7 @@ const BEST_FOR := {
 	"derringer": "The Hollow Witch: silver is the only thing that hurts her. Just two shots, so get close and make them count.",
 }
 const GUIDE_CREATURES := {"squirrel": "Squirrel", "deer": "Deer", "coyote": "Coyote", "bobcat": "Bobcat", "bear": "Bear",
-	"fairy": "Wisp fairy", "dwarf": "Dwarf", "grey": "Grey visitor", "chupacabra": "Chupacabra", "witch": "Hollow Witch", "wendigo": "Wendigo",
+	"fairy": "Wisp fairy", "dwarf": "Dwarf", "grey": "Grey visitor", "chupacabra": "Chupacabra", "witch": "Hollow Witch", "tailypo": "Tailypo", "wendigo": "Wendigo",
 	"bigfoot": "Bigfoot", "mothman": "Mothman"}
 
 
@@ -2459,6 +2459,8 @@ func _hit_damage(wid: String, _kind: String = "") -> float:
 func shots_to_stop(wid: String, kind: String, head: bool = false) -> int:
 	if bool(GameData.CREATURES[kind].get("silver_only", false)) and not bool(GameData.WEAPONS[wid].get("silver", false)):
 		return 0   # 0 = it can't be hurt with this at all (the Hollow Witch: only silver)
+	if kind == "tailypo":
+		return 0   # nothing hurts it (a shot only takes its tail off)
 	var animal := GameData.is_animal(kind)
 	var hp := float(GameData.CREATURES[kind]["hp"]) * (1.0 if animal else float(_gget("hp_scale", 1.0)))
 	var dmg := _hit_damage(wid, kind) * (GameData.HEAD_SHOT if head else 1.0)
@@ -2544,7 +2546,7 @@ func _rebuild_guide() -> void:
 			if heads and n > 0:
 				t += "   (%d)" % shots_to_stop(str(wid), str(kind), true)
 			if n == 0:
-				t = "can't hurt her: only silver"
+				t = "nothing hurts it" if kind == "tailypo" else "can't hurt her: only silver"
 			var col := BAD if n == 0 else (GOOD if n <= 2 else (TEXT if n <= 5 else (ACCENT if n <= 10 else BAD)))
 			grid.add_child(_label(t, 15, col, false))
 		var sep := HSeparator.new()

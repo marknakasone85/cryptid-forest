@@ -124,6 +124,7 @@ const ITEMS := {
 	"brass_valve": {"name": "Brass steam valve", "sell": 0, "quest": true},
 	"lunchbox": {"name": "Old lunchbox (D. Pruitt)", "sell": 0, "quest": true},
 	"witch_skin": {"name": "The witch's white doe skin", "sell": 0, "quest": true},
+	"tailypo_tail": {"name": "The Tailypo's long tail", "sell": 0, "quest": true},
 }
 
 # ---------------------------------------------------------------- shops
@@ -185,6 +186,12 @@ const CREATURES := {
 		"skittish": true, "xp": 20, "loot": {"pelt_coyote": 1, "raw_meat": 1}, "bounty": 6},
 	# The goat-sucker: one at a time, at night only. A hairless, spined, red-eyed hunter that charges
 	# anyone in reach. Its hide is worth a lot at Mae's.
+	# The Tailypo (an Appalachian tale): a shy night critter. Nothing hurts it: a shot takes its tail off,
+	# and then it comes every night for it, scratching at the door and peeking in at the windows (it never
+	# bites) until someone gives it back.
+	"tailypo": {"name": "Tailypo", "group": "tailypo", "hp": 60.0, "walk": 1.7, "run": 8.0, "radius": 0.3,
+		"height": 0.6, "damage": 0.0, "attack_range": 0.0, "attack_cd": 1.0, "aggro": 0.0, "light_fear": 1.2,
+		"flee_range": 14.0, "xp": 0, "loot": {}, "bounty": 0, "night_only": true, "harass": ["door"]},
 	"chupacabra": {"name": "Chupacabra", "group": "predator", "hp": 130.0, "walk": 2.0, "run": 8.4, "radius": 0.38,
 		"height": 0.85, "damage": 13.0, "attack_range": 1.6, "attack_cd": 0.85, "aggro": 17.0, "light_fear": 1.0,
 		"xp": 70, "loot": {"hide_chupacabra": 1}, "bounty": 45, "night_only": true},

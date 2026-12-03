@@ -113,6 +113,9 @@ and ride the last train out while the monsters chase it to the tunnel. Each chap
   next morning, someone in Hollow Creek is wearing a bandage in the same spot. Talk to her, follow the
   **purple light** (the side quest's own light, next to the story's yellow one) up the old trail past
   Silas's place to her cabin in the hollow, and take what hangs on her wall. Then run to Old Silas.
+- **The Tailypo:** a shy, dark critter with huge yellow eyes and a long bushy tail, out at night. Nothing
+  hurts it: a shot only takes its tail off. Pick the tail up and it will come for it every night,
+  scratching at your door and crying for its tail. Let it come close and press **E** to give it back.
 - **Other new animals:** a coyote now and then (always alone; it runs as soon as it's hurt) and, at night,
   the chupacabra: hairless, spiny and red-eyed, and it charges anyone who comes near.
 - **Stuck?** Press **Esc** and click **I'm stuck!** It moves you a few steps to open ground you can walk

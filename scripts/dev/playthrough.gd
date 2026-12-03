@@ -1281,6 +1281,134 @@ func _witch_quest() -> void:
 	await _walk_to(back)
 
 
+## The Tailypo: a shy night critter a bullet can't hurt, only take its tail off. Pick up the tail and that
+## night it comes to your cabin, scratching at the door or peeking in, crying for its tail (it never
+## bites). Outside it creeps right up to you, and E gives the tail back: it's whole again and leaves you a
+## thank-you.
+func _tailypo_check() -> void:
+	for c0 in game.creatures.keys():
+		game.remove_creature(c0)
+	for f in ["tail_at", "tailypo_tail"]:
+		game.flags.erase(f)
+	game._story.rpc(game.chapter, game.progress, game.flags)
+	game._t_spawn = 99999.0   # no natural spawns during the check: it calls the spawn tick itself
+	var back := me.global_position
+	var wild := _woods_spot()
+	if wild != Vector3.INF:
+		await _walk_to(wild)
+	var h0: float = game.hour
+	game.hour = 23.0
+	await _wait(0.5)
+	var at := _clear_spot(8.0)
+	var c: Creature = game.spawn_creature("tailypo", at)
+	await _wait(0.3)
+	_check(c != null and not c.tailless and (c.rig["tail"] as Node3D).visible, "a Tailypo comes out at night, with its long bushy tail")
+	if c == null:
+		return
+	c.set_physics_process(false)
+	Profile.give_weapon("revolver")
+	Profile.add_item("ammo_357", 6)
+	me.refresh_loadout()
+	var hp0 := c.hp
+	await _fire_at(c, "revolver")
+	await _wait(0.5)
+	var tp: Vector3 = game.tail_pos()
+	_check(c.tailless and not (c.rig["tail"] as Node3D).visible and c.hp == hp0 and tp != Vector3.INF and game._tail_prop != null,
+		"a bullet can't hurt the Tailypo: it shoots its tail clean off, and the tail lies in the grass (hp %.0f of %.0f)" % [c.hp, hp0])
+	_check(hud.shots_to_stop("revolver", "tailypo") == 0 and not game.side_step().is_empty() and (game.side_step()["pos"] as Vector3).distance_to(tp) < 0.5,
+		"the weapon guide says nothing hurts it, and the purple light points at the tail")
+	game.remove_creature(c.cid)
+	await _wait(0.3)
+	await _walk_to(tp + Vector3(1.0, 0.0, 0.0))
+	_look_at(tp)
+	await _wait(0.4)
+	var prompt: String = me.interact_text
+	await _press("interact", 1.0)
+	await _wait(0.6)
+	_check(game.flags.has("tailypo_tail") and not game.flags.has("tail_at") and Profile.count("tailypo_tail") == 1 and game._tail_prop == null,
+		"picked up the long furry tail (prompt '%s')" % prompt)
+	# that night it comes to your cabin
+	var cab: Building = null
+	for bd in game.world.buildings:
+		var bl: Building = bd
+		if bl.kind == "cabin" and (cab == null or bl.global_position.distance_to(me.global_position) < cab.global_position.distance_to(me.global_position)):
+			cab = bl
+	await _walk_to(cab.to_global(Vector3(0.6, 0.0, -0.4)))
+	await _wait(0.5)
+	var dw := cab.door_world()
+	var out_dir := (dw - cab.global_position).normalized()
+	out_dir.y = 0.0
+	out_dir = out_dir.normalized()
+	game._chant_at = 0.0
+	# the real nightly visit: the spawn tick brings the tailless one while you're inside
+	for c4 in game.creatures.keys():
+		game.remove_creature(c4)
+	game.day = maxi(game.day, 2)
+	var c2: Creature = null
+	for i in range(120):
+		game._spawn_tick()
+		for cid in game.creatures:
+			if (game.creatures[cid] as Creature).type == "tailypo":
+				c2 = game.creatures[cid]
+		if c2:
+			break
+	for c5 in game.creatures.keys():
+		if game.creatures[c5] != c2:
+			game.remove_creature(c5)   # just the Tailypo
+	_check(c2 != null and c2.tailless and not (c2.rig["tail"] as Node3D).visible,
+		"while someone has its tail, the Tailypo comes every night (the spawn tick brings the one without a tail)")
+	if c2 == null:
+		game._t_spawn = 2.5
+		return
+	var harassed := false
+	for i in range(450):
+		await _wait(0.1)
+		if c2.state == Creature.HARASS and str(c2.harass.get("phase", "")) == "act":
+			harassed = true
+			break
+	_check(harassed and me.in_building and c2.global_position.distance_to(dw) < 4.0,
+		"it comes to your cabin and scratches at the door (%.1f m from the door, state %d)" % [c2.global_position.distance_to(dw), c2.state])
+	for i in range(160):   # it cries every 8-14 s
+		if game._chant_at > 0.0:
+			break
+		await _wait(0.1)
+	_check(game._chant_at > 0.0 and float(c2.cfg["damage"]) == 0.0, "it cries \"Tailypo, tailypo, all I want's my tailypo\", and never bites")
+	# out in the open, 9 m from the door: it creeps right up, and a flashlight doesn't scare it off
+	await _walk_to(dw + out_dir * 9.0 + out_dir.cross(Vector3.UP) * 3.0)
+	if not me.flashlight_on:
+		await _press("flashlight")
+	var close := false
+	var fled := false
+	for i in range(250):
+		await _wait(0.1)
+		_look_at(c2.global_position + Vector3.UP * 0.3)
+		fled = fled or c2.state == Creature.FLEE
+		if c2.global_position.distance_to(me.global_position) < 2.8:
+			close = true
+			break
+	_check(close and not fled and me.flashlight_on, "outside it creeps right up to you, and your flashlight doesn't scare it off (%.1f m)" % c2.global_position.distance_to(me.global_position))
+	_look_at(c2.global_position + Vector3.UP * 0.3)
+	await _wait(0.4)
+	var prompt2: String = me.interact_text
+	var coins := Profile.count("silver_coin")
+	await _press("interact", 1.2)
+	await _wait(0.8)
+	_check(prompt2.contains("Give the Tailypo") and not game.flags.has("tailypo_tail") and Profile.count("tailypo_tail") == 0
+		and Profile.count("silver_coin") == coins + Game.TAIL_GIFT and not c2.tailless and (c2.rig["tail"] as Node3D).visible,
+		"holding E gives its tail back: it's whole again and leaves %d silver dollars (prompt '%s')" % [Game.TAIL_GIFT, prompt2])
+	if me.flashlight_on:
+		await _press("flashlight")
+	var still := false
+	for st: Dictionary in game.side_steps():
+		still = still or str(st["text"]).contains("Tailypo")
+	_check(not still, "the Tailypo side quest is done")
+	for c3 in game.creatures.keys():
+		game.remove_creature(c3)
+	game._t_spawn = 2.5
+	game.hour = h0
+	await _walk_to(back)
+
+
 ## Grass grows round you on the grassy ground (never in the water, on a road or in town), and the cells
 ## you walk away from are dropped again. (Headless runs don't draw grass, so the check makes its own.)
 func _grass_check() -> void:
@@ -1728,8 +1856,8 @@ func _rest_and_money() -> void:
 	var inside := 0
 	for cid in game.creatures:
 		var c: Creature = game.creatures[cid]
-		if c.group != "prey" and c.state != Creature.DEAD and game.world.in_town(c.global_position, -2.0):
-			inside += 1
+		if c.group != "prey" and c.group != "tailypo" and c.state != Creature.DEAD and game.world.in_town(c.global_position, -2.0):
+			inside += 1   # (a Tailypo that wants its tail may follow you in: it never bites)
 	_check(inside == 0, "the town stays safe: no monster came in (%d inside)" % inside)
 	for c2 in game.creatures.keys():
 		game.remove_creature(c2)
@@ -1884,6 +2012,7 @@ func _features() -> void:
 	await _creature_bodies()
 	await _witch_check()
 	await _witch_quest()
+	await _tailypo_check()
 	await _bodies_stay()
 	await _climb_tower()
 	await _rest_by_fire()

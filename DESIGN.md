@@ -461,6 +461,24 @@ The user said yes to the bandage side quest. The first side quest: it runs besid
     through several points as one climb (the steepest bit on seven seeds is now 21-30 degrees), and big
     rocks and fallen logs keep 3.5 m off the trail.
 
+### v0.9 — "Stormy nights" (in progress 2026-12-03)
+The user: "ok keep going". Next on Milestone 2: the Tailypo (item 3) and rain and storms.
+- **The Tailypo** (an Appalachian tale: a critter loses its tail and comes back every night for it):
+  - A low, dark varmint the size of a big cat, with tall pointed ears, huge yellow eyes and a long bushy
+    tail. A shy night critter, now and then, from day 2. It runs from people like a deer.
+  - Nothing hurts it. The first shot takes its tail clean off; it shrieks and runs, and the tail lies in the
+    grass, glowing a little (the purple side-quest light points at it). Left there, it's gone by morning.
+  - Pick the tail up, and every night after the Tailypo comes for it. Indoors it scratches at the door and
+    peeks in at the windows; outdoors it creeps right up to you. It cries "Tailypo, tailypo, all I want's my
+    tailypo". It never bites, a flashlight doesn't scare it off, and it may follow you into town (it's
+    harmless, and kids often sleep in the town's boarding house).
+  - Let it come close and press E to give its tail back: it's whole again, chirps, leaves two silver dollars
+    (melt them into silver bullets) and goes off happy.
+  - The tail belongs to the campaign (a flag), so nobody leaving the game can lose it. Mae and Silas tell
+    the tale. Danger 1; the weapon guide says nothing hurts it.
+- **Side quests** can now run side by side (`Game.side_steps`); the purple light follows the first one that
+  has somewhere to point.
+
 ### v0.6 plan — "Real and Raw" (planned 2026-12-02, from the user's requests in order; 1-3, 9, 10 done in v0.6)
 1. **Bodies stay until looted** ("it's hard at night because if they go away you lose the harvest"). A
    body that hasn't been skinned survives the 4-minute timer, being far away (190 m), dawn despawns and
@@ -505,7 +523,7 @@ order from [CRYPTIDS.md](CRYPTIDS.md):
    greys besiege a cabin and keep coming back through gunfire.
 2. **Mothman**: red eyeshine that only flares in your light; dread rises the longer you look. Later it
    paces the train in the finale.
-3. **Tailypo**: scratches at cabin walls every night, chanting for its severed tail.
+3. **Tailypo** (done in v0.9): scratches at cabin walls every night, chanting for its severed tail.
 4. **Tommyknocker rework of the dwarfs**: they knock before a cave-in, steal unwatched tools and break lamps,
    and you can leave them a crust of bread as an offering.
 5. **Flatwoods mist event**: a choking mist hazard with one tall boss.

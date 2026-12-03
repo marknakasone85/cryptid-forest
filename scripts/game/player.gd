@@ -1162,6 +1162,14 @@ func _scan() -> void:
 	if best_npc != "":
 		_set_target({"key": "npc" + best_npc, "kind": "npc", "id": best_npc}, "E  Talk to %s" % Story.NPCS[best_npc]["name"])
 		return
+	# the Tailypo come for its tail: hand it back
+	if game.flags.has("tailypo_tail"):
+		for cid in game.creatures:
+			var tc: Creature = game.creatures[cid]
+			if tc.type == "tailypo" and tc.tailless and tc.state != Creature.DEAD and tc.global_position.distance_to(pos) < 3.2:
+				# held, so a tap meant for the cabin door doesn't hand it over
+				_set_target({"key": "typo%d" % cid, "kind": "tailypo", "id": cid, "hold": _hold(0.8)}, "Press E  Give the Tailypo its tail back")
+				return
 	for cid in game.creatures:
 		var c: Creature = game.creatures[cid]
 		if c.state == Creature.DEAD and not c.harvested and c.global_position.distance_to(pos) < 2.8:
@@ -1253,6 +1261,7 @@ func _do_interact() -> void:
 		"harvest": game.request_harvest(int(target["id"]))
 		"spot": game.request_spot(int(target["id"]))
 		"story": game.use_point(str(target["id"]))
+		"tailypo": game.request_give_tail(int(target["id"]))
 		"beacon":
 			if game.diff_id == "easy" or Profile.take_item("lamp_oil", 1):
 				game.request_beacon(int(target["id"]))

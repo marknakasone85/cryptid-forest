@@ -507,8 +507,8 @@ func _update_threat() -> void:
 		var lp := local_player.global_position
 		for cid in creatures:
 			var c: Creature = creatures[cid]
-			if c.group == "prey" or c.state == Creature.DEAD:
-				continue
+			if c.group == "prey" or c.group == "tailypo" or c.state == Creature.DEAD:
+				continue   # (the Tailypo is spooky, not dangerous: no heartbeat)
 			var d := c.global_position.distance_to(lp)
 			var w := 1.0 if c.group == "stalker" else 0.55
 			th = maxf(th, clampf(1.0 - (d - 6.0) / 40.0, 0.0, 1.0) * w)
@@ -640,7 +640,7 @@ var _bounty_told := false
 
 ## True if an unfinished goal of this chapter still needs this item (Silas's deer hide): never sell it.
 func story_keeps(item: String) -> bool:
-	if item == "witch_skin":
+	if item == "witch_skin" or item == "tailypo_tail":
 		return true
 	for o in _chapter()["objectives"]:
 		if progress.get(o["id"], false) == true:
@@ -673,6 +673,12 @@ func _new_day(d: int) -> void:
 		for s in world.spots:
 			if s["kind"] != "journal" and not s["available"]:
 				_spot.rpc(s["id"], true)
+		# a tail nobody picked up: the Tailypo crept back for it in the night
+		if flags.has("tail_at"):
+			flags.erase("tail_at")
+			_story.rpc(chapter, progress, flags)
+			_later(4.0, func() -> void:
+				announce("In the night, something crept back for the long tail left lying in the woods.", TAIL_COL))
 		# the morning after a silver bullet hurt the Hollow Witch, Granny Nell is wearing a bandage
 		if flags.has("witch_wound") and not flags.has("nell_hurt") and not flags.has("nell_clue") and d > int(flags.get("witch_wound_day", d)):
 			flags["nell_hurt"] = true
@@ -734,8 +740,7 @@ func objectives() -> Array:
 				if siege_left >= 0.0:
 					text += " (%d:%02d left)" % [int(siege_left) / 60, int(siege_left) % 60]
 		out.append({"text": text, "done": progress.get(o["id"], false) == true})
-	var side := side_step()
-	if not side.is_empty():
+	for side: Dictionary in side_steps():
 		out.append({"text": str(side["text"]), "done": false, "side": true})
 	return out
 
@@ -1170,6 +1175,8 @@ func story_points() -> Array:
 	var out: Array = []
 	if not started or ride_on:
 		return out
+	if flags.has("tail_at"):
+		out.append({"id": "tailypo_tail", "o": {"type": "pickup", "prompt": "Press E  Pick up the long furry tail", "hold": 0.6}, "pos": tail_pos()})
 	if flags.has("nell_clue") and not flags.has("witch_skin") and not flags.has("witch_free") and world.locations.has("nell_skin"):
 		out.append({"id": "nell_skin", "o": {"type": "pickup", "prompt": "Press E  Take the white doe skin off the wall", "hold": 1.2},
 			"pos": world.locations["nell_skin"]})
@@ -1188,6 +1195,9 @@ func story_points() -> Array:
 func use_point(id: String) -> void:
 	if id == "nell_skin":
 		_skin_req.rpc_id(1)
+		return
+	if id == "tailypo_tail":
+		_tail_req.rpc_id(1)
 		return
 	var o := _goal(id)
 	if o.is_empty():
@@ -1340,6 +1350,10 @@ func _story_world() -> void:
 		nell.set_bandage(str(flags.get("witch_wound", "")) if flags.has("nell_hurt") and not flags.has("witch_free") else "")
 	if world.story_props.has("nell_skin"):
 		(world.story_props["nell_skin"] as Node3D).visible = not flags.has("witch_skin") and not flags.has("witch_free")
+	_place_tail()
+	if not flags.has("tailypo_tail") and Profile.count("tailypo_tail") > 0:
+		Profile.take_item("tailypo_tail", Profile.count("tailypo_tail"))   # given back: out of everyone's pack
+		Profile.save_profile()
 	if flags.has("witch_free") and Profile.count("witch_skin") > 0:
 		Profile.take_item("witch_skin", Profile.count("witch_skin"))   # burned: out of everyone's pack
 		Profile.save_profile()
@@ -1835,6 +1849,11 @@ func _spawn_tick() -> void:
 		_spawn_near(p, "witch", 55.0, 95.0, 1)
 	if night:
 		var waking := day >= 2 or chapter >= 1
+		# the Tailypo: now and then a shy one; once its tail is taken it comes every night until it's given back
+		if waking and int(counts.get("tailypo", 0)) < 1 and not flags.has("tail_at"):
+			var wants := flags.has("tailypo_tail")
+			if randf() < (0.3 if wants else 0.03):
+				_spawn_near(p, "tailypo", 35.0 if wants else 50.0, 75.0 if wants else 90.0, 1)
 		if waking and not flags.has("truce") and int(counts.get("dwarf", 0)) < 3 * (1 + int(day >= 4)) and randf() < 0.25 * float(diff["spawn"]):
 			_spawn_near(p, "dwarf", 55.0, 90.0, 3)
 		if (day >= 2 or chapter >= 2) and int(counts.get("fairy", 0)) < 5 and randf() < 0.2 * float(diff["spawn"]):
@@ -1871,7 +1890,8 @@ func _prowl_tick(dt: float, living: Array) -> void:
 	var idle: Array = []   # night monsters close by that aren't after anyone yet, nearest first
 	for cid in creatures:
 		var c: Creature = creatures[cid]
-		if c.state == Creature.DEAD or c.leaving or not bool(c.cfg.get("night_only", false)) or c.group == "stalker" or c.group == "predator":
+		if c.state == Creature.DEAD or c.leaving or not bool(c.cfg.get("night_only", false)) or c.group == "stalker" or c.group == "predator" \
+				or c.group == "tailypo":
 			continue
 		if c.seek_id != 0:
 			coming += 1
@@ -2071,9 +2091,27 @@ func on_witch_wounded(region: String, as_crone: bool, by: int) -> void:
 		Color(0.82, 0.76, 0.95))
 
 
-## The side quest's next step and where its purple light points ({} when there's none). In order: wait for
-## the morning, find who in town is hurt, find her cabin, take her skin to Silas, visit Nell.
+## Every side quest that's under way: [{text, pos}] (pos is Vector3.INF when there's nowhere to point).
+func side_steps() -> Array:
+	var out: Array = []
+	for st: Dictionary in [_witch_step(), _tailypo_step()]:
+		if not st.is_empty():
+			out.append(st)
+	return out
+
+
+## The side quest the purple light, diamond and map dot follow: the first that has somewhere to point.
 func side_step() -> Dictionary:
+	var all := side_steps()
+	for st: Dictionary in all:
+		if st["pos"] != Vector3.INF:
+			return st
+	return all[0] if not all.is_empty() else {}
+
+
+## The witch's side quest: its next step and where it points ({} when there's none). In order: wait for
+## the morning, find who in town is hurt, find her cabin, take her skin to Silas, visit Nell.
+func _witch_step() -> Dictionary:
 	if not flags.has("witch_wound") or flags.has("nell_gift"):
 		return {}
 	var nell: Npc = world.npcs.get("nell")
@@ -2133,6 +2171,129 @@ func _skin_req() -> void:
 	if p and not alive and day >= int(flags.get("witch_back", 0)):
 		_spawn_near(p, "witch", 30.0, 45.0, 1)
 	save_campaign()
+
+
+# ------------------------------------------------------------ side quest: the Tailypo's tail
+const TAIL_COL := Color(0.95, 0.8, 0.5)
+const TAIL_GIFT := 2   # silver dollars it leaves when you give its tail back
+var _tail_prop: Node3D
+var _chant_at := 0.0
+var _chant_told := false
+
+
+## Where the shot-off tail is lying (Vector3.INF if it isn't).
+func tail_pos() -> Vector3:
+	if not flags.has("tail_at"):
+		return Vector3.INF
+	var a: Array = flags["tail_at"]
+	return Vector3(float(a[0]), float(a[1]), float(a[2]))
+
+
+func _tailypo_step() -> Dictionary:
+	if flags.has("tail_at"):
+		return {"text": "Side quest: The Tailypo's long tail is lying out in the woods. Pick it up? (purple light)", "pos": tail_pos()}
+	if flags.has("tailypo_tail"):
+		var pos := Vector3.INF
+		var best := INF
+		var lp := local_player.global_position if local_player else world.town_center
+		for cid in creatures:
+			var c: Creature = creatures[cid]
+			if c.type == "tailypo" and c.tailless and c.state != Creature.DEAD and c.global_position.distance_to(lp) < best:
+				best = c.global_position.distance_to(lp)
+				pos = c.global_position
+		return {"text": "Side quest: The Tailypo wants its tail back! It comes looking at night. Let it come close and press E to give it back.",
+			"pos": pos}
+	return {}
+
+
+## The tail lying in the grass, glowing a little so it can be found at night (on every computer).
+func _place_tail() -> void:
+	var at := tail_pos()
+	if at == Vector3.INF:
+		if _tail_prop:
+			_tail_prop.queue_free()
+			_tail_prop = null
+		return
+	if _tail_prop == null:
+		_tail_prop = Node3D.new()
+		add_child(_tail_prop)
+		var tail := Node3D.new()
+		tail.rotation.z = PI * 0.5   # lying on its side in the grass
+		tail.position = Vector3(0.0, 0.08, 0.3)
+		_tail_prop.add_child(tail)
+		Models.BEASTS.tailypo_tail(tail)
+		var glow := OmniLight3D.new()
+		glow.light_color = Color(1.0, 0.85, 0.55)
+		glow.light_energy = 0.6
+		glow.omni_range = 2.5
+		glow.position = Vector3(0, 0.5, 0)
+		_tail_prop.add_child(glow)
+	_tail_prop.global_position = at
+
+
+## Host: a shot took the Tailypo's tail clean off. It lies where it fell until someone picks it up (or the
+## Tailypo creeps back for it before morning).
+func on_tail_lost(c: Creature, by: int) -> void:
+	var at := c.global_position
+	at.y = world.terrain.sample(at.x, at.z)
+	flags["tail_at"] = [at.x, at.y, at.z]
+	_story.rpc(chapter, progress, flags)
+	announce("%s shot the Tailypo's tail clean off! It ran away crying. Its long furry tail is lying in the grass..." %
+		(Net.player_name(by) if by > 0 else "Someone"), TAIL_COL)
+	save_campaign()
+
+
+## Someone picked up the tail: from now on the Tailypo comes for it every night.
+@rpc("any_peer", "call_local", "reliable")
+func _tail_req() -> void:
+	if not multiplayer.is_server():
+		return
+	var who := _sender()
+	if not flags.has("tail_at"):
+		return
+	flags.erase("tail_at")
+	flags["tailypo_tail"] = true   # the group has it (a flag, so nobody leaving can lose it)
+	_give.rpc_id(who, {"tailypo_tail": 1}, "Found")
+	announce("%s picked up the Tailypo's tail. Out in the dark, something is crying for it..." % Net.player_name(who), TAIL_COL)
+	_story.rpc(chapter, progress, flags)
+	save_campaign()
+
+
+func request_give_tail(cid: int) -> void:
+	_give_tail_req.rpc_id(1, cid)
+
+
+## Someone gave the Tailypo its tail back: it chirps, leaves a thank-you, and goes off happy.
+@rpc("any_peer", "call_local", "reliable")
+func _give_tail_req(cid: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var who := _sender()
+	var c: Creature = creatures.get(cid)
+	if c == null or c.type != "tailypo" or c.state == Creature.DEAD or not c.tailless or not flags.has("tailypo_tail"):
+		return
+	flags.erase("tailypo_tail")
+	creature_event(cid, "get_tail", null)
+	_give.rpc_id(who, {"silver_coin": TAIL_GIFT}, "The Tailypo's thank-you")
+	_award.rpc(150, "Gave the Tailypo its tail back")
+	announce("%s gave the Tailypo its tail back! It chirped, dropped two shiny silver dollars, and scampered off happy." % Net.player_name(who),
+		TAIL_COL)
+	c.depart()
+	_story.rpc(chapter, progress, flags)
+	save_campaign()
+
+
+## Every computer: the Tailypo cried out nearby. Whoever is near hears the words (and, the first time, how
+## to make it stop).
+func on_tailypo_chant(pos: Vector3) -> void:
+	if local_player == null or local_player.global_position.distance_to(pos) > 40.0 or now < _chant_at:
+		return
+	_chant_at = now + 14.0
+	hud.message("\"Tailypo... tailypo... all I want's my tailypo...\"", TAIL_COL, 4.5)
+	if not _chant_told and flags.has("tailypo_tail"):
+		_chant_told = true
+		_later(5.0, func() -> void:
+			hud.message("The Tailypo wants its tail back. Let it come close, then press E.", Color(0.82, 0.76, 0.95), 7.0))
 
 
 func on_peek(bid: int, c: Creature) -> void:
@@ -2644,7 +2805,7 @@ func _debug_spawns() -> void:
 		fwd.y = 0.0
 		fwd = fwd.normalized()
 		var right := fwd.cross(Vector3.UP)
-		var kinds := ["squirrel", "deer", "coyote", "bobcat", "bear", "dwarf", "fairy", "chupacabra", "witch", "wendigo", "bigfoot", "grey", "mothman"]
+		var kinds := ["squirrel", "deer", "coyote", "tailypo", "bobcat", "bear", "dwarf", "fairy", "chupacabra", "witch", "wendigo", "bigfoot", "grey", "mothman"]
 		if Settings.arg("showcase") not in ["", "1", "true"]:   # --showcase=bigfoot,deer: just these
 			kinds = Array(Settings.arg("showcase").split(","))
 		var sdist := float(Settings.arg("showcase-dist", "11"))

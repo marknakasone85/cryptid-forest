@@ -22,6 +22,7 @@ static func build(type: String, variant: int = 0) -> Dictionary:
 		"dwarf": return dwarf()
 		"witch": return witch_deer()
 		"witch_crone": return crone()
+		"tailypo": return tailypo()
 	return {}
 
 
@@ -224,6 +225,65 @@ static func bobcat() -> Dictionary:
 			_v2([0.02, 0.024, 0.019, 0.022, 0.025, 0.03]), look)
 		legs.append(l)
 	return _quad_rig(root, body, head, legs, em, 0.58)
+
+
+## The Tailypo (an Appalachian tale): a low, dark varmint about the size of a big cat, with pointed ears,
+## huge round yellow eyes and a long, thick, bushy tail longer than its body. The tail is its own node
+## (rig "tail") so it can come off.
+const TAILYPO_COAT := {"base": Color(0.2, 0.18, 0.17), "back": Color(0.13, 0.12, 0.11), "belly": Color(0.32, 0.29, 0.26),
+	"len": 0.03, "density": 360.0, "droop": 0.4}
+
+
+static func tailypo() -> Dictionary:
+	var root := Node3D.new()
+	var look := furry(TAILYPO_COAT)
+	var dark := Mats.solid(Color(0.05, 0.045, 0.04), 0.7)
+	var body := Node3D.new()
+	root.add_child(body)
+	var t := _rows([[-0.42, 0.42, 0.33, 0.05], [-0.36, 0.46, 0.27, 0.1], [-0.2, 0.47, 0.25, 0.12], [0.0, 0.45, 0.27, 0.11],
+		[0.18, 0.46, 0.25, 0.115], [0.3, 0.47, 0.27, 0.1], [0.37, 0.44, 0.32, 0.06]])
+	_p(body, "typo_torso", t[0], t[1], look, Vector3.ZERO, Vector3.ZERO, 16)
+	_p(body, "typo_neck", _v3([0, 0.42, 0.3, 0, 0.47, 0.38, 0, 0.5, 0.43]), _v2([0.075, 0.08, 0.065, 0.068, 0.058, 0.06]), look)
+	var head := Node3D.new()
+	head.position = Vector3(0, 0.52, 0.46)
+	body.add_child(head)
+	_p(head, "typo_head", _v3([0, 0.0, -0.06, 0, 0.01, 0.01, 0, -0.01, 0.07, 0, -0.025, 0.12]),
+		_v2([0.07, 0.065, 0.085, 0.072, 0.055, 0.048, 0.026, 0.024]), look)
+	Mats.ball(head, 0.015, Vector3(0, -0.02, 0.13), Mats.solid(Color(0.08, 0.06, 0.06), 0.3))
+	for sx: float in [-1.0, 1.0]:
+		var ear := _spike(_p(head, "typo_ear", _v3([0, 0, 0, 0, 0.05, 0, 0, 0.11, 0]), _v2([0.035, 0.01, 0.025, 0.008, 0.004, 0.003]),
+			look, Vector3(sx * 0.05, 0.05, -0.03), Vector3(-0.1, 0, -sx * 0.38), 8))
+		_spike(Mats.cyl(ear, 0.0, 0.008, 0.05, Vector3(0, 0.13, 0), dark, Vector3.ZERO, 4))
+	# big round eyes that shine yellow in the dark
+	var em := _eyes(head, Color(1.0, 0.82, 0.2), 2.2, 0.05, Vector3(0, 0.025, 0.07), 0.024)
+	var legs: Array = []
+	for sx: float in [-1.0, 1.0]:
+		legs.append(_limb(root, "typo_fl", Vector3(sx * 0.07, 0.37, 0.24), _v3([0, 0.04, 0, 0, -0.1, -0.02, 0, -0.19, 0.0]),
+			_v2([0.04, 0.05, 0.03, 0.04, 0.022, 0.026]), _v3([0, 0, 0, 0, -0.14, 0.0, 0, -0.16, 0.03]),
+			_v2([0.02, 0.024, 0.018, 0.02, 0.024, 0.028]), look))
+	for sx: float in [-1.0, 1.0]:
+		legs.append(_limb(root, "typo_hl", Vector3(sx * 0.07, 0.39, -0.28), _v3([0, 0.03, 0.01, 0, -0.07, 0.05, 0, -0.15, 0.03, 0, -0.22, -0.05]),
+			_v2([0.05, 0.07, 0.045, 0.06, 0.028, 0.035, 0.02, 0.025]), _v3([0, 0, 0, 0, -0.14, 0.03, 0, -0.16, 0.06]),
+			_v2([0.018, 0.022, 0.017, 0.02, 0.022, 0.026]), look))
+	var rig := _quad_rig(root, body, head, legs, em, 0.52)
+	var tail := Node3D.new()
+	tail.position = Vector3(0, 0.44, -0.4)
+	body.add_child(tail)
+	tailypo_tail(tail)
+	rig["tail"] = tail
+	return rig
+
+
+## The Tailypo's tail on its own (on the body, or lying on the ground once it's been shot off): it sweeps
+## back and up in a long curve, thick and bushy, with a pale tip.
+static func tailypo_tail(parent: Node3D) -> MeshInstance3D:
+	var coat := TAILYPO_COAT.duplicate()
+	coat["len"] = 0.07
+	coat["density"] = 230.0
+	coat["droop"] = 0.2
+	coat["belly"] = Color(0.55, 0.52, 0.48)   # the underside and tip catch the light
+	return _p(parent, "typo_tail", _v3([0, 0, 0, 0, 0.04, -0.18, 0, 0.14, -0.42, 0, 0.32, -0.62, 0, 0.55, -0.72, 0, 0.78, -0.7, 0, 0.94, -0.6]),
+		_v2([0.055, 0.055, 0.08, 0.08, 0.095, 0.095, 0.09, 0.09, 0.08, 0.08, 0.062, 0.062, 0.024, 0.024]), furry(coat), Vector3.ZERO, Vector3.ZERO, 12, 3)
 
 
 ## Black bear: heavy, a hump over the shoulders, a big round head with a tan muzzle and round ears,
