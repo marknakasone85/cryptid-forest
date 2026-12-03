@@ -23,6 +23,7 @@ static func build(type: String, variant: int = 0) -> Dictionary:
 		"witch": return witch_deer()
 		"witch_crone": return crone()
 		"tailypo": return tailypo()
+		"grafton": return grafton()
 	return {}
 
 
@@ -695,3 +696,53 @@ static func crone() -> Dictionary:
 	stick.set_meta("spike", true)
 	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
 		"forearms": lims["forearms"], "eyes": em, "kind": "biped", "head_h": 1.44, "skull": skull, "witch": "crone"}
+
+
+# ------------------------------------------------------------------ the Grafton Monster
+## The Grafton Monster (Grafton, WV, 1964): 2.5 m of smooth, pale, faintly shining skin, broad shoulders
+## that slope away from a rounded hump where a head should be, long arms down to its knees ending in long
+## fingers, and nothing above the shoulders at all. No head, so no eyes and no skull: the rig's "head" is
+## an empty node at the top of its chest (head_h at its shoulders), and there's no head shot to make
+## (Creature._add_head_hitbox finds no skull and adds no head ball). "eyes" is a material on nothing, for
+## the code that dims every creature's eyes.
+static func grafton() -> Dictionary:
+	var root := Node3D.new()
+	var skin := S.skin(Color(0.84, 0.83, 0.79), 0.42, 0.3, 0.4, 0.1)
+	var look := bare(skin)
+	var nail := Mats.solid(Color(0.46, 0.44, 0.42), 0.35)
+	var body := Node3D.new()
+	root.add_child(body)
+	# wide hips, a narrow waist, a deep chest swelling up into the shoulders, hunched a little forward,
+	# and a smooth rounded top
+	_p(body, "gf_torso", _v3([0, 0.98, 0.0, 0, 1.22, 0.02, 0, 1.5, 0.03, 0, 1.78, 0.05, 0, 2.02, 0.07, 0, 2.22, 0.07, 0, 2.36, 0.08]),
+		_v2([0.25, 0.17, 0.26, 0.18, 0.22, 0.16, 0.3, 0.2, 0.39, 0.23, 0.42, 0.22, 0.27, 0.17]), look, Vector3.ZERO, Vector3.ZERO, 18)
+	# the broad, sloping shoulders: one heavy yoke from arm to arm, highest in the middle
+	_p(body, "gf_yoke", _v3([-0.56, 2.04, 0.04, -0.3, 2.24, 0.05, 0, 2.32, 0.06, 0.3, 2.24, 0.05, 0.56, 2.04, 0.04]),
+		_v2([0.17, 0.14, 0.21, 0.16, 0.19, 0.14, 0.21, 0.16, 0.17, 0.14]), look, Vector3.ZERO, Vector3.ZERO, 14)
+	# the shoulder blades, standing out under the skin of its back
+	for sx: float in [-1.0, 1.0]:
+		S.part(body, S.tube("gf_blade%s" % ("L" if sx < 0 else "R"), _v3([sx * 0.12, 2.14, -0.12, sx * 0.21, 2.0, -0.14, sx * 0.24, 1.84, -0.11]),
+			_v2([0.08, 0.035, 0.09, 0.04, 0.06, 0.03]), 10, 3), skin)
+	# where a neck would be: just the round top of the chest (head_h). Nothing above it.
+	var head := Node3D.new()
+	head.position = Vector3(0, 2.36, 0.08)
+	body.add_child(head)
+	var em := StandardMaterial3D.new()
+	em.albedo_color = Color(0.84, 0.83, 0.79)
+	var lims := _biped_limbs(body, "gf",
+		{"at": Vector3(0.15, 1.12, 0.0), "up_p": [0, 0.06, 0, 0, -0.26, 0.03, 0, -0.52, 0.03], "up_r": [0.16, 0.16, 0.135, 0.135, 0.085, 0.09],
+			"lo_p": [0, 0, 0, 0, -0.25, -0.03, 0, -0.5, -0.02], "lo_r": [0.085, 0.09, 0.075, 0.08, 0.052, 0.058]},
+		{"at": Vector3(0.56, 2.04, 0.04), "up_p": [0, 0.03, 0, 0, -0.3, 0.01, 0, -0.62, 0.02], "up_r": [0.11, 0.11, 0.09, 0.095, 0.068, 0.072],
+			"lo_p": [0, 0, 0, 0, -0.3, 0.03, 0, -0.6, 0.05], "lo_r": [0.068, 0.07, 0.058, 0.06, 0.042, 0.044]},
+		look, {},
+		func(j: Node3D, end: Vector3) -> void:
+			_p(j, "gf_foot", _v3([0, -0.01, -0.07, 0, -0.04, 0.08, 0, -0.06, 0.22]), _v2([0.06, 0.05, 0.08, 0.04, 0.07, 0.03]), look, end, Vector3.ZERO, 12),
+		func(j: Node3D, end: Vector3) -> void:
+			_p(j, "gf_palm", _v3([0, 0.02, 0, 0, -0.08, 0.01, 0, -0.14, 0.02]), _v2([0.055, 0.03, 0.065, 0.032, 0.058, 0.028]), look, end, Vector3.ZERO, 10)
+			for f in range(4):
+				var fx := (f - 1.5) * 0.03
+				var fin := S.part(j, S.tube("gf_finger", _v3([0, 0, 0, 0, -0.1, 0.015, 0, -0.2, 0.04]), _v2([0.016, 0.016, 0.014, 0.014, 0.009, 0.009]), 6, 2), skin,
+					end + Vector3(fx, -0.13, 0.02), Vector3(0, 0, fx * 2.5))
+				Mats.ball(fin, 0.011, Vector3(0, -0.205, 0.045), nail, Vector3(1.0, 1.6, 0.7), 6))
+	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
+		"forearms": lims["forearms"], "eyes": em, "kind": "biped", "head_h": 2.36}

@@ -8,6 +8,8 @@ extends CharacterBody3D
 ##   swarm         - glowing fairies that lure from a distance, then swarm. Only fire scares them.
 ##   stalker       - wendigo / bigfoot: hunts by sight, sound and scent, can be fooled,
 ##                   never enters buildings but harasses whoever is inside.
+##                   The Grafton Monster is one too, but blind: it keeps to the river and hunts by sound
+##                   alone (see _think_grafton).
 ## Story creatures (never in the random spawns, work at any hour):
 ##   grey          - small_monster pack that stalks, then rushes; terrified of flashlights. The first time
 ##                   one is badly hurt it flips over backwards, scurries off for ~6 s and comes back.
@@ -130,6 +132,8 @@ var tailless := false   # the Tailypo after its tail was shot off (from the camp
 var _hurry := false     # the Tailypo scurrying to the door of the house you're in
 var _rear_cd := 5.0
 var _rear_a := 0.0    # how far the white doe has risen on her back legs (radians)
+var river_v := INF    # the Grafton Monster: the stretch of river it keeps to (its distance along the valley)
+var heard_t := -100.0 # the Grafton Monster: game.now when it last heard someone (it can't see)
 
 
 func setup(id: int, kind: String, g: Game, hp_mult: float) -> void:
@@ -424,6 +428,9 @@ func _target() -> Player:
 
 
 func _think() -> void:
+	if type == "grafton":
+		_think_grafton()   # (a stalker, but blind: it hunts by sound alone)
+		return
 	match group:
 		"prey": _think_prey()
 		"predator": _think_predator()
@@ -688,6 +695,9 @@ func _roam() -> void:
 ## A sound somewhere: gunshot, thrown rock, footsteps on a porch...
 func hear_noise(pos: Vector3, radius: float) -> void:
 	if state == DEAD or state == FLEE or type == "mothman":
+		return
+	if type == "grafton":
+		_grafton_noise(pos, radius)
 		return
 	var d := pos.distance_to(global_position)
 	match group:
@@ -1308,6 +1318,8 @@ func _puppet(delta: float) -> void:
 
 func on_event(ev: String, data: Variant) -> void:
 	var pos := global_position + Vector3(0, float(cfg["height"]) * 0.7, 0)
+	if type == "grafton" and _grafton_event(ev, data, pos):
+		return
 	match ev:
 		"attack":
 			pose = POSE_ATTACK
@@ -2510,3 +2522,229 @@ func _moth_visuals(delta: float) -> void:
 	rig["flap_amp"] = _flap_amp
 	rig["flap_ph"] = _flap_ph
 	rig["pitch"] = _pitch
+
+
+# ------------------------------------------------------------ the Grafton Monster
+## The Grafton Monster (Grafton, WV, 1964): a tall, white, headless thing that keeps to one stretch of the
+## river at night. With no head it has no eyes, so it never sees anyone and a flashlight means nothing to
+## it: it hunts by sound alone. Standing still is silent, crouch-walking (C) is very quiet; walking,
+## running and above all splashing through the river are not. A gunshot brings it at a run; a thrown
+## rock, a swing or a bow shot close by sends it over to listen there. So the river, which washes your
+## scent away from the other monsters, is no escape from this one. It only goes after sounds near its
+## river (GRAFTON_LEASH) and then walks back to it: anyone well away from the water is safe.
+##   WANDER      - walking its riverbank, up to GRAFTON_BEAT m either way, wading across now and then
+##   IDLE        - standing still, listening
+##   INVESTIGATE - heard something: turns to it and walks over to listen there
+##   CHASE       - heard someone long enough (or a gunshot, or got hurt): runs at where it last heard
+##                 them, and swings at whoever is in reach when it gets there
+const GRAFTON_LEASH := 38.0   # it never goes after anything further than this from the middle of the river
+const GRAFTON_BEAT := 35.0    # how far up and down the river from its spot it walks
+## How far off it hears someone moving (m), times the difficulty's "sight" (its one sense: Easy 0.7, Hard
+## 1.15), its "hearing" and the Woodsman skill. Someone standing still (under 0.4 m/s) it can't hear at all.
+const GRAFTON_EARS := {"crouch": 1.5, "walk": 8.0, "run": 22.0, "wade_crouch": 4.0, "wade": 14.0, "wade_run": 24.0}
+static var _grafton_told := false   # the "it hunts by sound" tip has been shown on this computer
+
+
+## How far away it hears `p` right now (0: it can't hear them at all).
+func grafton_ear_range(p: Player) -> float:
+	if p == null or not p.alive() or p.in_building:
+		return 0.0
+	var spd := p._speed if not p.is_local else Vector2(p.velocity.x, p.velocity.z).length()
+	if spd < 0.4:
+		return 0.0
+	var k := "crouch" if p.crouching else ("run" if p.sprinting else "walk")
+	if p.in_water:
+		k = "wade" if k == "walk" else "wade_" + k
+	return float(GRAFTON_EARS[k]) * float(cfg.get("hearing", 1.0)) * float(game.diff.get("sight", 1.0)) * GameData.stealth_mult(p.summary)
+
+
+## How loud `p` is to it: 0 (can't hear them) up to 1 (right beside it).
+func _grafton_hear(p: Player) -> float:
+	var r := grafton_ear_range(p)
+	if r <= 0.0:
+		return 0.0
+	var d := p.global_position.distance_to(global_position)
+	return 0.0 if d >= r else 1.0 - d / r
+
+
+func _river_dist(p: Vector3) -> float:
+	return game.world.terrain.river_dist(p.x, p.z)
+
+
+func _think_grafton() -> void:
+	if state == FLEE or state == LEAP:
+		return
+	if river_v == INF:
+		river_v = game.world.terrain.to_uv(global_position.x, global_position.z).y
+	# listening: it gets surer with every sound, and forgets in a few seconds of quiet
+	var best_id := 0
+	var best := 0.0
+	var heard := {}
+	for id in game.players:
+		var p: Player = game.players[id]
+		var a := float(awareness.get(id, 0.0))
+		var h := _grafton_hear(p)
+		if h > 0.0 and _river_dist(p.global_position) < GRAFTON_LEASH:
+			a += 0.15 + 0.45 * h
+			heard[id] = p.global_position
+		else:
+			a -= 0.05
+		a = clampf(a, 0.0, 1.5)
+		awareness[id] = a
+		if a > best:
+			best = a
+			best_id = id
+	if best_id != 0 and best >= 0.3:
+		target_id = best_id
+	var fresh := heard.has(target_id) and best >= 0.3
+	if fresh:
+		last_known = heard[target_id]
+		last_seen_t = game.now   # (for a thing with no eyes, "seen" is "heard": the chase runs at the sound)
+		heard_t = game.now
+	var tp := _target()
+	match state:
+		WANDER, IDLE:
+			if fresh and best >= 1.0 and tp:
+				_grafton_charge(tp)
+			elif fresh:
+				_grafton_listen(last_known, target_id)
+			else:
+				_grafton_beat()
+		INVESTIGATE:
+			if fresh and best >= 1.0 and tp:
+				_grafton_charge(tp)
+			elif fresh:
+				goal = last_known
+				face_point = last_known
+			elif _flat_dist(goal) < 2.0 or st > state_len:
+				_set_state(IDLE, randf_range(3.0, 5.0))   # nothing there now: it stands and listens
+		CHASE:
+			if tp == null or not tp.alive() or tp.in_building or not game.fire_zone_at(tp.global_position, 3.0).is_empty():
+				_set_state(IDLE, randf_range(3.0, 5.0))
+			elif _river_dist(tp.global_position) > GRAFTON_LEASH + 4.0 or _river_dist(global_position) > GRAFTON_LEASH + 8.0:
+				awareness[target_id] = 0.0   # it won't leave its river for long: back to the water
+				_grafton_patrol()
+			elif game.now - last_seen_t > 2.5 and (_flat_dist(last_known) < 2.0 or st > state_len):
+				_set_state(IDLE, randf_range(4.0, 6.0))   # lost you: it stops dead and listens
+		ATTACK:
+			pass
+		_:
+			_grafton_beat()
+
+
+## Walking its stretch of riverbank, stopping now and then to listen. With nobody anywhere near for a
+## while, it moves (unseen) to the stretch of river nearest someone.
+func _grafton_beat() -> void:
+	var np := game.nearest_player(global_position, false)
+	if np and relocate_cd <= 0.0 and _flat_dist(np.global_position) > 170.0:
+		relocate_cd = 40.0
+		var to := game.grafton_spot(np.global_position)
+		if to != Vector3.INF:
+			global_position = to + Vector3.UP * 0.3
+			prev_pos = global_position
+			velocity = Vector3.ZERO
+			river_v = game.world.terrain.to_uv(to.x, to.z).y
+			_grafton_patrol()
+			return
+	if state == IDLE:
+		if st > state_len:
+			_grafton_patrol()
+	elif state != WANDER or st > state_len or _flat_dist(goal) < 1.5 or goal == Vector3.ZERO or _river_dist(goal) > GRAFTON_LEASH:
+		if state == WANDER and _river_dist(global_position) < GRAFTON_LEASH and randf() < 0.6:
+			_set_state(IDLE, randf_range(2.0, 5.0))   # it stops to listen
+		else:
+			_grafton_patrol()
+
+
+## Somewhere new on its stretch of river: up or down the bank, often the other side (it wades straight
+## through), never into town.
+func _grafton_patrol() -> void:
+	var ter := game.world.terrain
+	_set_state(WANDER, randf_range(12.0, 20.0))
+	goal = global_position
+	for i in range(10):
+		var v := river_v + randf_range(-GRAFTON_BEAT, GRAFTON_BEAT)
+		var at := ter.from_uv(ter.river_u(v) + randf_range(3.0, 11.0) * (1.0 if randf() < 0.5 else -1.0), v)
+		if not ter.in_bounds(at.x, at.z, 35.0) or game.world.in_town(at, 25.0):
+			continue
+		at.y = ter.sample(at.x, at.z)
+		goal = at
+		return
+
+
+## It heard something at `at` (someone, `pid`, or a rock, a swing...: pid 0): it stops, turns to it and
+## walks over to listen there.
+func _grafton_listen(at: Vector3, pid: int) -> void:
+	_set_state(INVESTIGATE, 12.0)
+	goal = at
+	last_known = at
+	face_point = at
+	_event("heard", pid)
+
+
+## It has heard enough: it runs at the sound, arms wide.
+func _grafton_charge(tp: Player) -> void:
+	target_id = tp.peer_id
+	_set_state(CHASE, 20.0)
+	_event("charge", tp.peer_id)
+	if tp.global_position.distance_to(global_position) < 14.0:
+		_event("lunge", tp.peer_id)
+
+
+## A sound somewhere (Game._noise, a rock landing) near its river: a gunshot brings it at a run, anything
+## else it goes to listen to. Even charging, once it has lost the sound of you for a second, a rock thrown
+## the other way turns it off after the new sound.
+func _grafton_noise(pos: Vector3, radius: float) -> void:
+	if state == ATTACK or (state == CHASE and game.now - last_seen_t < 1.0):
+		return
+	if pos.distance_to(global_position) > radius * float(cfg.get("hearing", 1.0)):
+		return
+	if _river_dist(pos) > GRAFTON_LEASH:
+		return
+	heard_t = game.now
+	var who := game.nearest_player(pos, true)
+	if radius >= 40.0 and who and who.global_position.distance_to(pos) < 3.0:
+		# a gunshot: now it knows just where you are
+		awareness[who.peer_id] = maxf(float(awareness.get(who.peer_id, 0.0)), 1.0)
+		last_known = pos
+		last_seen_t = game.now
+		_grafton_charge(who)
+	else:
+		_grafton_listen(pos, 0)
+
+
+## Its sounds (on every computer, from on_event). No mouth: deep breaths and a hollow moan. True when
+## that's all the event does.
+func _grafton_event(ev: String, data: Variant, pos: Vector3) -> bool:
+	match ev:
+		"growl":   # walking its riverbank: a slow, wet breath from somewhere in its chest
+			Sfx.play_at("breath", pos, 4.0, randf_range(0.42, 0.5), 50.0)
+			return true
+		"heard", "charge":
+			if ev == "heard":   # it stops dead with a sharp breath and turns to the sound
+				Sfx.play_at("breath", pos, 6.0, 0.72, 45.0)
+			else:   # it comes at a run, arms wide, moaning
+				pose = POSE_ROAR
+				pose_t = 1.0
+				Sfx.play_at("howl", pos, 6.0, randf_range(0.42, 0.48), 160.0)
+				Sfx.play_at("breath", pos, 6.0, 0.55, 40.0)
+			if data is int and int(data) != 0 and int(data) == multiplayer.get_unique_id():
+				Sfx.play("sting", -6.0)
+				if not _grafton_told:
+					_grafton_told = true
+					game.hud.message("It heard you! The Grafton Monster has no eyes, so your light means nothing to it: it hunts by SOUND. Crouch (C) and creep away, or throw a rock (T) the other way. Splashing in the river draws it.",
+						Color(0.88, 0.9, 1.0), 9.0)
+			return true
+		"attack":   # a heavy, slow swing of a long arm
+			pose = POSE_ATTACK
+			pose_t = 0.5
+			Sfx.play_at("swing", pos, 6.0, 0.45, 40.0)
+			Sfx.play_at("breath", pos, 3.0, 0.6, 30.0)
+			return true
+		"hurt":
+			if voice_cd <= 0.0:
+				voice_cd = 0.6   # its own voice; the wounds and blood still go on as usual
+				Sfx.play_at("growl", pos, 0.0, randf_range(0.5, 0.6), 40.0)
+		"shriek", "die", "burnscream":
+			Sfx.play_at("howl", pos, 4.0, randf_range(0.5, 0.56), 120.0)   # a deep moan under the scream
+	return false

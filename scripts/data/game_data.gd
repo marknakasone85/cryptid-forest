@@ -111,6 +111,7 @@ const ITEMS := {
 	"antler_wendigo": {"name": "Wendigo antler", "sell": 320, "trophy": true},
 	"hair_bigfoot": {"name": "Bigfoot hair", "sell": 260, "trophy": true},
 	"hide_witch": {"name": "White deer hide", "sell": 400, "trophy": true},
+	"hide_grafton": {"name": "Grafton Monster's white hide", "sell": 180, "trophy": true},
 	"journal": {"name": "Torn journal", "sell": 0, "quest": true},
 	# gear: bought once at Hank's, never sold
 	"goggles": {"name": "Night-vision goggles", "sell": 0, "price": 200,
@@ -209,6 +210,13 @@ const CREATURES := {
 		"height": 2.6, "damage": 46.0, "attack_range": 2.3, "attack_cd": 2.0, "aggro": 0.0, "light_fear": 0.45,
 		"sight": 28.0, "hearing": 1.3, "knockback": 10.0, "xp": 240, "loot": {"hair_bigfoot": 1}, "bounty": 120,
 		"night_only": true, "harass": ["roof", "roof", "door", "window"]},
+	# The Grafton Monster (Grafton, WV, 1964): 2.5 m, white and headless, by the river. One at a time, at
+	# night, from day 3. No eyes, so no sight and no fear of a flashlight: it hunts by sound alone (see
+	# Creature._think_grafton), so splashing through the river near it is no escape. A heavy, slow swing.
+	"grafton": {"name": "Grafton Monster", "group": "stalker", "hp": 300.0, "walk": 1.4, "run": 5.0, "radius": 0.5,
+		"height": 2.5, "damage": 22.0, "attack_range": 2.2, "attack_cd": 2.0, "aggro": 0.0, "light_fear": 0.0,
+		"sight": 0.0, "hearing": 1.0, "blind": true, "headless": true, "knockback": 9.0, "xp": 120,
+		"loot": {"hide_grafton": 1}, "bounty": 60, "night_only": true},
 	# The Hollow Witch (Appalachian and Ozark tales): by day a white doe that's wrong (she doesn't run, she
 	# stares with a woman's eyes and stands up on her back legs); at night an old woman in a shawl who
 	# follows you through the trees. Lead, blades and fire pass right through her: only silver hurts her.

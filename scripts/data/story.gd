@@ -579,6 +579,7 @@ const RUMORS := {
 		"Bring me a white deer hide and I'll pay you more than for anything else in this store. Nobody ever has.",
 		"Granny Nell comes down from the hollow for salt and thread. Been old as long as anyone can remember. Funny, that.",
 		"Old Jack Hollis shot the tail off some critter once and kept it. It came scratching at his door every night after. Give it back, I always say.",
+		"A newspaper man over in Grafton saw it by the Tygart River in '64. Taller than a door, white as a bedsheet, and no head at all. Fishermen say it walks our river now, after dark.",
 	],
 	"hank_tips": [
 		"Hold the right mouse button to aim. Then shoot. Shooting from the hip is for movies.",
@@ -599,6 +600,7 @@ const RUMORS := {
 		"At night she walks as an old woman in a shawl and calls to you from the trees. Keep your light on her and she'll be gone.",
 		"Hurt the white doe with silver, then look about town the next day. Whoever is hurt in the same spot... that's her.",
 		"Long bushy tail, big yellow eyes, comes scratchin' at your walls at night? That's a tailypo. Take its tail and it'll come for it every night. Give it back, child, and it'll leave you be.",
+		"The white thing on the riverbank has no head, so it has no eyes. Your light means nothing to it, but it hears every step and every splash, so the river won't save you from that one. Crouch low and creep on by, or toss a stone the other way.",
 	],
 }
 
