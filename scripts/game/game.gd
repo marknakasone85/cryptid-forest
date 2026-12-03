@@ -89,6 +89,7 @@ var _creatures_node: Node3D
 
 
 func _ready() -> void:
+	_watch_loading()
 	_warm_bodies()
 	var c: Dictionary = Net.campaign if not Net.campaign.is_empty() else Net.new_campaign()
 	campaign_seed = int(c.get("seed", 1))
@@ -384,9 +385,25 @@ func _exit_tree() -> void:
 
 # ------------------------------------------------------------ main loop
 ## "Loading Hollow Creek..." (Net.show_loading) stays up until the game has drawn a few frames, so the
-## first-time work on the graphics card happens behind it, not on a frozen picture.
+## first-time work on the graphics card happens behind it, not on a frozen picture. A timer that runs even
+## while paused takes it away (Esc during loading pauses a solo game: the screen used to stay up for good),
+## and after two minutes it goes whatever happens, so nobody is ever stuck behind it.
 var _load_t0 := Time.get_ticks_msec()
-var _load_frames := 0
+var _load_ticks := 0
+
+
+func _watch_loading() -> void:
+	var lt := Timer.new()
+	lt.process_mode = Node.PROCESS_MODE_ALWAYS
+	lt.wait_time = 0.1
+	add_child(lt)
+	lt.timeout.connect(func() -> void:
+		_load_ticks += 1
+		if (started and _load_ticks > 3) or _load_ticks > 1200:
+			Net.hide_loading()
+			print("Game ready in %d ms%s" % [Time.get_ticks_msec() - _load_t0, "" if started else " (not started: loading screen taken away anyway)"])
+			lt.queue_free())
+	lt.start()
 
 
 ## A safety net for older Macs: if the game runs at under SLOW_FPS for 20 s of play (in front, after the
@@ -435,12 +452,6 @@ func _watch_speed(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_watch_speed(delta)
-	if _load_frames >= 0:
-		_load_frames += 1
-		if started and _load_frames > 5:
-			_load_frames = -1
-			Net.hide_loading()
-			print("Game ready in %d ms" % (Time.get_ticks_msec() - _load_t0))
 	now += delta
 	_advance_time(delta)
 	_t_env -= delta

@@ -500,6 +500,10 @@ The user: "ok keep going". Next on Milestone 2: the Tailypo (item 3) and rain an
   still for a few seconds, longer the first time and on an older Mac, and that looked like it had hung).
   The log now says "Game ready in N ms" (about 1-3 s on the M5). (Making all 58 sounds the first time takes
   0.4 s on the M5: not it.) It was installed on the family's other Mac.
+- **v0.9.1:** on the M3 the loading screen stayed up for good. Esc during loading paused the solo game, and
+  the loading screen was taken away from the game's own (pausable) frame loop, so it stayed on top of the
+  pause menu. Now a timer that runs while paused takes it away, and after two minutes it goes whatever.
+  (`--open-pause=0.3` reproduces it: the pause menu shows, not "Loading".)
 - **A safety net for older Macs:** if the game runs under 24 fps for 20 s of play (with its window in front,
   after the first 8 s), it switches to Low on the spot (no SSAO/SSIL, simpler shadows, no TAA, no grass),
   keeps Low for next time, and says so. Still slow on Low: no volumetric fog, and the 3D picture drawn at 70%
