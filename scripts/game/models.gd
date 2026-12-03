@@ -46,6 +46,10 @@ static func human(jacket: Color, pants: Color, skin: Color, accent: Color, hat: 
 		"fur":
 			Mats.ball(head, 0.14, Vector3(0, 0.16, 0), Mats.solid(Color(0.35, 0.27, 0.18)), Vector3(1.0, 0.8, 1.0))
 			Mats.cyl(head, 0.0, 0.08, 0.2, Vector3(0, -0.05, -0.08), Mats.solid(Color(0.75, 0.75, 0.72)), Vector3(-0.3, 0, 0))
+		"granny":   # Granny Nell: white hair pulled back into a bun
+			var hm := Mats.solid(Color(0.92, 0.92, 0.93), 1.0)
+			Mats.ball(head, 0.132, Vector3(0, 0.14, 0.025), hm, Vector3(1.03, 0.8, 1.05))
+			Mats.ball(head, 0.072, Vector3(0, 0.16, 0.135), hm)
 		"bun":
 			Mats.ball(head, 0.13, Vector3(0, 0.14, 0.02), Mats.solid(Color(0.75, 0.73, 0.7)))
 			Mats.ball(head, 0.07, Vector3(0, 0.22, 0.1), Mats.solid(Color(0.75, 0.73, 0.7)))

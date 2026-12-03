@@ -1051,6 +1051,236 @@ func _witch_check() -> void:
 	await _walk_to(back)
 
 
+## The trail from Silas's yard up the hollow to Granny Nell's cabin, walked for real (W held, looking at the
+## next bend, sprinting), then in through her door to the white skin on the back wall.
+func _walk_up_hollow() -> bool:
+	var w = game.world
+	var t: Terrain = w.terrain
+	var cab: Building = w.nell_cabin
+	if cab == null:
+		_check(false, "Granny Nell's cabin exists")
+		return false
+	cab.set_door(true)
+	var start: Vector3 = w.locations["nell_trail"]
+	start.y = t.sample(start.x, start.z)
+	var dw := cab.door_world()
+	var porch := dw + (dw - cab.global_position).normalized() * 2.5
+	var stops: Array = [w.locations["nell_bend"], porch, dw, w.locations["nell_skin"]]
+	await _walk_to(start)
+	var steep := 0.0
+	for k in range(1, 41):   # the steepest bit of the trail's surface
+		var a: Vector3 = start.lerp(w.locations["nell_bend"], (k - 1) / 19.0) if k <= 20 else (w.locations["nell_bend"] as Vector3).lerp(porch, (k - 21) / 19.0)
+		var n := t.normal_at(a.x, a.z)
+		steep = maxf(steep, rad_to_deg(acos(clampf(n.y, -1.0, 1.0))))
+	Input.action_press("move_forward")
+	Input.action_press("sprint")
+	var i := 0
+	var tt := 0.0
+	var best := INF
+	var stuck_t := 0.0
+	while tt < 90.0 and i < stops.size():
+		var goal: Vector3 = stops[i]
+		var left := Vector2(me.global_position.x - goal.x, me.global_position.z - goal.z).length()
+		if left < (0.6 if i >= 2 else 2.5):
+			i += 1
+			best = INF
+			stuck_t = 0.0
+			if i >= 2:
+				Input.action_release("sprint")
+			continue
+		if left < best - 0.3:
+			best = left
+			stuck_t = 0.0
+		else:
+			stuck_t += 0.1
+			if stuck_t > 6.0:
+				break
+		_look_at(Vector3(goal.x, me.eye_pos().y, goal.z))
+		await _wait(0.1)
+		tt += 0.1
+	Input.action_release("move_forward")
+	Input.action_release("sprint")
+	var inside := w.building_at(me.global_position + Vector3.UP * 0.5) == cab
+	var ok := i >= stops.size() and inside
+	if not ok:   # what's in the way: things it's touching, and the ground's slope round it
+		var space := me.get_world_3d().direct_space_state
+		var q := PhysicsShapeQueryParameters3D.new()
+		var sph := SphereShape3D.new()
+		sph.radius = 1.4
+		q.shape = sph
+		q.transform = Transform3D(Basis(), me.global_position + Vector3.UP * 0.9)
+		q.exclude = [me.get_rid()]
+		q.collision_mask = GameData.L_WORLD | GameData.L_DOOR
+		var near := []
+		for h in space.intersect_shape(q, 8):
+			var col: Object = h["collider"]
+			near.append("%s %s" % [col.get_class(), str((col as Node3D).global_position.snapped(Vector3.ONE * 0.1)) if col is Node3D else ""])
+		var pp := me.global_position
+		_say("  stuck at %s, ground %.2f, slope %.0f deg, road %.2f, touching: %s" % [str(pp.snapped(Vector3.ONE * 0.1)), t.sample(pp.x, pp.z),
+			rad_to_deg(acos(t.normal_at(pp.x, pp.z).y)), t.road_mask(pp.x, pp.z), str(near)])
+		var goal: Vector3 = stops[mini(i, stops.size() - 1)]
+		var dir := Vector3(goal.x - pp.x, 0, goal.z - pp.z).normalized()
+		var prof := ""
+		for k in range(-2, 9):
+			var a := pp + dir * float(k)
+			prof += " %+d:%.1f" % [k, t.sample(a.x, a.z)]
+		_say("  ground toward the goal (m: height):" + prof)
+	_check(ok, "walked up the trail from Silas's yard to Granny Nell's cabin and in through her door (%.0f s, steepest bit %.0f deg, stop %d of %d, at %s)" %
+		[tt, steep, i, stops.size(), str(me.global_position.snapped(Vector3.ONE))])
+	return ok
+
+
+## The Hollow Witch's side quest, the way a kid plays it: a silver bullet hurts the white doe; the next
+## morning Granny Nell, the herb woman in town, wears a bandage in the same place; she lets slip that she
+## lives up the hollow; her white doe skin hangs in her cabin there; taking it brings the witch after you as
+## the old woman, even by day; Silas burns it; the witch is gone for good and Nell thanks you.
+func _witch_quest() -> void:
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	for f in ["witch_wound", "witch_wound_as", "witch_wound_day", "nell_hurt", "nell_clue", "witch_skin", "witch_free", "nell_gift", "witch_back"]:
+		game.flags.erase(f)
+	game._story_world()
+	var nell: Npc = game.world.npcs.get("nell")
+	_check(nell != null and nell.visible and nell.bandage_region == "" and game.world.in_town(nell.global_position) and game.side_step().is_empty(),
+		"Granny Nell the herb woman is in town, with no bandage, and there's no side quest yet")
+	if nell == null:
+		return
+	var back := me.global_position
+	var wild := _woods_spot()
+	if wild != Vector3.INF:
+		await _walk_to(wild)
+	var h0: float = game.hour
+	game.hour = 11.0
+	await _wait(0.5)
+	# where a shot goes in -> which bandage: every part of the doe, then of the old woman
+	var at := _clear_spot(8.0)
+	var w: Creature = game.spawn_creature("witch", at)
+	await _wait(0.3)
+	if w == null:
+		_check(false, "spawned the witch for the side quest")
+		return
+	w.set_physics_process(false)
+	var got := []
+	var want := []
+	var aim := func(part: Node3D, from_side: Vector3, frac: float = 0.5) -> String:
+		var mi: MeshInstance3D = part if part is MeshInstance3D else part.find_children("*", "MeshInstance3D", true, false)[0]
+		var ab := mi.mesh.get_aabb()
+		var c: Vector3 = mi.global_transform * (ab.position + ab.size * Vector3(0.5, frac, 0.5))
+		var o: Vector3 = c + w.global_basis * from_side * 4.0
+		var inv := w.global_transform.affine_inverse()
+		return w.hit_region([[inv * o, inv.basis * (c - o).normalized()]])
+	var legs: Array = w.rig["legs"]
+	var neck: MeshInstance3D = null
+	for mi in w.model.find_children("*", "MeshInstance3D", true, false):
+		if (mi as MeshInstance3D).mesh and str((mi as MeshInstance3D).mesh.get_meta("key", "")) == "deer_neck":
+			neck = mi
+	got.append_array([aim.call(w.rig["head"], Vector3(0, 0, 1)), aim.call(legs[1], Vector3(1, 0, 0)), aim.call(legs[0], Vector3(-1, 0, 0)),
+		aim.call(legs[3], Vector3(1, 0, 0)), aim.call(legs[2], Vector3(-1, 0, 0)), aim.call(neck, Vector3(1, 0.3, 0)) if neck else "-",
+		aim.call(w.rig["body"], Vector3(1, 0.6, 0))])
+	want.append_array(["head", "arm_l", "arm_r", "leg_l", "leg_r", "neck", "side"])
+	w._set_form(true)
+	await _wait(0.2)
+	var fores: Array = w.rig["forearms"]
+	var skirt: MeshInstance3D = null
+	for mi in w.model.find_children("*", "MeshInstance3D", true, false):
+		if (mi as MeshInstance3D).mesh and str((mi as MeshInstance3D).mesh.get_meta("key", "")) == "cr_skirt":
+			skirt = mi
+	got.append_array([aim.call(w.rig["head"], Vector3(0, 0, 1)), aim.call(fores[1], Vector3(1, 0, 0)), aim.call(fores[0], Vector3(-1, 0, 0)),
+		aim.call(skirt, Vector3(1, 0, 0), 0.3) if skirt else "-", aim.call(skirt, Vector3(-1, 0, 0), 0.3) if skirt else "-"])
+	want.append_array(["head", "arm_l", "arm_r", "leg_l", "leg_r"])
+	_check(got == want, "a silver bullet's wound is placed right: doe head, front legs (arms), back legs, neck, side; old woman's head, arms, legs (%s)" % str(got))
+	w._set_form(false)
+	game.remove_creature(w.cid)
+	await _wait(0.3)
+	# the real thing: a silver bullet from the derringer
+	w = game.spawn_creature("witch", at)
+	await _wait(0.3)
+	w.set_physics_process(false)
+	Profile.give_weapon("derringer")
+	Profile.add_item("ammo_silver", 4)
+	me.refresh_loadout()
+	await _fire_at(w, "derringer")
+	var region := str(game.flags.get("witch_wound", ""))
+	_check(Game.NELL_PARTS.has(region) and str(game.side_step().get("text", "")).contains("Tomorrow") and game.side_step()["pos"] == Vector3.INF,
+		"a silver bullet in the witch is remembered (in %s), and the side quest says to look around town tomorrow" % game.witch_wound_text())
+	_check(nell.bandage_region == "", "Granny Nell has no bandage yet the same day")
+	game.remove_creature(w.cid)
+	# the next morning
+	game._new_day.rpc(game.day + 1)
+	await _wait(0.6)
+	var arms: Array = nell.rig["arms"]
+	var nlegs: Array = nell.rig["legs"]
+	var parent: Node = {"head": nell.rig["head"], "neck": nell.rig["root"], "side": nell.rig["torso"], "arm_l": arms[0], "arm_r": arms[1],
+		"leg_l": nlegs[0], "leg_r": nlegs[1]}.get(region)
+	var on := not nell.bandage_nodes.is_empty() and (nell.bandage_nodes[0] as Node).get_parent() == parent
+	_check(game.flags.has("nell_hurt") and nell.bandage_region == region and on,
+		"the next morning Granny Nell wears a bandage on %s, the same place (%s)" % [Game.NELL_PARTS.get(region, "?"), nell.bandage_region])
+	var side_row := false
+	for o in game.objectives():
+		side_row = side_row or bool((o as Dictionary).get("side", false))
+	var diamond := false
+	for m in game.markers():
+		diamond = diamond or (str(m["kind"]) == "side" and (m["pos"] as Vector3).distance_to(nell.global_position) < 0.5)
+	_check(side_row and diamond and game._side_beam != null and game._side_beam.visible,
+		"the side quest is in the goal list, with a purple diamond and a purple light on Granny Nell")
+	await _talk("nell", ["Where do you live"])
+	_check(game.flags.has("nell_clue") and (game.side_step()["pos"] as Vector3).distance_to(game.world.locations["nell_skin"]) < 0.5,
+		"Granny Nell lets slip she lives up the hollow, and the purple light moves to her cabin")
+	# up the trail and in through her door
+	game.hour = 11.0
+	for c2 in game.creatures.keys():
+		game.remove_creature(c2)
+	var walked := await _walk_up_hollow()
+	if not walked:
+		await _walk_to(game.world.locations["nell_skin"])
+	var skin_node: Node3D = game.world.story_props["nell_skin"]
+	_look_at(skin_node.global_position + Vector3.UP * 1.4)
+	await _wait(0.4)
+	var prompt: String = me.interact_text
+	await _press("interact", 1.5)
+	await _wait(0.8)
+	var witch: Creature = null
+	for cid in game.creatures:
+		var c: Creature = game.creatures[cid]
+		if c.type == "witch" and c.state != Creature.DEAD:
+			witch = c
+	_check(prompt.contains("white doe skin") and Profile.count("witch_skin") == 1 and game.flags.has("witch_skin") and not skin_node.visible,
+		"took the white doe skin off her wall (prompt '%s')" % prompt)
+	_check(not nell.visible and witch != null and witch._crone and game.daylight > 0.5,
+		"Granny Nell is gone from town, and the witch comes after you as the old woman, even by day (witch %s, crone %s)" % [witch != null, witch._crone if witch else false])
+	var worth0: int = hud._trophy_worth()
+	_check(game.story_keeps("witch_skin") and int(GameData.ITEMS["witch_skin"]["sell"]) == 0 and bool(GameData.ITEMS["witch_skin"].get("quest", false))
+		and hud._trophy_worth() == worth0, "the skin can't be sold (Sell them all leaves it)")
+	# Silas burns it
+	var m0 := Profile.money
+	await _talk("silas", ["Burn"])
+	await _wait(0.6)
+	var witches := 0
+	for cid in game.creatures:
+		if (game.creatures[cid] as Creature).type == "witch":
+			witches += 1
+	_check(game.flags.has("witch_free") and Profile.count("witch_skin") == 0 and Profile.money >= m0 + Game.WITCH_FREE_PAY and witches == 0,
+		"Silas burns the white skin: the witch is gone for good, and the town pays $%d (got $%d)" % [Game.WITCH_FREE_PAY, Profile.money - m0])
+	_check(nell.visible and nell.bandage_region == "" and game.world.in_town(nell.global_position), "Granny Nell is back in town, well again")
+	var kits := Profile.count("medkit")
+	await _talk("nell", ["all right"])
+	_check(Profile.count("medkit") == kits + 2 and game.flags.has("nell_gift") and game.side_step().is_empty() and game.ending_text().contains("Granny Nell"),
+		"Granny Nell thanks you with two first-aid kits; the side quest is done and the ending remembers her")
+	# a stranger's skin can't be burned: Silas only takes this campaign's own
+	game.flags.erase("witch_free")
+	game.flags.erase("witch_skin")
+	await _wait(0.3)
+	game.request_flag("witch_free")
+	await _wait(0.5)
+	_check(not game.flags.has("witch_free"), "Silas can't burn a white skin this campaign never took")
+	game.hour = h0
+	await _wait(2.5)   # (a friend's robot watches for Nell's return before these go)
+	for f in ["witch_wound", "witch_wound_as", "witch_wound_day", "nell_hurt", "nell_clue", "witch_skin", "witch_free", "nell_gift", "nell_bandages"]:
+		game.flags.erase(f)
+	game._story.rpc(game.chapter, game.progress, game.flags)
+	await _walk_to(back)
+
+
 ## Grass grows round you on the grassy ground (never in the water, on a road or in town), and the cells
 ## you walk away from are dropped again. (Headless runs don't draw grass, so the check makes its own.)
 func _grass_check() -> void:
@@ -1653,6 +1883,7 @@ func _features() -> void:
 	await _blood_check()
 	await _creature_bodies()
 	await _witch_check()
+	await _witch_quest()
 	await _bodies_stay()
 	await _climb_tower()
 	await _rest_by_fire()
@@ -1740,8 +1971,20 @@ func _follow() -> void:
 	_say("follower: staying next to the host")
 	var rode := false
 	var ended := false
+	var saw_bandage := false
+	var freed := false
 	while true:
 		await _wait(1.0)
+		# the host's robot does the witch's side quest after the ending: the same bandage, and Nell set free, here
+		var nell: Npc = game.world.npcs.get("nell")
+		if nell and game.flags.has("nell_hurt") and not game.flags.has("witch_free"):
+			saw_bandage = saw_bandage or (nell.bandage_region != "" and nell.bandage_region == str(game.flags.get("witch_wound", "")))
+		if nell and game.flags.has("witch_free") and not freed and ended:
+			freed = true
+			await _wait(1.0)
+			_check(saw_bandage, "follower saw Granny Nell's bandage where the host's silver bullet hit the witch")
+			_check(nell.visible and nell.bandage_region == "", "follower sees Granny Nell free and well in town")
+			_say("RESULT %d/%d passed" % [passed, passed + failed.size()])
 		if hud._open == "dialogue":
 			hud.close_all()
 		rode = rode or me.riding
@@ -1968,9 +2211,10 @@ func _run() -> void:
 	if hud._open != "":
 		hud.close_all()
 	_say("start: difficulty=%s chapter=%d players=%d" % [game.diff_id, game.chapter, game.players.size()])
-	if Settings.has_arg("pt-walk"):   # --pt-walk: only the walking checks (bridge, station door), quick
+	if Settings.has_arg("pt-walk"):   # --pt-walk: only the walking checks (bridge, station door, the hollow), quick
 		await _cross_bridge()
 		await _walk_into_station()
+		await _walk_up_hollow()
 	elif Settings.has_arg("pt-snipe"):   # --pt-snipe=N: the head-shot checks N times over (a stress test)
 		for g in ["rifle"]:
 			Profile.give_weapon(g)

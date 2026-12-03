@@ -206,6 +206,24 @@ func height(x: float, z: float) -> float:
 		var f: float = r[5]
 		if dd < hw + f:
 			h = lerpf(h, lerpf(float(r[2]), float(r[3]), t), 1.0 - smoothstep(hw, hw + f, dd))
+	# graded paths round bends: the height comes from the nearest stretch, so the climb stays steady through
+	# each bend (two separate ramps would leave a flat landing there with a steep step just before it)
+	for pth in paths:
+		var pts: PackedVector3Array = pth[0]
+		var best := INF
+		var ph := 0.0
+		for i in range(pts.size() - 1):
+			var pa := Vector2(pts[i].x, pts[i].z)
+			var pab := Vector2(pts[i + 1].x, pts[i + 1].z) - pa
+			var pt := clampf((p2 - pa).dot(pab) / maxf(pab.length_squared(), 0.001), 0.0, 1.0)
+			var pd := p2.distance_to(pa + pab * pt)
+			if pd < best:
+				best = pd
+				ph = lerpf(pts[i].y, pts[i + 1].y, pt)
+		var phw: float = pth[1]
+		var pf: float = pth[2]
+		if best < phw + pf:
+			h = lerpf(h, ph, 1.0 - smoothstep(phw, phw + pf, best))
 	return h
 
 
@@ -218,6 +236,12 @@ func add_pad(center: Vector3, radius: float, falloff: float = 10.0, at_height: f
 
 
 var ramps: Array = []   # [a, b (Vector2), height at a, height at b, half width, falloff]
+var paths: Array = []   # [PackedVector3Array (x, height, z), half width, falloff]
+
+
+## Grade the ground along a path through several points (each point's y is the height there).
+func add_path(pts: PackedVector3Array, half_width: float, falloff: float) -> void:
+	paths.append([pts, half_width, falloff])
 
 
 ## Grade the ground along a→b into a straight slope from height ha to hb (applied after the river is cut).

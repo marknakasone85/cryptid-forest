@@ -274,7 +274,7 @@ func _ready() -> void:
 	cs.position = Vector3(0, cap.height * 0.5, 0)
 	add_child(cs)
 	if group == "witch":
-		_crone = game.daylight < 0.35
+		_crone = game.daylight < 0.35 or game.flags.has("witch_skin")
 	rig = Models.creature("witch_crone" if _crone else type, cid)
 	model = rig["root"]
 	add_child(model)
@@ -324,7 +324,8 @@ func _ai(delta: float) -> void:
 	if type == "mothman":
 		_moth_ai(delta)
 		return
-	if group == "witch" and (game.daylight < (0.4 if _crone else 0.3)) != _crone:
+	# the old woman by night, the doe by day; with her white skin taken, she can only be the old woman
+	if group == "witch" and (game.flags.has("witch_skin") or game.daylight < (0.4 if _crone else 0.3)) != _crone:
 		_set_form(not _crone)
 		_event("change")
 	# daylight burns the night creatures off: keep running from people until out of sight and despawned
@@ -1034,6 +1035,8 @@ func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO
 		_event("phase", attacker)
 		_vanish()
 		return
+	if group == "witch" and silver and multiplayer.is_server():
+		game.on_witch_wounded(hit_region(shots), _crone, attacker)   # tomorrow, someone in town wears a bandage there
 	hp -= dmg
 	_event("hurt", {"dir": dir, "shots": shots, "dmg": dmg / maxf(shots.size(), 1)} if not shots.is_empty() else dir)
 	if dir != Vector3.ZERO and state != LEAP:
@@ -1465,32 +1468,12 @@ func blood_color() -> Color:
 ## its middle, which on a deer is between the legs) goes to the part it passed closest to, on the side
 ## facing the shooter. Returns where it went in (world), and the shot's world direction, or [] if nothing.
 func _add_wound(lo: Vector3, ld: Vector3, dmg: float) -> Array:
-	var o := global_transform * lo
-	var d := (global_transform.basis * ld).normalized()
-	var parts := _body_parts()
-	var best := {}
-	for m in parts:
-		var h := _part_hit(m, o, d)
-		if not h.is_empty() and (best.is_empty() or float(h["t"]) < float(best["t"])):
-			best = h
+	var best := _shot_part(lo, ld)
 	if best.is_empty():
-		var near: MeshInstance3D = null
-		var gap := INF
-		for m in parts:
-			var c: Vector3 = m.global_transform * m.mesh.get_aabb().get_center()
-			var along := (c - o).dot(d)
-			var miss := (c - o - d * along).length()
-			if along > 0.0 and miss < gap:
-				gap = miss
-				near = m
-		if near == null or gap > 0.9:
-			return []
-		d = ((near.global_transform * near.mesh.get_aabb().get_center()) - o).normalized()   # straight at its middle
-		best = _part_hit(near, o, d)
-		if best.is_empty():
-			return []
+		return []
 	var part: MeshInstance3D = best["part"]
-	var at: Vector3 = o + d * float(best["t"])
+	var at: Vector3 = best["at"]
+	var d: Vector3 = best["d"]
 	if _wounds >= MAX_WOUNDS:
 		return [at, d]
 	_wounds += 1
@@ -1521,6 +1504,75 @@ func _add_wound(lo: Vector3, ld: Vector3, dmg: float) -> Array:
 	w.transform = part.global_transform.affine_inverse() * Transform3D(Basis(x, up, z), at + up * 0.004)
 	_mat_fur(part, at, size, down if down.length() > 0.2 else Vector3.ZERO)
 	return [at, d]
+
+
+## Where a shot (lo + t ld, in the creature's own frame) went into the visible body: {part, t, n, at (world),
+## d (world direction)}, or {} if it missed. A shot that only clipped the hit capsule goes to the part it
+## passed closest to (see _add_wound).
+func _shot_part(lo: Vector3, ld: Vector3) -> Dictionary:
+	var o := global_transform * lo
+	var d := (global_transform.basis * ld).normalized()
+	var parts := _body_parts()
+	var best := {}
+	for m in parts:
+		var h := _part_hit(m, o, d)
+		if not h.is_empty() and (best.is_empty() or float(h["t"]) < float(best["t"])):
+			best = h
+	if best.is_empty():
+		var near: MeshInstance3D = null
+		var gap := INF
+		for m in parts:
+			var c: Vector3 = m.global_transform * m.mesh.get_aabb().get_center()
+			var along := (c - o).dot(d)
+			var miss := (c - o - d * along).length()
+			if along > 0.0 and miss < gap:
+				gap = miss
+				near = m
+		if near == null or gap > 0.9:
+			return {}
+		d = ((near.global_transform * near.mesh.get_aabb().get_center()) - o).normalized()   # straight at its middle
+		best = _part_hit(near, o, d)
+		if best.is_empty():
+			return {}
+	best["at"] = o + d * float(best["t"])
+	best["d"] = d
+	return best
+
+
+## Which part of the Hollow Witch a silver shot went into, for Granny Nell's bandage (game.WITCH_PARTS):
+## "head", "neck", "arm_l" / "arm_r" (the doe's front legs), "leg_l" / "leg_r" (her back legs, or the old
+## woman's legs under her skirt) or "side". She faces +Z, so her left is +X.
+func hit_region(shots: Array) -> String:
+	if shots.is_empty() or model == null:
+		return "side"
+	var sh: Array = shots[0]
+	var hit := _shot_part(sh[0], sh[1])
+	if hit.is_empty():
+		return "side"
+	var part: MeshInstance3D = hit["part"]
+	var legs: Array = rig.get("legs", [])
+	var arms: Array = rig.get("arms", [])
+	var n: Node = part
+	while n != null and n != model:
+		if n == rig.get("head"):
+			return "head"
+		var i := legs.find(n)
+		if i >= 0:
+			var side := "l" if i % 2 == 1 else "r"
+			return ("arm_" if str(rig.get("kind", "")) == "quad" and i < 2 else "leg_") + side
+		i = arms.find(n)
+		if i >= 0:
+			return "arm_" + ("l" if i % 2 == 1 else "r")
+		n = n.get_parent()
+	var key := str(part.mesh.get_meta("key", "")) if part.mesh else ""
+	var lx := (global_transform.affine_inverse() * (hit["at"] as Vector3)).x
+	if key.ends_with("_neck"):
+		return "neck"
+	if key == "cr_skirt":
+		return "leg_l" if lx > 0.0 else "leg_r"
+	if key == "cr_shawl" and absf(lx) > 0.13:   # the shawl over her shoulder: that arm
+		return "arm_l" if lx > 0.0 else "arm_r"
+	return "side"
 
 
 ## A furry part: the hair round the wound is soaked dark and lies flat, with the hole showing through

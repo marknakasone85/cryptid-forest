@@ -421,7 +421,45 @@ chupacabra: "Packs are hard just single witch, chupacabra."
   - Fur popping at the screen edges (cull margin), whole parts skipped by the shot test with one ball, and
     every body built once while the game loads (71 ms) so nothing stutters at the first spawn or at dusk.
   - Bucks and does picked at random on each computer: now from the creature's id, the same everywhere.
-- **Still to do:** the bandage clue and her cabin (the side quest in item 8).
+- **Still to do:** the bandage clue and her cabin (the side quest in item 8). Done in v0.8.1, below.
+
+### v0.8.1 — "Who is the witch?" (done 2026-12-03)
+The user said yes to the bandage side quest. The first side quest: it runs beside the story, never blocks it.
+- **Granny Nell**, a new herb woman on the porch of the little house across the street, in a dark skirt and
+  shawl with a basket of herbs. Kind and a little odd; she'll give you two bandages, once. Mae and Silas drop
+  hints.
+- **The clue:** a silver bullet into the witch remembers where it went in (her head, neck, a front leg =
+  an arm, a back leg = a leg, or her side; the old woman's arms and legs the same). The next morning Nell
+  wears a white bandage, with a little blood showing, on that exact spot. Talk to her: she says she burned it
+  on the stove, and lets slip that she lives up the hollow past Silas's place.
+- **Her cabin** up the hollow, reached by an old trail graded into one steady climb from Silas's yard (so
+  nobody meets a bank too steep to climb): dark and mossy, a deer skull over the door, herbs drying, a
+  cauldron glowing green in the yard, and her white doe skin stretched on the back wall.
+- **Take the skin:** "GIVE IT BACK!" Nell is gone from town, and the witch comes after you as the old woman
+  even by day (she can't be the doe without her skin). Take it to Old Silas, who burns it: the Hollow Witch
+  is gone for good (no more spawns), everyone gets $250 and 300 XP, and Nell comes home, well, thanks you
+  with two first-aid kits, and is in the ending.
+- **A purple light** for the side quest (goal line, compass diamond, map dot and a column of light), so it's
+  never mixed up with the story's yellow one.
+- **The review** caught:
+  - The skin was both an item in one player's pack and a campaign flag. A friend who took it and left would
+    have stuck the quest for good, and a chapter replay could burn a skin from another campaign. The skin
+    now belongs to the campaign (a flag): anyone can take Silas to it, and the host refuses a burn without it.
+    The pack copy is only for show and goes once it's burned.
+  - The trail's climb was worked out with a 3D pad height mixed into flat distances (an uneven climb, cutting
+    into the yard). Now flat, ending at the pad's edge; the cabin faces the trail; the cauldron stands clear.
+  - The skin's glow was switched on in a shared material (now its own copy).
+  - The old woman's shoulders (under her shawl) counted as her side; now as that arm.
+  - Nell handing out bandages every time you had none (now once, until the quest is done).
+  - A second silver hit before anyone noticed moved Nell's bandage mid-day (now it stays put).
+  - Test fixes: a check that always passed, a slope probe that only sampled half the trail, and flags the
+    robot left in its campaign.
+  - New places move the forest (trees are placed in order from the seed), so `--pt-walk` and `--pt-stuck` ran
+    again on several seeds.
+  - The walk test then caught, on one seed, a 46-degree step just below the trail's bend: two separate ramps
+    meeting at a bend leave a flat landing with a steep step before it. `Terrain.add_path` grades a path
+    through several points as one climb (the steepest bit on seven seeds is now 21-30 degrees), and big
+    rocks and fallen logs keep 3.5 m off the trail.
 
 ### v0.6 plan — "Real and Raw" (planned 2026-12-02, from the user's requests in order; 1-3, 9, 10 done in v0.6)
 1. **Bodies stay until looted** ("it's hard at night because if they go away you lose the harvest"). A
@@ -441,7 +479,7 @@ chupacabra: "Packs are hard just single witch, chupacabra."
 6. **Ground, grass and wind.**
 7. **More realistic monsters** (done in v0.8): smooth sculpted bodies built in code, and fur (shell shader) on Bigfoot,
    the animals and the wendigo's pelt. Model files only if code can't get close (a few MB each).
-8. **The Hollow Witch** (done in v0.8, except the bandage side quest; the user asked for "a skin walker that changes between human and deer, some sort
+8. **The Hollow Witch** (done in v0.8, and the bandage side quest in v0.8.1; the user asked for "a skin walker that changes between human and deer, some sort
    of witch"). The skinwalker itself is Diné belief and on the avoid list (CRYPTIDS.md section 9), so she
    comes from Appalachian and Ozark witch tales instead:
    - By day she's a deer that's wrong: she doesn't flee, sometimes stands on her back legs, and has
@@ -450,7 +488,7 @@ chupacabra: "Packs are hard just single witch, chupacabra."
      hurt her: Hank sells a few, or you melt a silver coin at the workbench.
    - At night she walks as an old woman in a dark shawl, calling from the trees.
    - Wound the deer, and the next day someone in town wears a bandage in the same spot. That leads to her
-     cabin deep in the hollow (a side quest).
+     cabin deep in the hollow (a side quest, done in v0.8.1).
    - Her white deer hide is the most valuable thing Mae buys.
    - She's told as one of Hollow Creek's tall tales, by Silas and Mae.
    Also suggested, for later: the Sheepsquatch (a fog-day charger with trophy horns) and the Tailypo (a

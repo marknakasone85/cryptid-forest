@@ -14,10 +14,25 @@ const LOOKS := {
 	"leo": [Color(0.4, 0.3, 0.6), Color(0.2, 0.2, 0.25), Color(0.85, 0.68, 0.55), Color(0.9, 0.8, 0.3), "cap"],
 	"ruth": [Color(0.5, 0.35, 0.45), Color(0.3, 0.25, 0.3), Color(0.82, 0.68, 0.58), Color(0.85, 0.85, 0.85), "bun"],
 	"dell": [Color(0.3, 0.38, 0.5), Color(0.28, 0.25, 0.2), Color(0.74, 0.58, 0.46), Color(0.5, 0.35, 0.2), "fur"],
+	"nell": [Color(0.2, 0.17, 0.2), Color(0.14, 0.12, 0.14), Color(0.86, 0.66, 0.58), Color(0.34, 0.2, 0.3), "granny"],
+}
+
+## Where Granny Nell's bandage goes for each place a silver bullet can hit the Hollow Witch
+## (game.WITCH_PARTS): [rig part, centre in that part, ring size (inner, outer radius), height scale].
+const BANDAGE := {
+	"head": ["head", Vector3(0, 0.175, 0.0), Vector2(0.125, 0.152), 1.5],
+	"neck": ["root", Vector3(0, 1.63, 0.0), Vector2(0.06, 0.095), 2.2],
+	"arm_l": ["arm_l", Vector3(0, -0.42, 0.0), Vector2(0.055, 0.088), 2.6],
+	"arm_r": ["arm_r", Vector3(0, -0.42, 0.0), Vector2(0.055, 0.088), 2.6],
+	"leg_l": ["leg_l", Vector3(0, -0.76, 0.0), Vector2(0.075, 0.108), 2.4],
+	"leg_r": ["leg_r", Vector3(0, -0.76, 0.0), Vector2(0.075, 0.108), 2.4],
+	"side": ["torso", Vector3(0, -0.1, 0.0), Vector2(0.19, 0.232), 2.6],
 }
 
 var npc_id := ""
 var rig: Dictionary
+var bandage_region := ""          # Granny Nell: where she's wearing a bandage ("" = none)
+var bandage_nodes: Array = []
 var _t := 0.0
 var _base_yaw := 0.0
 
@@ -27,6 +42,8 @@ func setup(id: String) -> void:
 	var look: Array = LOOKS.get(id, LOOKS["sheriff"])
 	rig = Models.human(look[0], look[1], look[2], look[3], str(look[4]))
 	add_child(rig["root"])
+	if id == "nell":
+		_granny()
 	var info: Dictionary = Story.NPCS[id]
 	var tag := Label3D.new()
 	tag.text = "%s\n%s" % [info["name"], info["role"]]
@@ -46,6 +63,67 @@ func setup(id: String) -> void:
 	add_child(lamp)
 	_base_yaw = rotation.y
 	_t = randf() * 10.0
+
+
+## Granny Nell: a long dark skirt, a woollen shawl round her shoulders and a basket of herbs.
+func _granny() -> void:
+	var root: Node3D = rig["root"]
+	var skirt := Mats.solid(Color(0.13, 0.11, 0.13), 0.95)
+	Mats.cyl(root, 0.19, 0.3, 0.66, Vector3(0, 0.62, 0), skirt, Vector3.ZERO, 14)
+	var wool := Mats.solid(Color(0.36, 0.2, 0.32), 1.0)   # a plum knitted shawl
+	Mats.ball(root, 0.27, Vector3(0, 1.5, 0.02), wool, Vector3(1.15, 0.42, 0.85), 14)
+	Mats.ball(root, 0.2, Vector3(0, 1.36, 0.1), wool, Vector3(1.0, 1.0, 0.45), 12)   # the shawl hanging down her back
+	var arms: Array = rig["arms"]
+	var hand: Node3D = arms[1]
+	var basket := Mats.cyl(hand, 0.12, 0.09, 0.13, Vector3(0, -0.74, -0.06), Mats.wood(Color(0.55, 0.42, 0.24)), Vector3.ZERO, 10)
+	basket.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for k in range(4):
+		Mats.ball(hand, 0.045, Vector3(-0.05 + k * 0.035, -0.66, -0.06 + (k % 2) * 0.04), Mats.solid(Color(0.25, 0.42, 0.18)), Vector3(1, 0.7, 1), 6)
+
+
+## A white cloth bandage wound round one part of her, with a little blood showing through
+## (region: a key of BANDAGE, or "" to take it off).
+func set_bandage(region: String) -> void:
+	if region == bandage_region:
+		return
+	bandage_region = region
+	for b in bandage_nodes:
+		if is_instance_valid(b):
+			(b as Node).queue_free()
+	bandage_nodes.clear()
+	if region == "" or not BANDAGE.has(region):
+		return
+	var spec: Array = BANDAGE[region]
+	var arms: Array = rig["arms"]
+	var legs: Array = rig["legs"]
+	# she faces -Z, so her left side is -X: arms[0] and legs[0]
+	var parent: Node3D = {"head": rig["head"], "root": rig["root"], "torso": rig["torso"], "arm_l": arms[0], "arm_r": arms[1],
+		"leg_l": legs[0], "leg_r": legs[1]}[spec[0]]
+	var cloth := Mats.solid(Color(0.93, 0.91, 0.86), 0.95)
+	var seep := Mats.solid(Color(0.55, 0.06, 0.05), 0.7)
+	var at: Vector3 = spec[1]
+	var ring: Vector2 = spec[2]
+	var tall: float = spec[3]
+	for k in range(2):   # two turns of cloth, the second a little crooked
+		var mi := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = ring.x
+		tm.outer_radius = ring.y
+		tm.rings = 16
+		tm.ring_segments = 8
+		mi.mesh = tm
+		mi.material_override = cloth
+		mi.position = at + Vector3(0, (float(k) - 0.5) * (ring.y - ring.x) * tall * 0.7, 0)
+		mi.rotation = Vector3(0.12 * float(k), 0, -0.1 * float(k))
+		mi.scale = Vector3(1.0, tall, 1.0)   # (the torso is already flattened front to back)
+		mi.set_meta("bandage", region)
+		parent.add_child(mi)
+		bandage_nodes.append(mi)
+	# blood seeping through on the front, toward the outside
+	var out := -1.0 if region.ends_with("_l") else 1.0
+	var spot := Mats.ball(parent, (ring.y - ring.x) * 0.9, at + Vector3(out * ring.y * 0.45, 0, -ring.y * 0.85), seep, Vector3(1.0, 1.3, 0.45), 8)
+	spot.set_meta("bandage", region)
+	bandage_nodes.append(spot)
 
 
 ## Stand somewhere new, facing `yaw` when nobody is near.

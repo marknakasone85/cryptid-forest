@@ -56,6 +56,7 @@ func build(seed_value: int) -> void:
 	_town()
 	_cabins()
 	_silas()
+	_nell_cabin()
 	_hiker_camp()
 	_beacons()
 	_act2()
@@ -74,6 +75,7 @@ func _uv(u: float, v: float) -> Vector3:
 ## without this the deck could end against a 4 m wall of earth (the playtest found one).
 var _bridge_deck_top := 0.0
 var station_house: Building   # Earl's station house at Big Laurel (the tests walk in through its door)
+var nell_cabin: Building      # Granny Nell's cabin up the hollow (the Hollow Witch's side quest)
 
 
 func _plan_bridge(bv: float) -> void:
@@ -134,6 +136,32 @@ func _plan_layout() -> void:
 		locations["cabin_%d" % i] = c
 		_cabin_spots.append(c)
 		_pad_list.append([c, 10.0])
+	# Granny Nell's cabin, way up the hollow past Silas's place, with an old trail up from his yard
+	var nell := _uv(-140.0, -150.0)
+	nell.y = terrain.add_pad(nell, 7.0, 8.0)
+	locations["nell_cabin"] = nell
+	_pad_list.append([nell, 9.0])
+	# The trail is graded into one steady climb (cut and filled like the footbridge's approaches), so a kid
+	# walking straight at the purple light never meets a bank too steep to climb.
+	# (all on the flat: the pad's height is only used for the climb)
+	var trail := _uv(terrain.river_u(-116.0) - 40.0, -117.0)
+	var bend := _uv(-98.0, -138.0)
+	var flat_nell := Vector3(nell.x, 0.0, nell.z)
+	var top := flat_nell + (bend - flat_nell).normalized() * 7.0   # the pad's edge: the climb never cuts into it
+	var l1 := trail.distance_to(bend)
+	var hb := lerpf(silas.y, nell.y, l1 / (l1 + bend.distance_to(top)))
+	terrain.add_road(trail, bend, 1.8)
+	terrain.add_road(bend, flat_nell, 1.8)
+	terrain.add_path(PackedVector3Array([Vector3(trail.x, silas.y, trail.z), Vector3(bend.x, hb, bend.z), Vector3(top.x, nell.y, top.z)]), 2.2, 6.0)
+	# keep big rocks and fallen logs (which only avoid the trail's dirt) from lying across it
+	for seg: Array in [[trail, bend], [bend, top]]:
+		var sa: Vector3 = seg[0]
+		var sb: Vector3 = seg[1]
+		var nseg := int(sa.distance_to(sb) / 4.0) + 1
+		for k in range(nseg + 1):
+			_pad_list.append([sa.lerp(sb, float(k) / nseg), 3.5])
+	locations["nell_trail"] = trail
+	locations["nell_bend"] = bend
 
 
 # ------------------------------------------------------------ Act 2: the way out
@@ -908,6 +936,10 @@ func _town() -> void:
 	_spawn_npc("mae", mae.npc_world(), mae.global_rotation.y)
 	_spawn_npc("hank", hank.npc_world(), hank.global_rotation.y)
 	_spawn_npc("sheriff", office.npc_world(), office.global_rotation.y)
+	# Granny Nell sells herbs on the porch of the little house across the street
+	_spawn_npc("nell", house_b.to_global(Vector3(-1.4, 0.0, house_b.d * 0.5 + 1.0)), house_b.global_rotation.y)
+	locations["nell_face"] = house_b.to_global(Vector3(-1.4, 1.35, house_b.d * 0.5 + 1.0))   # screenshots
+	locations["nell_view"] = house_b.to_global(Vector3(-0.5, 0.0, house_b.d * 0.5 + 4.6))
 	# street lamps
 	for i in range(8):
 		var v := -36.0 + i * 10.5
@@ -1171,6 +1203,111 @@ func _silas() -> void:
 	for k in range(3):
 		Mats.box(rack, Vector3(0.6, 0.9, 0.04), Vector3(k * 0.7, 1.2, 0), Mats.solid(Color(0.45, 0.32, 0.2)))
 	Mats.cyl(rack, 0.03, 0.03, 2.3, Vector3(0.7, 1.7, 0), Mats.solid(Color(0.3, 0.2, 0.12)), Vector3(0, 0, PI * 0.5))
+
+
+## Granny Nell's cabin: dark and mossy, a deer skull over the door, herbs drying under the porch roof, a
+## cauldron glowing green in the yard, and inside, hanging on the back wall, the white doe skin she puts on
+## to run as the Hollow Witch (taken in the side quest).
+func _nell_cabin() -> void:
+	var c: Vector3 = locations["nell_cabin"]
+	var facing: Vector3 = locations["nell_bend"] - c   # the porch looks down the trail
+	facing.y = 0.0
+	var b := _add_building("shack", c, facing.normalized(), 6.0, 5.0, 2.5,
+		{"door_x": -1.2, "front_windows": [1.4], "back_windows": [], "side_windows": [0.0], "porch": true, "shadows": true,
+		"wall": Color(0.2, 0.17, 0.13), "roof": Color(0.13, 0.15, 0.11), "light_color": Color(0.72, 1.0, 0.58), "light_energy": 1.0})
+	nell_cabin = b
+	var deco := Node3D.new()
+	b.add_child(deco)
+	var hw := b.w * 0.5
+	var hd := b.d * 0.5
+	var bone := Mats.solid(Color(0.86, 0.83, 0.74), 0.8)
+	var twine := Mats.solid(Color(0.4, 0.33, 0.22))
+	# a deer skull and antlers over the door
+	var dx := float(b.opts["door_x"])
+	var top := Building.DOOR_H + 0.28
+	Mats.ball(deco, 0.1, Vector3(dx, top, hd + 0.14), bone, Vector3(0.8, 0.75, 1.3), 10)
+	for sx: float in [-1.0, 1.0]:
+		Mats.cyl(deco, 0.01, 0.02, 0.38, Vector3(dx + sx * 0.13, top + 0.17, hd + 0.12), bone, Vector3(0, 0, -sx * 0.7), 6)
+		Mats.cyl(deco, 0.006, 0.012, 0.16, Vector3(dx + sx * 0.2, top + 0.3, hd + 0.12), bone, Vector3(0, 0, sx * 0.3), 5)
+	# herbs drying under the porch roof, and more from the ceiling inside
+	var herbs := [Color(0.3, 0.4, 0.2), Color(0.42, 0.36, 0.22), Color(0.45, 0.38, 0.55), Color(0.35, 0.45, 0.25), Color(0.5, 0.42, 0.2)]
+	for i in range(5):
+		var hp := Vector3(-hw + 0.9 + i * (b.w - 1.8) / 4.0, b.h - 0.62, hd + 1.55)
+		Mats.cyl(deco, 0.004, 0.004, 0.26, hp + Vector3(0, 0.3, 0), twine, Vector3.ZERO, 4)
+		Mats.cyl(deco, 0.015, 0.065, 0.32, hp, Mats.solid(herbs[i]), Vector3(0, 0, 0.05 * (i - 2)), 6)
+	for i in range(4):
+		var ip := Vector3(-1.5 + i * 1.0, b.h - 0.45, -0.3 + (i % 2) * 0.6)
+		Mats.cyl(deco, 0.015, 0.06, 0.28, ip, Mats.solid(herbs[(i + 2) % herbs.size()]), Vector3.ZERO, 6)
+	# a broom by the door
+	var bx := dx - Building.DOOR_W * 0.5 - 0.35
+	Mats.cyl(deco, 0.018, 0.018, 1.35, Vector3(bx, 0.75, hd + 0.2), Mats.wood(Color(0.45, 0.33, 0.2)), Vector3(0.18, 0, 0.0), 6)
+	Mats.cyl(deco, 0.05, 0.13, 0.4, Vector3(bx, 0.2, hd + 0.33), Mats.solid(Color(0.6, 0.5, 0.3)), Vector3(0.18, 0, 0.0), 8)
+	# jars on a shelf over the workbench, one glowing
+	var shelf_x := hw - 0.22
+	Mats.box(deco, Vector3(0.3, 0.04, 1.4), Vector3(shelf_x, 1.55, b.d * 0.15), Mats.wood(Color(0.3, 0.2, 0.12)))
+	var jar_cols := [Color(0.3, 0.45, 0.35), Color(0.55, 0.4, 0.2), Color(0.35, 0.3, 0.45), Color(0.5, 0.2, 0.15)]
+	for j in range(5):
+		var jm: Material = Mats.glow(Color(0.45, 1.0, 0.4), 1.5) if j == 2 else Mats.solid(jar_cols[j % jar_cols.size()], 0.2, 0.1)
+		Mats.cyl(deco, 0.06, 0.07, 0.2 + (j % 2) * 0.06, Vector3(shelf_x, 1.68 + (j % 2) * 0.03, b.d * 0.15 - 0.55 + j * 0.27), jm, Vector3.ZERO, 8)
+	# the cauldron in the yard, off to one side of the porch, on a ring of stones, with something green in it
+	var cp := Vector3(hw + 0.9, 0.0, hd + 2.4)
+	var iron := Mats.solid(Color(0.07, 0.07, 0.07), 0.5, 0.6)
+	for k in range(8):
+		var a := TAU * float(k) / 8.0
+		Mats.ball(deco, 0.13, cp + Vector3(cos(a) * 0.62, 0.05, sin(a) * 0.62), Mats.solid(Color(0.3, 0.3, 0.28)), Vector3(1, 0.6, 1), 6)
+	var ember := Mats.glow(Color(1.0, 0.35, 0.08), 1.1)
+	for k in range(5):
+		var a := TAU * float(k) / 5.0 + 0.4
+		Mats.ball(deco, 0.06, cp + Vector3(cos(a) * 0.22, 0.03, sin(a) * 0.22), ember, Vector3(1.3, 0.5, 1.0), 6)
+	Mats.ball(deco, 0.4, cp + Vector3(0, 0.45, 0), iron, Vector3(1.0, 0.85, 1.0), 14)
+	Mats.cyl(deco, 0.36, 0.36, 0.05, cp + Vector3(0, 0.76, 0), iron, Vector3.ZERO, 14)
+	Mats.cyl(deco, 0.33, 0.33, 0.02, cp + Vector3(0, 0.75, 0), Mats.glow(Color(0.35, 0.9, 0.25), 1.3), Vector3.ZERO, 14)
+	var steam := OmniLight3D.new()
+	steam.light_color = Color(0.45, 1.0, 0.35)
+	steam.light_energy = 0.7
+	steam.omni_range = 3.5
+	steam.position = cp + Vector3(0, 1.1, 0)
+	deco.add_child(steam)
+	# the white doe skin, stretched on a peg on the back wall (a story prop: gone once you take it)
+	var skin := Node3D.new()
+	b.add_child(skin)
+	skin.position = Vector3(0.0, 0.0, -hd + 0.12)
+	var white := Mats.solid(Color(0.9, 0.88, 0.83), 0.95).duplicate() as StandardMaterial3D   # (Mats.solid is shared)
+	white.emission_enabled = true
+	white.emission = Color(0.7, 0.75, 0.8)
+	white.emission_energy_multiplier = 0.12
+	var hoof := Mats.solid(Color(0.12, 0.1, 0.09), 0.6)
+	Mats.cyl(skin, 0.02, 0.02, 0.16, Vector3(0, 2.32, 0.06), Mats.wood(Color(0.25, 0.16, 0.1)), Vector3(PI * 0.5, 0, 0), 6)
+	# a stretched hide: a long body, wider at the shoulders and hips, legs pulled out to the corners
+	Mats.ball(skin, 0.3, Vector3(0, 1.4, 0.04), white, Vector3(0.78, 1.55, 0.08), 14)
+	for hy: float in [1.74, 1.06]:
+		Mats.ball(skin, 0.26, Vector3(0, hy, 0.045), white, Vector3(1.05, 0.5, 0.08), 12)
+	for sx: float in [-1.0, 1.0]:
+		var fl := Mats.ball(skin, 0.26, Vector3(sx * 0.37, 1.95, 0.04), white, Vector3(0.17, 1.0, 0.06), 8)
+		fl.rotation.z = sx * 0.95
+		Mats.ball(skin, 0.035, Vector3(sx * 0.57, 2.1, 0.05), hoof, Vector3(1.0, 1.3, 0.6), 6)
+		var hl := Mats.ball(skin, 0.28, Vector3(sx * 0.36, 0.82, 0.04), white, Vector3(0.18, 1.0, 0.06), 8)
+		hl.rotation.z = -sx * 0.8
+		Mats.ball(skin, 0.035, Vector3(sx * 0.55, 0.62, 0.05), hoof, Vector3(1.0, 1.3, 0.6), 6)
+	Mats.ball(skin, 0.13, Vector3(0, 2.0, 0.04), white, Vector3(0.6, 1.1, 0.08), 10)   # neck
+	Mats.ball(skin, 0.1, Vector3(0, 2.17, 0.045), white, Vector3(0.75, 1.15, 0.08), 10)   # head
+	for sx: float in [-1.0, 1.0]:
+		var ear := Mats.ball(skin, 0.06, Vector3(sx * 0.085, 2.27, 0.05), white, Vector3(0.5, 1.3, 0.3), 6)
+		ear.rotation.z = -sx * 0.5
+	Mats.ball(skin, 0.06, Vector3(0, 0.7, 0.05), white, Vector3(0.7, 1.2, 0.3), 6)   # tail
+	var shine := OmniLight3D.new()
+	shine.light_color = Color(0.85, 0.92, 1.0)
+	shine.light_energy = 0.4
+	shine.omni_range = 2.4
+	shine.position = Vector3(0, 1.5, 0.7)
+	skin.add_child(shine)
+	story_props["nell_skin"] = skin
+	locations["nell_skin"] = b.to_global(Vector3(0.0, 0.0, -hd + 1.0))
+	locations["nell_porch"] = b.to_global(Vector3(dx, 0.0, hd + 2.6))   # just outside the door (tests)
+	locations["nell_cabin_view"] = b.to_global(Vector3(-3.5, 0.0, hd + 8.5))   # screenshots
+	locations["nell_cabin_face"] = b.to_global(Vector3(0.0, 1.6, 0.0))
+	locations["nell_inside_view"] = b.to_global(Vector3(-0.9, 0.0, hd - 0.7))
+	locations["nell_skin_face"] = b.to_global(Vector3(0.0, 1.35, -hd + 0.12))
 
 
 func _hiker_camp() -> void:

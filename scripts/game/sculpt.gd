@@ -157,6 +157,7 @@ static func tube(key: String, c: Array, r: Array, sides: int = 14, steps: int = 
 	m.set_meta("bands", bands)
 	var ab := m.get_aabb()
 	m.set_meta("ball", [ab.get_center(), ab.size.length() * 0.5 + 0.001])
+	m.set_meta("key", key)   # which part this is ("deer_neck", "cr_skirt"...), e.g. for where the witch was hit
 	_meshes[key] = m
 	return m
 

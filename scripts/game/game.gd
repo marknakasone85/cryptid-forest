@@ -108,6 +108,10 @@ func _ready() -> void:
 		chapter = int(Settings.arg("chapter"))
 	if Settings.has_arg("day"):
 		day = int(Settings.arg("day"))
+	if Settings.has_arg("witch-wound"):   # screenshots: Granny Nell already wearing a bandage there (a WITCH_PARTS key)
+		flags["witch_wound"] = Settings.arg("witch-wound")
+		flags["witch_wound_day"] = day - 1
+		flags["nell_hurt"] = true
 	if Settings.has_arg("hour-seconds"):
 		hour_seconds_day = float(Settings.arg("hour-seconds"))
 		hour_seconds_night = hour_seconds_day
@@ -390,6 +394,7 @@ func _process(delta: float) -> void:
 	if _t_beam <= 0.0:
 		_t_beam = 0.4
 		_update_beam()
+		_update_side_beam()
 	for id in flares:
 		var f: Dictionary = flares[id]
 		if is_instance_valid(f["node"]):
@@ -635,6 +640,8 @@ var _bounty_told := false
 
 ## True if an unfinished goal of this chapter still needs this item (Silas's deer hide): never sell it.
 func story_keeps(item: String) -> bool:
+	if item == "witch_skin":
+		return true
 	for o in _chapter()["objectives"]:
 		if progress.get(o["id"], false) == true:
 			continue
@@ -666,6 +673,12 @@ func _new_day(d: int) -> void:
 		for s in world.spots:
 			if s["kind"] != "journal" and not s["available"]:
 				_spot.rpc(s["id"], true)
+		# the morning after a silver bullet hurt the Hollow Witch, Granny Nell is wearing a bandage
+		if flags.has("witch_wound") and not flags.has("nell_hurt") and not flags.has("nell_clue") and d > int(flags.get("witch_wound_day", d)):
+			flags["nell_hurt"] = true
+			_story.rpc(chapter, progress, flags)
+			_later(6.0, func() -> void:
+				announce("Someone in Hollow Creek is wearing a fresh bandage this morning...", Color(0.82, 0.76, 0.95)))
 	save_campaign()
 
 
@@ -721,6 +734,9 @@ func objectives() -> Array:
 				if siege_left >= 0.0:
 					text += " (%d:%02d left)" % [int(siege_left) / 60, int(siege_left) % 60]
 		out.append({"text": text, "done": progress.get(o["id"], false) == true})
+	var side := side_step()
+	if not side.is_empty():
+		out.append({"text": str(side["text"]), "done": false, "side": true})
 	return out
 
 
@@ -739,6 +755,9 @@ func markers() -> Array:
 	var ns := next_step()
 	if ns["pos"] != Vector3.INF:
 		out.append({"pos": ns["pos"], "kind": "objective", "label": ""})
+	var ss := side_step()
+	if not ss.is_empty() and ss["pos"] != Vector3.INF:
+		out.append({"pos": ss["pos"], "kind": "side", "label": ""})
 	for b in world.beacons:
 		out.append({"pos": b["pos"], "kind": "beacon_lit" if b["lit"] else "beacon", "label": "Signal fire"})
 	for i in range(world.buildings.size()):
@@ -773,7 +792,12 @@ func _obj_req(id: String) -> void:
 @rpc("any_peer", "call_local", "reliable")
 func _flag_req(f: String) -> void:
 	if multiplayer.is_server():
+		var fresh := not flags.has(f)
+		if f == "witch_free" and not flags.has("witch_skin"):
+			return   # only this campaign's own white skin can be burned
 		flags[f] = true
+		if fresh:
+			_side_flag(f, _sender())
 		_story.rpc(chapter, progress, flags)
 
 
@@ -1038,6 +1062,41 @@ func _update_beam() -> void:
 		_beam_mat.albedo_color.a = clampf((d - 3.0) / 25.0, 0.05, 0.35)
 
 
+## The side quest's own column of light, purple, so it's never mixed up with the story's yellow one.
+var _side_beam: Node3D
+var _side_mat: StandardMaterial3D
+
+
+func _update_side_beam() -> void:
+	var ss := side_step() if started else {}
+	var pos: Vector3 = ss.get("pos", Vector3.INF)
+	if pos == Vector3.INF:
+		if _side_beam:
+			_side_beam.visible = false
+		return
+	if _side_beam == null:
+		_side_beam = Node3D.new()
+		add_child(_side_beam)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.albedo_color = Color(0.7, 0.45, 1.0, 0.3)
+		m.disable_fog = true
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_side_mat = m
+		var c := Mats.cyl(_side_beam, 0.3, 0.3, 50.0, Vector3(0, 25.0, 0), m, Vector3.ZERO, 12)
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var g := Mats.cyl(_side_beam, 0.8, 0.8, 0.1, Vector3(0, 0.1, 0), m, Vector3.ZERO, 16)
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var d := local_player.global_position.distance_to(pos) if local_player else 50.0
+	_side_beam.visible = d > 4.0
+	_side_beam.global_position = Vector3(pos.x, world.terrain.sample(pos.x, pos.z), pos.z)
+	if world.building_at(pos + Vector3.UP * 0.5) != null:
+		_side_beam.global_position.y = pos.y   # inside her cabin: stand on the floor, not the ground under it
+	_side_mat.albedo_color.a = clampf((d - 3.0) / 25.0, 0.05, 0.3)
+
+
 ## You just started talking to someone: any "talk to them" goal is done, no matter what you click.
 ## On Easy, some fetch goals (marked easy_auto) are done by talking too.
 func on_talk(npc: String) -> void:
@@ -1106,11 +1165,14 @@ func point_lack(o: Dictionary) -> String:
 	return ""
 
 
-## The things you can press E on right now for this chapter's goals.
+## The things you can press E on right now for this chapter's goals (and the side quest's white skin).
 func story_points() -> Array:
 	var out: Array = []
 	if not started or ride_on:
 		return out
+	if flags.has("nell_clue") and not flags.has("witch_skin") and not flags.has("witch_free") and world.locations.has("nell_skin"):
+		out.append({"id": "nell_skin", "o": {"type": "pickup", "prompt": "Press E  Take the white doe skin off the wall", "hold": 1.2},
+			"pos": world.locations["nell_skin"]})
 	for o in _chapter()["objectives"]:
 		var id := str(o["id"])
 		var t := str(o["type"])
@@ -1124,6 +1186,9 @@ func story_points() -> Array:
 
 ## You pressed E on a story point.
 func use_point(id: String) -> void:
+	if id == "nell_skin":
+		_skin_req.rpc_id(1)
+		return
 	var o := _goal(id)
 	if o.is_empty():
 		return
@@ -1270,6 +1335,14 @@ func _story_world() -> void:
 	var ctx := story_ctx()
 	for nid in world.npcs:
 		world.place_npc(str(nid), Story.place_for(str(nid), ctx))
+	var nell: Npc = world.npcs.get("nell")
+	if nell:
+		nell.set_bandage(str(flags.get("witch_wound", "")) if flags.has("nell_hurt") and not flags.has("witch_free") else "")
+	if world.story_props.has("nell_skin"):
+		(world.story_props["nell_skin"] as Node3D).visible = not flags.has("witch_skin") and not flags.has("witch_free")
+	if flags.has("witch_free") and Profile.count("witch_skin") > 0:
+		Profile.take_item("witch_skin", Profile.count("witch_skin"))   # burned: out of everyone's pack
+		Profile.save_profile()
 	for ci in range(Story.CHAPTERS.size()):
 		for o in Story.CHAPTERS[ci]["objectives"]:
 			if str(o["type"]) == "pickup" and world.story_props.has(str(o["at"])):
@@ -1571,6 +1644,8 @@ func ending_text() -> String:
 		t += "And the hungry one? Your fire melted its heart of ice. It will never call anyone's name again."
 	else:
 		t += "The hungry one howled as the tunnel swallowed the train. It never followed you out of the mountains."
+	if flags.has("witch_free"):
+		t += "\n\nAnd Granny Nell waved goodbye from her porch, free at last. Nobody ever saw the white doe again."
 	t += "\n\nYou were in Hollow Creek for %d days." % day
 	return t
 
@@ -1755,7 +1830,8 @@ func _spawn_tick() -> void:
 		_spawn_near(p, "bear", 80.0, 120.0, 1)
 	if int(counts.get("coyote", 0)) < 1 and randf() < 0.1:
 		_spawn_near(p, "coyote", 60.0, 110.0, 1)   # always a lone one, never a pack
-	if (day >= 2 or chapter >= 2) and int(counts.get("witch", 0)) < 1 and day >= int(flags.get("witch_back", 0)) and randf() < 0.015:
+	if (day >= 2 or chapter >= 2) and int(counts.get("witch", 0)) < 1 and day >= int(flags.get("witch_back", 0)) and not flags.has("witch_free") \
+			and randf() < (0.04 if flags.has("witch_skin") else 0.015):
 		_spawn_near(p, "witch", 55.0, 95.0, 1)
 	if night:
 		var waking := day >= 2 or chapter >= 1
@@ -1955,6 +2031,108 @@ func on_creature_died(c: Creature, attacker: int) -> void:
 			_paid.rpc(bounty, "bounty")
 		if c.group == "stalker":
 			announce("%s brought down the %s!" % [Net.player_name(attacker), str(c.cfg["name"]).to_lower()], Color(1.0, 0.6, 0.3))
+
+
+# ------------------------------------------------------------ side quest: the Hollow Witch's white skin
+## Where a silver bullet can hit the Hollow Witch, in words [as the white doe, as the old woman]. The next
+## morning Granny Nell wears a bandage in the same place (NELL_PARTS, Npc.BANDAGE).
+const WITCH_PARTS := {
+	"head": ["her head", "her head"],
+	"neck": ["her neck", "her neck"],
+	"arm_l": ["her left front leg", "her left arm"],
+	"arm_r": ["her right front leg", "her right arm"],
+	"leg_l": ["her left back leg", "her left leg"],
+	"leg_r": ["her right back leg", "her right leg"],
+	"side": ["her side", "her side"],
+}
+const NELL_PARTS := {"head": "her head", "neck": "her neck", "arm_l": "her left arm", "arm_r": "her right arm",
+	"leg_l": "her left leg", "leg_r": "her right leg", "side": "her side"}
+const WITCH_FREE_PAY := 250
+
+
+func witch_wound_text() -> String:
+	var names: Array = WITCH_PARTS.get(str(flags.get("witch_wound", "side")), WITCH_PARTS["side"])
+	return str(names[1 if str(flags.get("witch_wound_as", "deer")) == "crone" else 0])
+
+
+## Host: a silver bullet hurt the Hollow Witch at `region` (a WITCH_PARTS key). Tomorrow morning Granny
+## Nell wears a bandage in the same place. A new wound before anyone noticed moves it.
+func on_witch_wounded(region: String, as_crone: bool, by: int) -> void:
+	# once Nell is wearing her bandage it stays where it is until someone notices
+	if flags.has("nell_hurt") or flags.has("nell_clue") or flags.has("witch_free"):
+		return
+	if not WITCH_PARTS.has(region):
+		region = "side"
+	flags["witch_wound"] = region
+	flags["witch_wound_as"] = "crone" if as_crone else "deer"
+	flags["witch_wound_day"] = day
+	_story.rpc(chapter, progress, flags)
+	announce("%s hurt the Hollow Witch in %s! The old tales say: look around town tomorrow." % [Net.player_name(by) if by > 0 else "Someone", witch_wound_text()],
+		Color(0.82, 0.76, 0.95))
+
+
+## The side quest's next step and where its purple light points ({} when there's none). In order: wait for
+## the morning, find who in town is hurt, find her cabin, take her skin to Silas, visit Nell.
+func side_step() -> Dictionary:
+	if not flags.has("witch_wound") or flags.has("nell_gift"):
+		return {}
+	var nell: Npc = world.npcs.get("nell")
+	var nell_at: Vector3 = nell.global_position if nell and nell.visible else Vector3.INF
+	if flags.has("witch_free"):
+		return {"text": "Side quest: Go and see Granny Nell in town (purple light).", "pos": nell_at}
+	if flags.has("witch_skin"):
+		# the skin belongs to the whole group (a flag), so it's never lost with someone who leaves
+		var silas: Npc = world.npcs.get("silas")
+		var at: Vector3 = silas.global_position if silas and silas.visible else Vector3.INF
+		return {"text": "Side quest: Take the white doe skin to Old Silas, and run! (purple light)", "pos": at}
+	if flags.has("nell_clue"):
+		return {"text": "Side quest: Find Granny Nell's cabin up the hollow, past Silas's place, and look inside (purple light).",
+			"pos": world.locations.get("nell_skin", Vector3.INF)}
+	if flags.has("nell_hurt"):
+		return {"text": "Side quest: Someone in Hollow Creek is hurt in the same spot as the witch. Who? (purple light)", "pos": nell_at}
+	return {"text": "Side quest: You hurt the Hollow Witch in %s. Tomorrow, look for someone in town who is hurt in the same spot." % witch_wound_text(),
+		"pos": Vector3.INF}
+
+
+## Host: a flag a conversation just set for the first time.
+func _side_flag(f: String, by: int) -> void:
+	match f:
+		"nell_clue":
+			announce("Granny Nell has a bandage on %s... and the Hollow Witch was shot in %s! Her cabin is up the hollow, past Silas's place." %
+				[str(NELL_PARTS.get(str(flags.get("witch_wound", "side")), "her side")), witch_wound_text()], Color(0.82, 0.76, 0.95))
+		"witch_free":
+			for cid in creatures.keys():
+				var c: Creature = creatures[cid]
+				if c.type == "witch" and c.state != Creature.DEAD:
+					remove_creature(cid)
+			announce("%s burned the white skin. The Hollow Witch is gone for good, and Granny Nell is free!" % (Net.player_name(by) if by > 0 else "Silas"),
+				Color(0.82, 0.76, 0.95))
+			_paid.rpc(WITCH_FREE_PAY, "Hollow Creek thanks you for breaking the witch's spell")
+			_award.rpc(300, "Side quest: the Hollow Witch")
+			save_campaign()
+
+
+## Someone pressed E on the white skin in Granny Nell's cabin: it's theirs, and the witch wants it back.
+@rpc("any_peer", "call_local", "reliable")
+func _skin_req() -> void:
+	if not multiplayer.is_server():
+		return
+	var who := _sender()
+	if flags.has("witch_skin") or flags.has("witch_free") or not flags.has("nell_clue"):
+		return
+	flags["witch_skin"] = true
+	_give.rpc_id(who, {"witch_skin": 1}, "Found")
+	announce("%s took the white doe skin! A scream comes up the hollow: \"GIVE IT BACK!\"" % Net.player_name(who), Color(0.82, 0.76, 0.95))
+	_story.rpc(chapter, progress, flags)
+	var alive := false
+	for cid in creatures:
+		var c: Creature = creatures[cid]
+		if c.type == "witch" and c.state != Creature.DEAD:
+			alive = true
+	var p: Player = players.get(who)
+	if p and not alive and day >= int(flags.get("witch_back", 0)):
+		_spawn_near(p, "witch", 30.0, 45.0, 1)
+	save_campaign()
 
 
 func on_peek(bid: int, c: Creature) -> void:

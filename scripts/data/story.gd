@@ -23,7 +23,8 @@ extends RefCounted
 ## easy_auto (Easy: done just by talking to `npc`), count_easy, then (what happens when it's done).
 ##
 ## Dialogue node: {speaker, text, text_easy, choices:[{text, next, do:[...], if:"cond"}], next, do}
-## Actions: obj:<goal>  give:<item>:<n>:<goal>  get:<item>:<n>  shop:<id>  xp:<n>  flag:<name>
+## Actions: obj:<goal>  give:<item>:<n>:<goal>  get:<item>:<n> (only if you have none)  gift:<item>:<n> (always)
+##          shop:<id>  xp:<n>  flag:<name>
 ## Conditions (joined with "&"): ch=N  ch>=N  ch<N  has:item  done:goal  !done:goal  flag:name  easy
 
 const NPCS := {
@@ -38,6 +39,7 @@ const NPCS := {
 	"leo": {"name": "Leo", "color": Color(0.75, 0.65, 0.95), "role": "Hiker"},
 	"ruth": {"name": "Ruth Hatcher", "color": Color(0.9, 0.7, 0.75), "role": "Pike Hollow Farm"},
 	"dell": {"name": "Dell Hatcher", "color": Color(0.7, 0.8, 0.55), "role": "Pike Hollow Farm"},
+	"nell": {"name": "Granny Nell", "color": Color(0.82, 0.76, 0.95), "role": "Herb Woman"},
 }
 
 # Where each story NPC stands, first match wins. "" means not in the world yet. NPCs not listed stay
@@ -54,6 +56,7 @@ const NPC_PLACES := {
 	"leo": [["flag:aboard", "seat"], ["ch>=9", "st_leo"], ["ch>=7", "town_leo"], ["done:leave_bread", "mine_leo"], ["", ""]],
 	"ruth": [["flag:aboard", "seat"], ["ch>=9", "st_ruth"], ["ch>=8", "town_ruth"], ["ch=7", "ruth_farm"], ["", ""]],
 	"dell": [["flag:aboard", "seat"], ["ch>=9", "st_dell"], ["ch>=8", "town_dell"], ["ch=7", "dell_farm"], ["", ""]],
+	"nell": [["flag:witch_skin&!flag:witch_free", ""]],
 }
 
 const CHAPTERS := [
@@ -213,9 +216,10 @@ const ENTRIES := {
 		["", "hank_default"],
 	],
 	"silas": [
-		["ch<2", "silas_early"],
 		["ch=2&!done:talk_silas", "silas_intro"],
 		["ch=2&!done:hunt_deer&has:hide_deer", "silas_hide"],
+		["flag:witch_skin&!flag:witch_free", "silas_skin"],
+		["ch<2", "silas_early"],
 		["ch=2&!done:hunt_deer", "silas_waiting"],
 		["ch=2", "silas_night"],
 		["ch=3", "silas_fires"],
@@ -260,6 +264,12 @@ const ENTRIES := {
 	"dell": [
 		["ch=7&!done:siege", "dell_siege"],
 		["", "dell_town"],
+	],
+	"nell": [
+		["flag:witch_free", "nell_free"],
+		["flag:nell_clue", "nell_after"],
+		["flag:nell_hurt", "nell_hurt"],
+		["", "nell_default"],
 	],
 }
 
@@ -436,6 +446,45 @@ const NODES := {
 		"text": "Me? On a train? (He grumbles.) Fine. Somebody has to tell you what's chasing you."},
 	"silas_lore": {"speaker": "silas", "rumors": true,
 		"text": "The little ones were miners once. They dug too deep."},
+	"silas_skin": {"speaker": "silas",
+		"text": "(Silas goes pale.) You've got her skin, child. The Hollow Witch's own. She takes it off to walk about as an old woman, and puts it on to run as the white doe. Throw it on my fire, and she can never wear it again.",
+		"choices": [
+			{"text": "Burn it.", "do": ["flag:witch_free"], "next": "silas_burned"},
+			{"text": "Not yet.", "next": ""}]},
+	"silas_burned": {"speaker": "silas",
+		"text": "(The white skin curls up in the flames, and the wind lets out a long, long sigh.) There. Hear that? She's free of it. No more white doe, no more old woman in the trees. Just Nell. Go and see her."},
+
+	# ---------------------------------------------------------- Granny Nell, the herb woman (the Hollow Witch)
+	"nell_default": {"speaker": "nell",
+		"text": "Hello, dearie. Herbs for whatever ails you. Mint for a sore belly, willow bark for a headache, and a good bandage for everything else.",
+		"choices": [
+			{"text": "Can I have a bandage?", "next": "nell_bandage", "if": "!has:bandage&!flag:nell_bandages"},
+			{"text": "Have you seen the white doe?", "next": "nell_doe"},
+			{"text": "Where do you live?", "next": "nell_where"},
+			{"text": "Bye, Granny Nell.", "next": ""}]},
+	"nell_bandage": {"speaker": "nell", "do": ["get:bandage:2", "flag:nell_bandages"],
+		"text": "Here, two of them. Wrap them tight. Folks get hurt in these woods. (She smiles.) Even old folks."},
+	"nell_doe": {"speaker": "nell",
+		"text": "(Her eyes go very still.) Plenty of deer in these hills, dearie. Best leave the white one be."},
+	"nell_where": {"speaker": "nell",
+		"text": "Oh, way up the hollow, past Silas Ward's place. Nobody visits. Nobody should."},
+	"nell_hurt": {"speaker": "nell", "do": ["flag:nell_clue"],
+		"text": "Oh! This? I caught it on the stove door. Silly old Nell. (She pulls her shawl over the bandage, and won't look at you.)",
+		"choices": [
+			{"text": "Where do you live, Granny Nell?", "next": "nell_home"},
+			{"text": "Get well soon.", "next": ""}]},
+	"nell_home": {"speaker": "nell",
+		"text": "Way up the hollow, past Silas Ward's place. Nobody visits. (She leans close.) Nobody SHOULD visit, dearie. Not after dark."},
+	"nell_after": {"speaker": "nell",
+		"text": "(She holds her bandage and watches you.) Run along home now, dearie. It'll be dark soon."},
+	"nell_free": {"speaker": "nell",
+		"text": "I feel light as a feather. That old skin had hold of me for sixty years, and you set me free. Thank you, dearie.",
+		"choices": [
+			{"text": "Are you all right now?", "next": "nell_gift", "if": "!flag:nell_gift"},
+			{"text": "Can I have a bandage?", "next": "nell_bandage", "if": "flag:nell_gift&!has:bandage"},
+			{"text": "Bye, Granny Nell.", "next": ""}]},
+	"nell_gift": {"speaker": "nell", "do": ["gift:medkit:2", "flag:nell_gift"],
+		"text": "Right as rain. Here, take these, and come by whenever you need patching up. I'll never hurt a soul again. Cross my heart."},
 
 	# ---------------------------------------------------------- Trooper Jo Reyes
 	"jo_hurt": {"speaker": "jo",
@@ -528,6 +577,7 @@ const RUMORS := {
 		"There's a white doe in the hollow with a woman's eyes. Mama called her the Hollow Witch. Lead goes right through her. Only silver hurts her.",
 		"Something's been getting into the Hatchers' chickens. Grey, no hair, spines down its back. They say chupacabra.",
 		"Bring me a white deer hide and I'll pay you more than for anything else in this store. Nobody ever has.",
+		"Granny Nell comes down from the hollow for salt and thread. Been old as long as anyone can remember. Funny, that.",
 	],
 	"hank_tips": [
 		"Hold the right mouse button to aim. Then shoot. Shooting from the hip is for movies.",
@@ -546,6 +596,7 @@ const RUMORS := {
 		"Red eyes up high, on a roof or a tower. When you see them, trouble is coming.",
 		"A deer that doesn't run, and stands up like a person? That's no deer. That's the old woman of the hollow. Silver, child. Only silver.",
 		"At night she walks as an old woman in a shawl and calls to you from the trees. Keep your light on her and she'll be gone.",
+		"Hurt the white doe with silver, then look about town the next day. Whoever is hurt in the same spot... that's her.",
 	],
 }
 

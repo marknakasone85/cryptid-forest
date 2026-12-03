@@ -143,6 +143,17 @@ func _draw() -> void:
 			draw_circle(cp, 4.0, Color(0, 0, 0, 0.7))
 			draw_circle(cp, 3.0, GOLD)
 	var t := Time.get_ticks_msec() / 1000.0
+	# Granny Nell's cabin, once you know where she lives, and the side quest's purple dot
+	if game.flags.has("nell_clue") and w.locations.has("nell_cabin"):
+		_text(_px(w.locations["nell_cabin"]) + Vector2(0, -8), "Granny Nell's cabin", 13, Color(0.85, 0.75, 1.0))
+	var ss: Dictionary = game.side_step()
+	var sgoal: Vector3 = ss.get("pos", Vector3.INF)
+	if sgoal != Vector3.INF:
+		var sp := _px(sgoal)
+		var sr := 6.0 + 2.0 * sin(t * 4.0 + 1.5)
+		draw_circle(sp, sr + 2.0, Color(0, 0, 0, 0.6))
+		draw_circle(sp, sr, Color(0.8, 0.66, 1.0, 0.9))
+		_text(sp + Vector2(0, sr + 16.0), "SIDE QUEST", 13, Color(0.85, 0.75, 1.0))
 	# the NEXT goal
 	var ns: Dictionary = game.next_step()
 	var goal: Vector3 = ns.get("pos", Vector3.INF)

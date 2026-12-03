@@ -13,6 +13,7 @@ const TEXT := Color(0.92, 0.9, 0.85)
 const DIM := Color(0.6, 0.58, 0.55)
 const PANEL_BG := Color(0.05, 0.06, 0.07, 0.86)
 const GOOD := Color(0.55, 0.85, 0.45)
+const SIDE := Color(0.8, 0.66, 1.0)   # the side quest: its goal line, compass diamond, map dot and light
 const BAD := Color(0.92, 0.33, 0.28)
 
 const VIGNETTE_SHADER := """
@@ -1710,14 +1711,15 @@ func _update_objectives() -> void:
 		if typeof(o) != TYPE_DICTIONARY:
 			continue
 		var done: bool = bool(o.get("done", false))
+		var side: bool = bool(o.get("side", false))   # the witch's side quest, in purple like its light
 		var row := _hbox(8)
 		var box := ColorRect.new()
 		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.custom_minimum_size = Vector2(10, 10)
 		box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		box.color = GOOD if done else Color(1, 1, 1, 0.25)
+		box.color = GOOD if done else (Color(SIDE.r, SIDE.g, SIDE.b, 0.6) if side else Color(1, 1, 1, 0.25))
 		row.add_child(box)
-		var ol := _label(str(o.get("text", "")), 16, DIM if done else TEXT)
+		var ol := _label(str(o.get("text", "")), 16, DIM if done else (SIDE if side else TEXT))
 		ol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		ol.custom_minimum_size = Vector2(320, 0)   # stay left of the story box
 		row.add_child(ol)
@@ -1821,10 +1823,10 @@ func _draw_compass() -> void:
 		var kind: String = str(m.get("kind", ""))
 		var a := 0.45 if off else 1.0
 		_icon(c, kind, Vector2(x, 38), a)
-		if kind == "objective" or kind == "player_down":
+		if kind == "objective" or kind == "player_down" or kind == "side":
 			var dist := sqrt(dx * dx + dz * dz)
 			c.draw_string(font, Vector2(x - 30, 60), "%d m" % int(dist), HORIZONTAL_ALIGNMENT_CENTER, 60, 12, Color(1, 1, 1, 0.85 * a))
-		if absf(rel) < 7.0 and str(m.get("label", "")) != "" and kind != "objective":
+		if absf(rel) < 7.0 and str(m.get("label", "")) != "" and kind != "objective" and kind != "side":
 			c.draw_string(font, Vector2(x - 80, 60), str(m["label"]), HORIZONTAL_ALIGNMENT_CENTER, 160, 12, Color(1, 1, 1, 0.75))
 
 
@@ -1835,6 +1837,11 @@ func _icon(c: Control, kind: String, p: Vector2, a: float) -> void:
 				Color(ACCENT.r, ACCENT.g, ACCENT.b, a))
 			c.draw_polyline(PackedVector2Array([p + Vector2(0, -8), p + Vector2(7, 0), p + Vector2(0, 8), p + Vector2(-7, 0), p + Vector2(0, -8)]),
 				Color(0, 0, 0, 0.6 * a), 1.0)
+		"side":
+			var sp := PackedVector2Array([p + Vector2(0, -7), p + Vector2(6, 0), p + Vector2(0, 7), p + Vector2(-6, 0)])
+			c.draw_colored_polygon(sp, Color(SIDE.r, SIDE.g, SIDE.b, a))
+			sp.append(sp[0])
+			c.draw_polyline(sp, Color(0, 0, 0, 0.6 * a), 1.0)
 		"town", "cabin":
 			var col := Color(0.9, 0.88, 0.8, a) if kind == "town" else Color(0.7, 0.62, 0.5, a * 0.9)
 			var s := 1.3 if kind == "town" else 1.0
@@ -1998,6 +2005,13 @@ func _do_action(a: String) -> bool:
 		"get":
 			# someone hands you something: "get:<item>:<count>" (only once per item while you still have it)
 			if parts.size() >= 3 and Profile.count(parts[1]) == 0:
+				Profile.add_item(parts[1], int(parts[2]))
+				Profile.save_profile()
+				message("Got %s x%d" % [_item_name(parts[1]), int(parts[2])], ACCENT, 4.0)
+				Sfx.play("coin", -6.0, 1.2)
+		"gift":
+			# a present, given whatever you already carry: "gift:<item>:<count>"
+			if parts.size() >= 3:
 				Profile.add_item(parts[1], int(parts[2]))
 				Profile.save_profile()
 				message("Got %s x%d" % [_item_name(parts[1]), int(parts[2])], ACCENT, 4.0)
