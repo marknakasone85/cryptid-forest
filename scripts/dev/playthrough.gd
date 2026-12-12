@@ -3082,9 +3082,12 @@ func _deep_check() -> void:
 		_check(false, "the Deep Line is built")
 		return
 	_say("the Deep Line (Part 2 preview)")
-	if Settings.has_arg("preview"):   # started from the Part 2 preview button
-		_check(game.replay and game.chapter == 9 and game.start_at == "deep" and me.global_position.distance_to(dp.top_cage) < 5.0 and game.hour < 12.0,
-			"the Part 2 preview button starts a throwaway copy, in the morning, by the cage lift (replay=%s ch=%d %.0f m from the cage, %.1f h)" % [game.replay, game.chapter, me.global_position.distance_to(dp.top_cage), game.hour])
+	if Settings.part2:   # Cryptid Forest 2: its own campaign starts by the cage lift
+		_check(not game.replay and game.chapter == 9 and game.start_at == "deep" and me.global_position.distance_to(dp.top_cage) < 5.0 and game.hour < 12.0,
+			"Cryptid Forest 2 starts in the morning, by the cage lift (ch=%d %.0f m from the cage, %.1f h)" % [game.chapter, me.global_position.distance_to(dp.top_cage), game.hour])
+		_check("Deep Line" in game.chapter_title() and game.objectives().size() == 4 and "cage" in str(game.next_step()["text"]),
+			"its screen shows the Deep Line's own goals, and NEXT points at the cage ('%s')" % str(game.next_step()["text"]))
+		_check(game.story_points().is_empty(), "no train whistle in Cryptid Forest 2")
 	if me.downed:
 		me.revive()
 	await _clear_creatures()
@@ -3276,6 +3279,11 @@ func _deep_check() -> void:
 		await _talk("earl")
 		await _wait(0.6)
 		_check(game.flags.has("earl_told"), "Earl hears that Wade is alive")
+		if Settings.part2:
+			await _wait(0.5)
+			var gl: Array = game.objectives()
+			_check(gl.slice(0, 4).all(func(g): return bool(g["done"])) and "complete" in str(game.next_step()["text"]).to_lower(),
+				"all four of Cryptid Forest 2's goals are done, and NEXT says the chapter is complete")
 	dp._beast_cd = 0.0
 	dp._light_next = 0.0
 	if flares0 > Profile.count("flare"):

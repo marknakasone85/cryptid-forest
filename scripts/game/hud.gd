@@ -1194,7 +1194,7 @@ func _build_pause() -> void:
 		row.add_child(_label(str(line[1]), 15, TEXT, false))
 		keys.add_child(row)
 	v.add_child(_label("PAUSED", 34, ACCENT, false))
-	v.add_child(_label("Cryptid Forest version %s" % GameData.GAME_VERSION, 14, DIM, false))
+	v.add_child(_label("%s version %s" % [Settings.game_name(), GameData.GAME_VERSION], 14, DIM, false))
 	_pause_note = _label("", 14, DIM, false)
 	_pause_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_pause_note.custom_minimum_size = Vector2(480, 0)
@@ -1280,7 +1280,7 @@ func _build_ending() -> void:
 	ending_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ending_text.custom_minimum_size = Vector2(820, 0)
 	v.add_child(ending_text)
-	var credit := _label("Thanks for playing Cryptid Forest! Made by our family, with Claude.", 15, DIM, false)
+	var credit := _label("Thanks for playing %s! Made by our family, with Claude." % Settings.game_name(), 15, DIM, false)
 	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(credit)
 	var row := _hbox(16)

@@ -345,8 +345,10 @@ func _begin() -> void:
 		flags.erase("ride_moth")
 		flags.erase("ride_bigfoot")
 	var ch: Dictionary = Story.CHAPTERS[mini(chapter, Story.CHAPTERS.size() - 1)]
-	if start_at == "deep":
-		hud.big_title("Part 2 preview", "The Deep Line")
+	if start_at == "deep" and flags.has("deep_down"):
+		hud.big_title("Cryptid Forest 2", "The Deep Line")
+	elif start_at == "deep":
+		hud.big_title("Cryptid Forest 2", "The Deep Line")
 		hud.narrate("Earl's friend Wade went missing in these woods. Inside this old railway tunnel, a little red lamp glows in an iron cage. It's a lift, down to the Deep Line under the mountain. Step in and press E.")
 	else:
 		hud.big_title("Hollow Creek", "Day %d" % day)
@@ -358,7 +360,7 @@ func _begin() -> void:
 		_later(11.0, _easy_kit)   # otherwise the Sheriff hands it over when you first meet her
 	_story_world()
 	if replay:
-		hud.message(("Part 2 preview: your main campaign is safe." if start_at == "deep" else "Replaying this chapter. Your main campaign is safe."), Color(0.7, 0.9, 1.0), 8.0)
+		hud.message("Replaying this chapter. Your main campaign is safe.", Color(0.7, 0.9, 1.0), 8.0)
 	if multiplayer.is_server():
 		_debug_spawns()
 	if Settings.has_arg("search-test") and local_player:
@@ -380,7 +382,7 @@ func _later(t: float, cb: Callable) -> void:
 func snapshot() -> Dictionary:
 	return {"seed": campaign_seed, "day": day, "hour": hour, "chapter": chapter, "progress": progress,
 		"flags": flags, "beacons": _beacon_states(), "difficulty": diff_id,
-		"best": maxi(best_chapter, chapter), "replay": replay}.merged({"start_at": start_at} if start_at != "" and replay else {})
+		"best": maxi(best_chapter, chapter), "replay": replay}.merged({"start_at": start_at, "part": 2} if start_at != "" and (replay or Settings.part2) else {})
 
 
 func save_campaign() -> void:
@@ -815,7 +817,7 @@ func clock_text() -> String:
 
 # ------------------------------------------------------------ story
 func story_ctx() -> Dictionary:
-	return {"chapter": chapter, "progress": progress, "flags": flags, "items": Profile.items, "easy": diff_id == "easy"}
+	return {"chapter": chapter, "progress": progress, "flags": flags, "items": Profile.items, "easy": diff_id == "easy", "part2": Settings.part2}
 
 
 func _chapter() -> Dictionary:
@@ -823,6 +825,8 @@ func _chapter() -> Dictionary:
 
 
 func chapter_title() -> String:
+	if Settings.part2:
+		return "Cryptid Forest 2  ·  Chapter 1: The Deep Line"
 	return "Chapter %d: %s" % [chapter + 1, str(_chapter()["title"])]
 
 
@@ -832,6 +836,8 @@ func player_count() -> int:
 
 func objectives() -> Array:
 	var out: Array = []
+	if Settings.part2 and world.deep:
+		return world.deep.goals()   # (Cryptid Forest 2: the Deep Line's own list, not Hollow Creek's last chapter)
 	for o in _chapter()["objectives"]:
 		var text := str(o["text"])
 		match str(o["type"]):
@@ -891,7 +897,7 @@ func request_flag(f: String) -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func _obj_req(id: String) -> void:
-	if not multiplayer.is_server():
+	if not multiplayer.is_server() or Settings.part2:
 		return
 	for o in _chapter()["objectives"]:
 		if str(o["id"]) == id and progress.get(id, false) != true:
@@ -938,6 +944,8 @@ func _complete(id: String, by: int) -> void:
 
 
 func _check_story() -> void:
+	if Settings.part2:
+		return
 	# "Survive the night", "reach day N" and the signal fires only count once every goal before them is
 	# done: sleeping before you've met Silas mustn't finish his chapter.
 	var first := true
@@ -1035,6 +1043,8 @@ func next_step() -> Dictionary:
 
 
 func _next_step() -> Dictionary:
+	if Settings.part2 and world.deep:
+		return world.deep.guide()   # (Cryptid Forest 2: NEXT and the yellow light follow Wade's trail)
 	var lp := local_player.global_position if local_player else world.town_center
 	for o in _chapter()["objectives"]:
 		var id := str(o["id"])
@@ -1166,7 +1176,7 @@ func _update_beam() -> void:
 	var near := local_player != null and pos != Vector3.INF and local_player.global_position.distance_to(pos) < 4.0
 	_beam.visible = pos != Vector3.INF and started and not near
 	if _beam.visible:
-		_beam.global_position = Vector3(pos.x, world.terrain.sample(pos.x, pos.z), pos.z)
+		_beam.global_position = Vector3(pos.x, world.ground_y(pos), pos.z)
 		# bright from far away, faint up close so it doesn't hide who you're walking to
 		var d := local_player.global_position.distance_to(pos) if local_player else 50.0
 		_beam_mat.albedo_color.a = clampf((d - 3.0) / 25.0, 0.05, 0.35)
@@ -1210,6 +1220,8 @@ func _update_side_beam() -> void:
 ## You just started talking to someone: any "talk to them" goal is done, no matter what you click.
 ## On Easy, some fetch goals (marked easy_auto) are done by talking too.
 func on_talk(npc: String) -> void:
+	if Settings.part2:
+		return   # (Cryptid Forest 2: Hollow Creek's last chapter is only the setting, its goals don't count)
 	for o in _chapter()["objectives"]:
 		var id := str(o["id"])
 		if progress.get(id, false) == true:
@@ -1285,7 +1297,7 @@ func story_points() -> Array:
 	if flags.has("nell_clue") and not flags.has("witch_skin") and not flags.has("witch_free") and world.locations.has("nell_skin"):
 		out.append({"id": "nell_skin", "o": {"type": "pickup", "prompt": "Press E  Take the white doe skin off the wall", "hold": 1.2},
 			"pos": world.locations["nell_skin"]})
-	for o in _chapter()["objectives"]:
+	for o in ([] if Settings.part2 else _chapter()["objectives"]):   # (no train whistle in Cryptid Forest 2 yet)
 		var id := str(o["id"])
 		var t := str(o["type"])
 		if progress.get(id, false) == true or not (t == "pickup" or t == "use" or t == "deliver"):
@@ -2261,7 +2273,7 @@ func on_witch_wounded(region: String, as_crone: bool, by: int) -> void:
 ## Every side quest that's under way: [{text, pos}] (pos is Vector3.INF when there's nowhere to point).
 func side_steps() -> Array:
 	var out: Array = []
-	for st: Dictionary in [world.deep.side_step() if world.deep else {}, _witch_step(), _tailypo_step()]:
+	for st: Dictionary in [world.deep.side_step() if world.deep and not Settings.part2 else {}, _witch_step(), _tailypo_step()]:
 		if not st.is_empty():
 			out.append(st)
 	return out
@@ -2302,7 +2314,7 @@ func _witch_step() -> Dictionary:
 ## Host: a flag a conversation just set for the first time.
 func _side_flag(f: String, by: int) -> void:
 	match f:
-		"deep_note", "wade_cap":
+		"deep_note", "wade_cap", "earl_told", "deep_down":
 			if world.deep:
 				world.deep.on_flag(f, by)
 		"nell_clue":

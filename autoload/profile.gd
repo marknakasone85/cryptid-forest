@@ -20,12 +20,17 @@ var torch_burn := 0.0
 var days_survived_best := 0
 var kills := {}
 var _path := "user://profile.json"
+var came_along := false   # Cryptid Forest 2: this character was brought over from Cryptid Forest just now
 
 
 func _ready() -> void:
 	var pid := Settings.arg("profile")
 	if pid != "":
 		_path = "user://profile_%s.json" % pid.validate_filename()
+	elif Settings.part2 and not OS.has_feature("part2"):
+		_path = "user://profile_p2.json"   # (--part2 in the editor shares Part 1's folder: keep off its character)
+	if Settings.part2 and pid == "" and not FileAccess.file_exists(_path):
+		_bring_part1_character()
 	load_profile()
 	if Settings.has_arg("name"):
 		player_name = Settings.arg("name")
@@ -33,6 +38,27 @@ func _ready() -> void:
 		player_name = _random_name()
 	if Settings.has_arg("rich"):
 		money = 5000
+
+
+## Cryptid Forest 2's first start: copy the character (name, level, skills, money, guns, gear) from Cryptid
+## Forest's own save folder, next to this one. Part 1's file is only read, never changed.
+func _bring_part1_character() -> void:
+	var own := OS.get_user_data_dir()
+	var p1 := own.get_base_dir().path_join("Cryptid Forest").path_join("profile.json")
+	if own.get_file() == "Cryptid Forest" or not FileAccess.file_exists(p1):
+		return
+	var f := FileAccess.open(p1, FileAccess.READ)
+	if f == null:
+		return
+	var text := f.get_as_text()
+	f.close()
+	if typeof(JSON.parse_string(text)) != TYPE_DICTIONARY:
+		return
+	var w := FileAccess.open(_path, FileAccess.WRITE)
+	if w:
+		w.store_string(text)
+		w.close()
+		came_along = true
 
 
 func _random_name() -> String:

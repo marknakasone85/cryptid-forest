@@ -959,15 +959,23 @@ func use(what: String) -> void:
 func on_flag(f: String, by: int) -> void:
 	var who := Net.player_name(by) if by > 0 else "Someone"
 	match f:
+		"deep_down":
+			return   # (someone has been down: Cryptid Forest 2's first goal)
+		"earl_told":
+			if Settings.part2:
+				game.announce("Earl knows Wade is alive! Chapter complete. To be continued in the next chapter of Cryptid Forest 2...", Color(0.95, 0.85, 0.45), 12.0)
+				game._award.rpc(150, "Chapter complete")
+				game._paid.rpc(GameData.CHAPTER_PAY, "The Sheriff pays you for your help")
+
 		"deep_note":
 			game.announce("%s found a note in a locker: \"Something called me in Earl's voice. I ran, and the little ones' knocking led me to the lift and down here. Every night it calls down the shaft in Earl's voice, so I don't dare go back up. The little ones share their bread, and they showed me the lights can't cross the iron rails. I'm going on with them toward Cinder Gap. Tell Earl I'm alive. - Wade\"" % who, Color(0.95, 0.85, 0.45), 22.0)
 			game._award.rpc(60, "Found Wade's note")
 			game._give.rpc_id(by if by > 0 else 1, {"battery": 2}, "Wade left these")
 		"wade_cap":
 			var tail := "Go and tell Earl." if game.progress.get("talk_earl", false) == true else "Wade must be one of the two missing hunters the Sheriff told you about. Somebody called Earl will want to know."
-			tail += " To be continued in Part Two..." if preview() else " Maybe one day you'll follow him."
+			tail += (" To be continued..." if Settings.part2 else (" To be continued in Part Two..." if preview() else " Maybe one day you'll follow him."))
 			game.announce("%s found Wade's orange hunting cap hanging on the gate, where two bars are bent apart, and a W scratched in the wall. Wade went on toward Cinder Gap: he's alive! %s" % [who, tail], Color(0.95, 0.85, 0.45), 14.0)
-			game._award.rpc(150, "Part 2 preview: Wade's trail")
+			game._award.rpc(150, "Wade's trail")
 			game._paid.rpc(60, "Reward from the Sheriff for news of a missing hunter")
 	game.save_campaign()
 
@@ -983,7 +991,7 @@ func side_step() -> Dictionary:
 		if game.flags.has("wade_cap") and not game.flags.has("earl_told") and earl and earl.visible:
 			return {"text": "Side quest: Tell Earl that Wade is alive! (purple light)", "pos": earl.global_position}
 		if preview() and not game.flags.has("wade_cap"):
-			return {"text": "Part 2 preview: Step into the iron cage by the red lamp and press E to ride down (purple light).", "pos": top_cage}
+			return {"text": ("" if Settings.part2 else "Part 2 preview: ") + "Step into the iron cage by the red lamp and press E to ride down (purple light).", "pos": top_cage}
 		return {}
 	if not game.flags.has("wade_cap") and Profile.count("headlamp") == 0:
 		return {"text": "Take a miner's headlamp from the shelf in the lamp room (purple light).", "pos": points["headlamp"]}
@@ -991,13 +999,40 @@ func side_step() -> Dictionary:
 		return {"text": "Take Pip the canary from the hook: Pip warns you about bad air (purple light).", "pos": points["canary"]}
 	if not game.flags.has("wade_cap"):
 		return {"text": ("Part 2 preview: " if preview() else "Side quest: ") + "Follow the old rails north into the dark. Where did Wade go? (purple light)", "pos": points["cap"]}
-	return {"text": "Wade is alive down here somewhere! Ride the cage lift back up (purple light)." + (" To be continued in Part Two." if preview() else ""), "pos": bottom_cage}
+	var tell: bool = game.progress.get("talk_earl", false) == true and not game.flags.has("earl_told")
+	return {"text": "Wade is alive down here somewhere! Ride the cage lift back up" + (" and tell Earl" if tell else "") + " (purple light).", "pos": bottom_cage}
 
 
-## Started from the Part 2 preview button (a throwaway copy): the "Part 2 preview" / "To be continued" words.
-## In a normal game the Deep Line is just a place to find, so those words would read like the game had ended.
+## The Deep Line as its own story (Cryptid Forest 2): the "To be continued" words. In Part 1 it's just a place
+## to find, so those words would read like the game had ended.
 func preview() -> bool:
-	return game != null and game.start_at == "deep"
+	return Settings.part2 or (game != null and game.start_at == "deep")
+
+
+## Cryptid Forest 2: what NEXT says and where the yellow light points. Like side_step (Part 1's purple light),
+## step by step: the cage, the headlamp, Pip, Wade's trail, then Earl.
+func guide() -> Dictionary:
+	var st := side_step()
+	var me: Player = game.local_player
+	if st.is_empty():
+		if game.flags.has("earl_told"):
+			return {"text": "Chapter complete! Explore, hunt, or go back down the Deep Line. More of Cryptid Forest 2 is coming.", "pos": Vector3.INF}
+		if me and not World.is_deep(me.global_position) and game.flags.has("wade_cap"):
+			return {"text": "Go and tell Earl that Wade is alive. He's waiting at the station (follow the railroad).", "pos": world.locations.get("station", Vector3.INF)}
+		return {"text": "Ride the cage lift in the big tunnel down to the Deep Line.", "pos": top_cage}
+	var text := str(st["text"]).replace(" (purple light)", " (yellow light)").replace("Part 2 preview: ", "").replace("Side quest: ", "")
+	return {"text": text, "pos": st["pos"]}
+
+
+## Cryptid Forest 2's goal list (the top-left of the screen).
+func goals() -> Array:
+	var f: Dictionary = game.flags
+	return [
+		{"text": "Ride the cage lift down to the Deep Line", "done": f.has("deep_down")},
+		{"text": "Take a miner's headlamp and Pip the canary", "done": Profile.count("headlamp") > 0 and Profile.count("canary") > 0},
+		{"text": "Find out where Wade went", "done": f.has("wade_cap")},
+		{"text": "Tell Earl that Wade is alive", "done": f.has("earl_told")},
+	] + game.side_steps().map(func(st: Dictionary) -> Dictionary: return {"text": str(st["text"]), "done": false, "side": true})
 
 
 # ---------- the lift: a fade to black, the cage rattling, and you're there
@@ -1013,13 +1048,15 @@ func _ride(me: Player, to: Vector3, face: Vector3, down: bool) -> void:
 		_lifting = false
 		return
 	game.hud.message("The cage rattles %s through the dark..." % ("down" if down else "up"), Color(0.85, 0.8, 0.68), 3.0)
+	if down and not game.flags.has("deep_down"):
+		game.request_flag("deep_down")
 	me.teleport(to + Vector3(0, 0.2, 0), atan2(-face.x, -face.z))
 	for k in range(4):
 		Sfx.play("thump", -10.0 - k * 2.0, 0.6)
 		await get_tree().create_timer(0.35, true).timeout
 	Sfx.play("door", -2.0, 0.5)
 	if down and not game.flags.has("wade_cap"):
-		game.hud.big_title("The Deep Line", "Part 2 preview" if preview() else "Under the mountain")
+		game.hud.big_title("The Deep Line", "Cryptid Forest 2" if Settings.part2 else "Under the mountain")
 	tw = create_tween()
 	tw.tween_property(_fade, "color:a", 0.0, 0.7)
 	await tw.finished

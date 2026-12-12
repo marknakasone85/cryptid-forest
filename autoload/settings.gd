@@ -15,6 +15,9 @@ var master_volume := 0.85
 var music_volume := 0.7
 var quality := 2  # 0 = low, 1 = high, 2 = ultra (bounced light, sharper shadows)
 var args := {}
+## Cryptid Forest 2 (the sequel app, built from the same code with the "part2" export feature; --part2 in tests).
+## It has its own name, saves and network games, and opens straight into the Deep Line.
+var part2 := false
 
 
 ## The game adds two items to the Mac's menu bar (menu.gd: the version and the download link). Left there,
@@ -46,6 +49,7 @@ static func drop_app_menu() -> void:
 
 func _ready() -> void:
 	_parse_args()
+	part2 = OS.has_feature("part2") or has_arg("part2")
 	_setup_inputs()
 	if not apple_gpu():
 		quality = 1   # the first time on an older Mac: High, not Ultra (the settings file keeps any choice)
@@ -65,6 +69,11 @@ func _parse_args() -> void:
 			args[s.substr(0, eq)] = s.substr(eq + 1)
 		else:
 			args[s] = "true"
+
+
+## "Cryptid Forest" or "Cryptid Forest 2".
+func game_name() -> String:
+	return "Cryptid Forest 2" if part2 else "Cryptid Forest"
 
 
 func has_arg(key: String) -> bool:

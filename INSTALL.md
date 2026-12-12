@@ -1,4 +1,15 @@
-# Installing Cryptid Forest on another Mac
+# Installing Cryptid Forest (and Cryptid Forest 2) on another Mac
+
+There are two games, installed the same way, side by side in Applications:
+
+- **Cryptid Forest**: Hollow Creek, the first game. Download **CryptidForest-mac.zip**.
+- **Cryptid Forest 2**: the sequel, starting with the Deep Line under the mountain. Download
+  **CryptidForest2-mac.zip**. The first time it opens it brings your character from Cryptid Forest along (name,
+  level, money, guns). After that each game keeps its own character and story.
+
+Everything below works the same for both: where it says "Cryptid Forest", read "Cryptid Forest 2" for the sequel.
+The two games don't see each other's network games: play Cryptid Forest 2 with a friend who also has Cryptid
+Forest 2.
 
 You don't need Godot or anything else on the other Mac. The app works on Apple Silicon and Intel Macs
 (macOS 13 or newer on Apple Silicon, macOS 11 or newer on Intel).
@@ -61,6 +72,7 @@ Each Mac keeps its own saves in:
 
 ```
 ~/Library/Application Support/Godot/app_userdata/Cryptid Forest/
+~/Library/Application Support/Godot/app_userdata/Cryptid Forest 2/
 ```
 
 The host's Mac keeps the shared world (campaign), and each player's character is saved on their own Mac.

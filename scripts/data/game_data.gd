@@ -4,9 +4,10 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.11.0"   # both computers need the same version to play together
+const GAME_VERSION := "0.12.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: a Part 2 preview! Take the cage lift in the big tunnel down to the Deep Line: a headlamp, Pip the canary, chalk arrows (X), gas, the Beast of Bladenboro, and Wade's trail."
+const WHATS_NEW := "New: the Deep Line moved to its own game! Open the Cryptid Forest 2 app to go looking for Wade. (Here, a little red lamp still glows in the big railway tunnel...)"
+const WHATS_NEW_2 := "Earl's friend Wade went missing. Ride the old cage lift down to the Deep Line: a headlamp, Pip the canary, chalk arrows (X), bad air, the Beast of Bladenboro and the dancing lights. Your character from Cryptid Forest comes along."
 
 # Collision layers (bit values).
 const L_WORLD := 1

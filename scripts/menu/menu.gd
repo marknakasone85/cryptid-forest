@@ -31,7 +31,6 @@ var lobby_title: Label
 var survivors_label: Label
 var newcamp_btn: Button
 var chapters_btn: Button
-var deep_btn: Button   # the Part 2 preview: start at the Deep Line's cage lift
 var chapters_box: VBoxContainer
 var diff_buttons := {}
 var diff_desc: Label
@@ -52,7 +51,7 @@ func _add_app_menu() -> void:
 	_app_menu_done = true
 	var app := NativeMenu.get_system_menu(NativeMenu.APPLICATION_MENU_ID)
 	# tagged "cf_..." so Settings.drop_app_menu can take them out again before the game quits
-	var i := NativeMenu.add_item(app, "Cryptid Forest version %s" % GameData.GAME_VERSION, Callable(), Callable(), "cf_version", KEY_NONE, 0)
+	var i := NativeMenu.add_item(app, "%s version %s" % [Settings.game_name(), GameData.GAME_VERSION], Callable(), Callable(), "cf_version", KEY_NONE, 0)
 	NativeMenu.set_item_disabled(app, i, true)
 	NativeMenu.add_item(app, "Download the latest version...", Settings.open_downloads, Callable(), "cf_download", KEY_NONE, 1)
 
@@ -93,6 +92,9 @@ func _ready() -> void:
 		Net.last_status = ""
 	# Command-line test helpers. Engine meta survives scene changes, so a returning host
 	# doesn't auto-start the night again.
+	if Profile.came_along:
+		_on_status("Your character from Cryptid Forest came along (copied once): same name, level, money and guns!")
+		Profile.came_along = false   # (once)
 	_autostart = int(Settings.arg("autostart", "0"))
 	if Settings.has_arg("solo"):
 		_autostart = 1
@@ -124,8 +126,6 @@ func _process(delta: float) -> void:
 		_on_status("Starting the night...")
 		if Settings.has_arg("replay"):
 			Net.start_chapter(int(Settings.arg("replay")))
-		elif Settings.has_arg("preview"):   # the Part 2 preview button
-			Net.start_deep()
 		else:
 			Net.start_game()
 
@@ -240,14 +240,6 @@ func _do_start() -> void:
 	Net.start_game()
 
 
-## The Part 2 preview: your own campaign, but everyone starts in the big tunnel by the Deep Line's cage lift.
-func _do_deep() -> void:
-	if not Net.is_host():
-		return
-	_on_status("Starting the Part 2 preview...")
-	Net.start_deep()
-
-
 func _do_new_campaign() -> void:
 	_confirm("Start a brand-new campaign? The current world, day count and story progress on this computer will be lost.", func():
 		Net.reset_campaign()
@@ -281,13 +273,13 @@ func _build_main() -> void:
 	var left := _vbox(14)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(left)
-	var title := _label("CRYPTID FOREST", 70, ACCENT)
+	var title := _label(Settings.game_name().to_upper(), 70, ACCENT)
 	title.add_theme_constant_override("outline_size", 12)
 	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	left.add_child(title)
-	left.add_child(_label("A co-op survival horror in the hollows of Appalachia", 20, DIM))
+	left.add_child(_label("The Deep Line: a co-op horror under the mountain" if Settings.part2 else "A co-op survival horror in the hollows of Appalachia", 20, DIM))
 	left.add_child(_label("Version %s" % GameData.GAME_VERSION, 20, ACCENT))
-	var news := _label(GameData.WHATS_NEW, 16, DIM)
+	var news := _label(GameData.WHATS_NEW_2 if Settings.part2 else GameData.WHATS_NEW, 16, DIM)
 	news.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	news.custom_minimum_size = Vector2(580, 0)
 	news.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -444,9 +436,6 @@ func _build_lobby() -> void:
 	br.add_child(start_btn)
 	chapters_btn = _button("Chapters", func(): show_screen("chapters"))
 	br.add_child(chapters_btn)
-	deep_btn = _button("Part 2 preview", _do_deep)
-	deep_btn.tooltip_text = "Try a piece of Part Two: start in the big railway tunnel by the cage lift down to the Deep Line. Your story is kept."
-	br.add_child(deep_btn)
 	newcamp_btn = _button("New campaign", _do_new_campaign)
 	br.add_child(newcamp_btn)
 	br.add_child(_button("Character", func(): _open_character("lobby")))
@@ -504,8 +493,12 @@ func _refresh_lobby_info() -> void:
 		day = int(c.get("day", 1))
 		chapter = int(c.get("chapter", 0))
 		fresh = day == 1 and chapter == 0 and absf(float(c.get("hour", 16.0)) - 16.0) < 0.01
+		if Settings.part2:
+			fresh = not (c.get("flags", {}) as Dictionary).has("deep_down")
 	var line := "Campaign: Day %d" % day
-	if chapter >= 0 and chapter < Story.CHAPTERS.size():
+	if Settings.part2:
+		line += "  ·  The Deep Line"
+	elif chapter >= 0 and chapter < Story.CHAPTERS.size():
 		line += "  ·  %s" % str(Story.CHAPTERS[chapter]["title"])
 	if not Net.is_host() and not c.has("seed"):
 		line = "You're joining %s's campaign." % Net.player_name(1)   # a joiner doesn't have the host's save
@@ -528,18 +521,21 @@ func _refresh_lobby_info() -> void:
 	if alone:
 		lobby_info.text = "Pick how hard you want it, then press Play. (To play with friends, go Back and choose Host a game.)"
 		start_btn.text = "Play: start Day 1" if fresh else "Play: carry on, Day %d" % day
+		if Settings.part2:
+			lobby_info.text = "Hollow Creek's story is done, but Earl's friend Wade is still missing. Earl needs you. (Easy is best for little ones.)"
+			start_btn.text = "Play: go down the Deep Line" if fresh else "Play: carry on"
 	elif host:
 		var addrs: Array = Net.local_addresses()
 		var at := ", ".join(PackedStringArray(addrs)) if not addrs.is_empty() else "(no local network address found: are you on Wi-Fi?)"
 		lobby_info.text = "Friends on the same Wi-Fi can join at: %s\nThey'll also see your camp in their \"Games on your network\" list." % at
 		start_btn.text = "Start: Day 1" if fresh else "Continue: Day %d" % day
+		if Settings.part2:
+			start_btn.text = "Start: the Deep Line" if fresh else "Continue"
 	else:
 		lobby_info.text = "Waiting for the host to start..."
 	start_btn.visible = host
 	newcamp_btn.visible = host
-	chapters_btn.visible = host
-	if deep_btn:
-		deep_btn.visible = host
+	chapters_btn.visible = host and not Settings.part2   # (Cryptid Forest 2 has one chapter so far)
 
 
 # ------------------------------------------------------------ character

@@ -11,6 +11,7 @@ const GAME_PORT := 24565
 const DISCOVERY_PORT := 24566
 
 const TAG := "cryptid-forest"
+const PART2_PORTS := 10   # Cryptid Forest 2 hosts and finds games 10 ports up: the two games never meet
 var campaign_path := "user://campaign.json"   # test runs with --profile=X use campaign_X.json
 
 var players := {}          # peer id -> {name, level, armor, skills, color}
@@ -33,6 +34,8 @@ var _kick_after := {}
 func _ready() -> void:
 	if Settings.arg("profile") != "":
 		campaign_path = "user://campaign_%s.json" % Settings.arg("profile").validate_filename()
+	elif Settings.part2 and not OS.has_feature("part2"):
+		campaign_path = "user://campaign_p2.json"   # (--part2 in the editor shares Part 1's folder: keep off its save)
 	status.connect(func(t: String) -> void: last_status = t)
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
@@ -58,7 +61,16 @@ func my_id() -> int:
 # ------------------------------------------------------------ host / join / leave
 ## --port=N runs a test copy beside a real game that is already hosting on this Mac.
 func game_port() -> int:
-	return int(Settings.arg("port", str(GAME_PORT)))
+	return int(Settings.arg("port", str(GAME_PORT + (PART2_PORTS if Settings.part2 else 0))))
+
+
+func discovery_port() -> int:
+	return DISCOVERY_PORT + (PART2_PORTS if Settings.part2 else 0)
+
+
+## The network tag: Cryptid Forest 2 only lists and joins Cryptid Forest 2 games.
+func tag() -> String:
+	return TAG + ("-2" if Settings.part2 else "")
 
 
 ## `alone`: the Play button. Nobody else is coming, so the camp isn't announced on the network, and if
@@ -148,13 +160,13 @@ func player_name(id: int) -> String:
 func _on_connected() -> void:
 	_connecting = 0.0
 	status.emit("Connected. Joining camp...")
-	_register.rpc_id(1, Profile.summary(), TAG, GameData.GAME_VERSION)
+	_register.rpc_id(1, Profile.summary(), tag(), GameData.GAME_VERSION)
 
 
 func _on_connection_failed() -> void:
 	_connecting = 0.0
 	leave(false)
-	status.emit("Couldn't reach that game. Check the address, and that you're on the same Wi-Fi.")
+	status.emit("Couldn't reach that game. Check the address, that you're on the same Wi-Fi, and that you both have the same game (Cryptid Forest or Cryptid Forest 2).")
 
 
 func _on_server_disconnected() -> void:
@@ -185,8 +197,8 @@ func _register(summary: Dictionary, tag: String, version: String) -> void:
 	if not multiplayer.is_server():
 		return
 	var id := multiplayer.get_remote_sender_id()
-	if tag != TAG or version != GameData.GAME_VERSION:
-		_reject(id, "That game is a different version. Put the newest Cryptid Forest on both computers (see INSTALL.md).")
+	if tag != tag() or version != GameData.GAME_VERSION:
+		_reject(id, "That game is a different version. Put the newest %s on both computers (see INSTALL.md)." % Settings.game_name())
 		return
 	if players.size() >= GameData.MAX_PLAYERS:
 		_reject(id, "That camp is full (%d players)." % GameData.MAX_PLAYERS)
@@ -253,6 +265,8 @@ func new_campaign() -> Dictionary:
 	var seed_value := randi() % 1000000
 	if Settings.has_arg("seed"):
 		seed_value = int(Settings.arg("seed"))
+	if Settings.part2:
+		return part2_campaign(seed_value)
 	return {"seed": seed_value, "day": 1, "hour": 16.0, "chapter": 0, "progress": {}, "flags": {}, "beacons": [],
 		"difficulty": "normal"}
 
@@ -309,11 +323,16 @@ func start_game() -> void:
 	_load_game.rpc(campaign)
 
 
-## Host only: the Part 2 preview. A throwaway copy like a chapter replay (the main save is never touched): the
-## last chapter, a morning, everyone from Hollow Creek at the station (Earl too), and everyone starts in the big
-## tunnel by the Deep Line's cage lift.
-func start_deep() -> void:
-	start_chapter(9, {"hour": 9.0, "start_at": "deep"})
+## Cryptid Forest 2's own campaign (saved in its own folder): Hollow Creek's story all done up to the last
+## train, a morning, everyone from town waiting at the station (Earl too), and everyone starting in the big
+## tunnel by the Deep Line's cage lift. Earl asks you to look for Wade.
+func part2_campaign(seed_value: int) -> Dictionary:
+	var done := {}
+	for ci in range(9):
+		for o in Story.CHAPTERS[ci]["objectives"]:
+			done[str(o["id"])] = true
+	return {"seed": seed_value, "day": 5, "hour": 9.0, "chapter": 9, "progress": done, "flags": {"truce": true},
+		"beacons": [true, true, true], "difficulty": "easy", "start_at": "deep", "part": 2}
 
 
 ## Host only: replay one chapter. It's a throwaway copy of the world: the main campaign isn't touched.
@@ -370,7 +389,7 @@ func show_loading() -> void:
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.add_theme_font_size_override("font_size", 40)
 		l.add_theme_color_override("font_color", Color(0.95, 0.75, 0.4))
-		l.text = "Loading Hollow Creek...\n\nBuilding the woods. The first time can take a minute."
+		l.text = ("Loading the Deep Line..." if Settings.part2 else "Loading Hollow Creek...") + "\n\nBuilding the woods. The first time can take a minute."
 		_loading.add_child(l)
 		add_child(_loading)
 	_loading.visible = true
@@ -421,7 +440,7 @@ func start_listening() -> bool:
 	if _listener:
 		return true
 	_listener = PacketPeerUDP.new()
-	if _listener.bind(DISCOVERY_PORT) != OK:
+	if _listener.bind(discovery_port()) != OK:
 		_listener = null
 		return false
 	return true
@@ -469,12 +488,12 @@ func _process(delta: float) -> void:
 		_bcast_t -= delta
 		if _bcast_t <= 0.0:
 			_bcast_t = 1.0
-			var info := {"tag": TAG, "v": GameData.GAME_VERSION, "s": _session, "host": player_name(1),
+			var info := {"tag": tag(), "v": GameData.GAME_VERSION, "s": _session, "host": player_name(1),
 				"players": players.size(), "max": GameData.MAX_PLAYERS, "day": int(campaign.get("day", 1)),
 				"in_game": in_game}
 			var bytes := JSON.stringify(info).to_utf8_buffer()
 			for target in _broadcast_targets():
-				_sender.set_dest_address(target, DISCOVERY_PORT)
+				_sender.set_dest_address(target, discovery_port())
 				_sender.put_packet(bytes)
 	if _listener:
 		var changed := false
@@ -482,7 +501,7 @@ func _process(delta: float) -> void:
 			var pkt := _listener.get_packet()
 			var ip := _listener.get_packet_ip()
 			var d = JSON.parse_string(pkt.get_string_from_utf8())
-			if typeof(d) != TYPE_DICTIONARY or d.get("tag") != TAG:
+			if typeof(d) != TYPE_DICTIONARY or d.get("tag") != tag():
 				continue
 			var sid := str(d.get("s", ip))
 			var prev: Dictionary = found_hosts.get(sid, {})

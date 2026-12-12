@@ -25,7 +25,7 @@ extends RefCounted
 ## Dialogue node: {speaker, text, text_easy, choices:[{text, next, do:[...], if:"cond"}], next, do}
 ## Actions: obj:<goal>  give:<item>:<n>:<goal>  get:<item>:<n> (only if you have none)  gift:<item>:<n> (always)
 ##          shop:<id>  xp:<n>  flag:<name>
-## Conditions (joined with "&"): ch=N  ch>=N  ch<N  has:item  done:goal  !done:goal  flag:name  easy
+## Conditions (joined with "&"): ch=N  ch>=N  ch<N  has:item  done:goal  !done:goal  flag:name  easy  p2 (Cryptid Forest 2)
 
 const NPCS := {
 	"sheriff": {"name": "Sheriff Ada Calloway", "color": Color(0.85, 0.7, 0.4), "role": "County Sheriff"},
@@ -187,6 +187,7 @@ const CHAPTERS := [
 # Which conversation an NPC starts with, first match wins.
 const ENTRIES := {
 	"sheriff": [
+		["p2", "sheriff_p2"],
 		["ch=0&!done:talk_sheriff", "sheriff_intro"],
 		["ch=0", "sheriff_ch0_idle"],
 		["ch=1&has:journal", "sheriff_journal"],
@@ -210,6 +211,7 @@ const ENTRIES := {
 		["", "mae_default"],
 	],
 	"hank": [
+		["p2", "hank_p2"],
 		["!done:visit_hank", "hank_intro"],
 		["ch=9&has:lunchbox", "hank_lunchbox"],
 		["ch=9", "hank_station"],
@@ -219,6 +221,7 @@ const ENTRIES := {
 		["ch=2&!done:talk_silas", "silas_intro"],
 		["ch=2&!done:hunt_deer&has:hide_deer", "silas_hide"],
 		["flag:witch_skin&!flag:witch_free", "silas_skin"],
+		["p2", "silas_p2"],
 		["ch<2", "silas_early"],
 		["ch=2&!done:hunt_deer", "silas_waiting"],
 		["ch=2", "silas_night"],
@@ -232,6 +235,7 @@ const ENTRIES := {
 		["", "silas_lore"],
 	],
 	"jo": [
+		["p2", "jo_p2"],
 		["ch=4&!done:help_jo&easy", "jo_story"],
 		["ch=4&!done:help_jo&has:bandage", "jo_bandage"],
 		["ch=4&!done:help_jo&has:medkit", "jo_medkit"],
@@ -241,8 +245,11 @@ const ENTRIES := {
 		["", "jo_town"],
 	],
 	"earl": [
+		["p2&flag:wade_cap&!flag:earl_told", "earl_wade_p2"],
+		["p2&flag:earl_told", "earl_p2_after"],
 		["flag:wade_cap&!flag:earl_told&done:talk_earl", "earl_wade"],   # (after he's told you who Wade is)
 		["flag:earl_told&ch>=9", "earl_go_hope"],
+		["p2&!flag:wade_cap", "earl_p2"],
 		["ch=5&!done:talk_earl", "earl_intro"],
 		["ch=5", "earl_engine"],
 		["ch=6", "earl_mine"],
@@ -532,6 +539,25 @@ const NODES := {
 		"text": "(Earl stares at the orange cap.) That's Wade's. He's ALIVE? Down under the mountain, with the little ones? (He grips your arm.) First we get everybody home. Then I'm coming back for him, every day, till I find him."},
 	"earl_go_hope": {"speaker": "earl",
 		"text": "A real steam train. Wade's going to love this. (He pats the orange cap in his pocket.) First we get everybody home. Then I'm coming back for him."},
+	# ---------- Cryptid Forest 2: the Deep Line
+	"earl_p2": {"speaker": "earl",
+		"text": "Number 9 can wait. Listen. At night I hear knocking from under the mountain, and once... I'd swear it was Wade, calling my name for real. There's an old cage lift in the big tunnel past the station. The Deep Line. Find him. Please. Take a good light.",
+		"choices": [{"text": "We'll find him, Earl.", "next": ""}, {"text": "Where's the big tunnel?", "next": "earl_p2_where"}]},
+	"earl_wade_p2": {"speaker": "earl", "do": ["flag:earl_told"],
+		"text": "(Earl turns the orange cap over in his hands.) That's Wade's. You found it down there? On an iron gate, going on toward Cinder Gap? (He laughs, and wipes his eyes.) He's ALIVE. Thank you. Thank you. Now we know where to look."},
+	"earl_p2_after": {"speaker": "earl",
+		"text": "Cinder Gap. Four miles of dark tunnel past that gate. (He pats the cap in his pocket.) We'll need the old train for that. Rest up. We're going after him."},
+	"earl_p2_where": {"speaker": "earl",
+		"text": "Follow the railroad past the water tower, all the way up the valley to where it goes into the mountain. Look for a little red lamp inside. Press E in the cage."},
+	"sheriff_p2": {"speaker": "sheriff",
+		"text": "Earl thinks his friend Wade might still be alive, down that old cage lift in the big tunnel. The train can wait a day. Take lights, stay together, and come back safe."},
+	"hank_p2": {"speaker": "hank",
+		"text": "Down the Deep Line? Take bullets. And a light. Mostly a light.",
+		"choices": [{"text": "Let's do business.", "do": ["shop:gun_store"]}, {"text": "Thanks, Hank.", "next": ""}]},
+	"silas_p2": {"speaker": "silas",
+		"text": "The Deep Line. The mine down there caught fire in '79. Everybody got out, but nobody's ridden that lift since. Mind the bad air, child. And if a light comes at you in the dark, it isn't always what it looks like. Iron, child. Stay near the iron."},
+	"jo_p2": {"speaker": "jo",
+		"text": "Under the mountain? I'd fly you over it if I still had a helicopter. Keep your light on, and stay together."},
 	"earl_go": {"speaker": "earl",
 		"text": "Wade would've loved this. A real steam train. (He wipes his eyes.) Let's go."},
 
@@ -640,6 +666,8 @@ static func check(cond: String, ctx: Dictionary) -> bool:
 			ok = flags.has(p.substr(5))
 		elif p == "easy":
 			ok = bool(ctx.get("easy", false))
+		elif p == "p2":
+			ok = bool(ctx.get("part2", false))
 		if neg:
 			ok = not ok
 		if not ok:

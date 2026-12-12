@@ -645,6 +645,16 @@ The user: "a part two... the train can go somewhere, and maybe we can have more 
 flashlight and searching and different monsters". Then: "check to see if there's any holes in the story,
 especially from the last one, so the sequels match... new weapons and things like that, new abilities."
 
+#### Two games (v0.12, 2026-12-12, the user: "Make Cryptid Forest 2")
+The same code builds two apps: **Cryptid Forest** and **Cryptid Forest 2** (export preset "macOS Part 2", custom
+feature `part2`, `Settings.part2`; project.godot overrides its name and icon, so it has its own save folder).
+Cryptid Forest 2 has its own network games (tag and ports), starts its own campaign at the end of Hollow Creek's
+story (everyone waiting at the station, a morning) by the cage lift, shows the Deep Line's own goal list and
+NEXT, and has no train whistle. Earl asks you to find Wade; the Sheriff, Hank, Silas and Jo have Deep Line lines.
+On its first start it copies the character from Cryptid Forest's folder (read only). Part 1 lost the "Part 2
+preview" button; its cage lift stays as a side quest that leads into the sequel. Shared code means every fix and
+graphics improvement reaches both games. Next chapters of Cryptid Forest 2 come from the Part Two plan above.
+
 #### Built so far: the v0.11 "Part 2 preview" (2026-12-12, the user: "Build the tunnel slice")
 scripts/game/deep.gd. The **Part 2 preview** button in the camp starts a throwaway copy (like a chapter replay:
 the main save is never touched) on a morning in the last chapter, by the cage lift in the big tunnel. The lift is

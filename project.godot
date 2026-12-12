@@ -10,6 +10,8 @@ config/description="Co-op survival horror over the local network. Light the beac
 run/main_scene="res://scenes/menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
+config/name.part2="Cryptid Forest 2"
+config/icon.part2="res://icon2.svg"
 
 [autoload]
 

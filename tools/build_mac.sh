@@ -1,18 +1,15 @@
 #!/bin/zsh
-# Build the double-clickable macOS app (universal: Apple Silicon + Intel, ad-hoc signed)
-# and a zip of it for GitHub Releases / AirDrop.
+# Build the two double-clickable macOS apps, Cryptid Forest and Cryptid Forest 2 (universal: Apple Silicon +
+# Intel, ad-hoc signed), and a zip of each for GitHub Releases / AirDrop.
 #
 #   tools/build_mac.sh
 #
 # Needs Godot 4.7.2 (brew install --cask godot) and its export templates in
 # ~/Library/Application Support/Godot/export_templates/4.7.2.stable/ (at least macos.zip and version.txt).
-# Output: builds/Cryptid Forest.app and builds/CryptidForest-mac.zip
+# Output: builds/Cryptid Forest.app, builds/Cryptid Forest 2.app, builds/CryptidForest-mac.zip, builds/CryptidForest2-mac.zip
 set -euo pipefail
 
 PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="Cryptid Forest"
-APP="$PROJECT/builds/$APP_NAME.app"
-ZIP="$PROJECT/builds/CryptidForest-mac.zip"
 
 GODOT="$(command -v godot || true)"
 if [[ -z "$GODOT" && -x "/Applications/Godot.app/Contents/MacOS/Godot" ]]; then
@@ -36,24 +33,35 @@ echo "Using $("$GODOT" --version) at $GODOT"
 mkdir -p "$PROJECT/builds"
 # Keep Godot from scanning previous builds as project files.
 touch "$PROJECT/builds/.gdignore"
-rm -rf "$APP" "$ZIP"
 
 echo "==> Importing assets"
 "$GODOT" --headless --path "$PROJECT" --import
 
-echo "==> Exporting $APP_NAME.app"
-"$GODOT" --headless --path "$PROJECT" --export-release "macOS" "$APP"
+# Two games from the same code: Cryptid Forest, and Cryptid Forest 2 (the "part2" export feature: its own
+# name, icon, saves and network games). Each: preset name, app name, zip name.
+for spec in "macOS|Cryptid Forest|CryptidForest-mac.zip" "macOS Part 2|Cryptid Forest 2|CryptidForest2-mac.zip"; do
+  PRESET="${spec%%|*}"
+  rest="${spec#*|}"
+  APP_NAME="${rest%%|*}"
+  ZIP="$PROJECT/builds/${rest#*|}"
+  APP="$PROJECT/builds/$APP_NAME.app"
+  rm -rf "$APP" "$ZIP"
 
-if [[ ! -x "$APP/Contents/MacOS/$APP_NAME" ]]; then
-  echo "Export failed: $APP/Contents/MacOS/$APP_NAME is missing" >&2
-  exit 1
-fi
+  echo "==> Exporting $APP_NAME.app"
+  "$GODOT" --headless --path "$PROJECT" --export-release "$PRESET" "$APP"
 
-echo "==> Zipping"
-ditto -c -k --keepParent "$APP" "$ZIP"
+  if [[ ! -x "$APP/Contents/MacOS/$APP_NAME" ]]; then
+    echo "Export failed: $APP/Contents/MacOS/$APP_NAME is missing" >&2
+    ls "$APP/Contents/MacOS" >&2 || true
+    exit 1
+  fi
 
-echo
-echo "App: $APP ($(du -sh "$APP" | cut -f1))"
-echo "Zip: $ZIP ($(du -h "$ZIP" | cut -f1))"
-lipo -info "$APP/Contents/MacOS/$APP_NAME"
-codesign -dv "$APP" 2>&1 | grep -E '^(Identifier|Format|Signature)='
+  echo "==> Zipping"
+  ditto -c -k --keepParent "$APP" "$ZIP"
+
+  echo
+  echo "App: $APP ($(du -sh "$APP" | cut -f1))"
+  echo "Zip: $ZIP ($(du -h "$ZIP" | cut -f1))"
+  lipo -info "$APP/Contents/MacOS/$APP_NAME"
+  codesign -dv "$APP" 2>&1 | grep -E '^(Identifier|Format|Signature)='
+done
