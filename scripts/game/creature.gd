@@ -142,6 +142,7 @@ var _rear_a := 0.0    # how far the white doe has risen on her back legs (radian
 var river_v := INF    # the Grafton Monster: the stretch of river it keeps to (its distance along the valley)
 var heard_t := -100.0 # the Grafton Monster: game.now when it last heard someone (it can't see)
 var _gf_charged := -100.0   # when it last started a charge
+var deep_born := false      # spawned down in the Deep Line (set by Game._spawn_c): only these use its floor and rules
 
 
 func setup(id: int, kind: String, g: Game, hp_mult: float) -> void:
@@ -349,7 +350,7 @@ func _ai(delta: float) -> void:
 		_set_form(not _crone)
 		_event("change")
 	# daylight burns the night creatures off: keep running from people until out of sight and despawned
-	if bool(cfg.get("night_only", false)) and game.daylight > 0.55 and state != FLEE:
+	if bool(cfg.get("night_only", false)) and game.daylight > 0.55 and state != FLEE and not World.is_deep(global_position):
 		if not leaving:
 			leaving = true
 			game.despawn_later(self)
@@ -424,6 +425,15 @@ func _start_flee(from: Vector3, duration: float) -> void:
 	if away.length() < 0.1:
 		away = Vector3(randf() - 0.5, 0, randf() - 0.5)
 	goal = global_position + away.normalized() * 28.0
+	var dp = game.world.deep
+	if dp and World.is_deep(global_position):
+		# down in the Deep Line "straight away" is usually into the rock: out of the lamp room, or somewhere further off
+		if dp.in_safe(global_position, 3.0):
+			goal = dp.safe_exit(global_position)
+		else:
+			var fp: Vector3 = dp.flee_point(global_position, from)
+			if fp != Vector3.INF:
+				goal = fp
 	if type == "deer" or type == "squirrel":
 		_event("bolt")
 
@@ -473,7 +483,7 @@ func _think_predator() -> void:
 	var d := p.global_position.distance_to(global_position) if p else INF
 	if state == CHASE or state == ATTACK:
 		var tp := _target()
-		if tp == null or not tp.alive() or tp.in_building or st > 18.0 or tp.global_position.distance_to(global_position) > float(cfg["aggro"]) * 3.0:
+		if tp == null or not tp.alive() or tp.in_building or _in_lamp_room(tp) or st > 18.0 or tp.global_position.distance_to(global_position) > float(cfg["aggro"]) * 3.0:
 			_set_state(WANDER, randf_range(5.0, 10.0))
 		return
 	var aggro := float(cfg["aggro"])
@@ -483,7 +493,7 @@ func _think_predator() -> void:
 			aggro *= 0.6
 		if p.sprinting:
 			aggro *= 1.3
-	if p and d < aggro and not p.in_building:
+	if p and d < aggro and not p.in_building and not _in_lamp_room(p):
 		target_id = p.peer_id
 		_set_state(CHASE, 18.0)
 		_event("roar" if type == "bear" else ("growl" if type == "coyote" else "hiss"))
@@ -507,6 +517,13 @@ func _think_pack() -> void:
 			_wander_tick(10.0, 30.0)
 		return
 	target_id = p.peer_id
+	# down in the Deep Line the dancing lights can't cross cold iron: whoever stands on the rails, they only circle
+	if _iron_safe(p):
+		if state != STALK:
+			_set_state(STALK, randf_range(3.0, 6.0))
+			if randf() < 0.5:
+				_event("chime")
+		return
 	if p.in_building:
 		var b := game.world.building_at(p.global_position + Vector3.UP * 0.5)
 		if b:
@@ -525,6 +542,16 @@ func _think_pack() -> void:
 		_set_state(CHASE, 25.0)
 		if group == "small_monster":
 			_event("cackle")
+
+
+## Someone in the Deep Line's lit lamp room: like someone indoors up top, the animals leave them be.
+func _in_lamp_room(p: Player) -> bool:
+	return game.world.deep != null and game.world.deep.in_safe(p.global_position, 1.0)
+
+
+## A dancing light's target standing on the iron rails down in the Deep Line: it can't touch them.
+func _iron_safe(p: Player) -> bool:
+	return group == "swarm" and p != null and game.world.deep != null and game.world.deep.on_iron(p.global_position)
 
 
 ## Night prowlers walk to the edge of town toward the player they were sent after. Once that player
@@ -696,7 +723,8 @@ func _roam() -> void:
 		relocate_cd = 40.0
 		var behind := p.global_position - p.look_dir() * 38.0
 		var rp := game.world.random_point(behind, 0.0, 8.0)
-		if rp != Vector3.INF and game.nearest_player(rp, true).global_position.distance_to(rp) > 25.0:
+		var rnp := game.nearest_player(rp, true) if rp != Vector3.INF else null
+		if rnp and rnp.global_position.distance_to(rp) > 25.0:
 			global_position = rp
 			return
 	var around := game.world.random_point(p.global_position, 22.0, 45.0)
@@ -778,7 +806,9 @@ func _act(delta: float) -> void:
 					last_known = goal
 				var d := _reach_dist(tp.global_position)
 				# (the blind Grafton Monster only swings at someone it heard a moment ago: keep still and it misses you)
-				if d < float(cfg["attack_range"]) and atk_cd <= 0.0 and not tp.in_building and (type != "grafton" or game.now - heard_t < 0.8):
+				if _iron_safe(tp):
+					_set_state(STALK, 4.0)
+				elif d < float(cfg["attack_range"]) and atk_cd <= 0.0 and not tp.in_building and (type != "grafton" or game.now - heard_t < 0.8):
 					_set_state(ATTACK, 0.45)
 					pose = POSE_ATTACK
 					pose_t = 0.5
@@ -792,7 +822,7 @@ func _act(delta: float) -> void:
 				goal = tp.global_position
 			if st >= 0.35 and atk_cd <= 0.0:
 				atk_cd = float(cfg["attack_cd"])
-				if tp and tp.alive() and not tp.in_building and _reach_dist(tp.global_position) < float(cfg["attack_range"]) + 0.9:
+				if tp and tp.alive() and not tp.in_building and not _iron_safe(tp) and _reach_dist(tp.global_position) < float(cfg["attack_range"]) + 0.9:
 					game.damage_player(target_id, float(cfg["damage"]) * game.difficulty, global_position, float(cfg.get("knockback", 0.0)))
 				if group == "witch":
 					_vanish()
@@ -814,7 +844,7 @@ func _act(delta: float) -> void:
 	# swarms keep circling at a distance while they lure
 	if group == "swarm" and state == STALK and tp:
 		var ang2 := t * 0.6 + cid
-		goal = tp.global_position + Vector3(cos(ang2), 0, sin(ang2)) * 11.0
+		goal = tp.global_position + Vector3(cos(ang2), 0, sin(ang2)) * (4.5 if _iron_safe(tp) else 11.0)
 	if sound_cd <= 0.0:
 		sound_cd = randf_range(12.0, 30.0)
 		if group == "stalker" and (state == STALK or state == WANDER) and randf() < 0.6:
@@ -1004,8 +1034,8 @@ func _move(delta: float) -> void:
 	velocity.x = hv.x
 	velocity.z = hv.z
 	if flying:
-		var ground := game.world.terrain.sample(global_position.x, global_position.z)
-		var want_y := maxf(ground, Terrain.WATER) + 1.4 + sin(t * 1.7 + cid) * 0.4
+		var ground := _floor_y()
+		var want_y := (ground if deep_born else maxf(ground, Terrain.WATER)) + 1.4 + sin(t * 1.7 + cid) * 0.4
 		velocity.y = (want_y - global_position.y) * 3.0
 	elif is_on_floor():
 		velocity.y = -0.5
@@ -1013,10 +1043,16 @@ func _move(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 	move_and_slide()
 	# slipped through the ground somehow (a robot run once lost a Tailypo 7 km down): back on top of it
-	var floor_y := game.world.terrain.sample(global_position.x, global_position.z)
+	var floor_y := _floor_y()
 	if global_position.y < floor_y - 4.0:
 		global_position.y = floor_y + 0.5
 		velocity = Vector3.ZERO
+	if deep_born and game.world.deep:
+		if group == "swarm":   # the dancing lights never come near the iron rails
+			global_position = game.world.deep.keep_off_iron(global_position)
+		if not game.world.deep.contains(global_position):   # (slipped out through a wall somehow: back inside)
+			global_position = game.world.deep.nearest_open(global_position)
+			velocity = Vector3.ZERO
 	if game.ride_on:   # the rolling train isn't solid: don't let it hide under (or in) the cars
 		var out: Vector3 = game.world.off_train(global_position, float(cfg["radius"]))
 		if out != global_position:
@@ -1036,6 +1072,12 @@ func _move(delta: float) -> void:
 				goal = global_position + (goal - global_position).rotated(Vector3.UP, sgn * 1.2)
 		stuck_t = 0.0
 		last_pos = global_position
+
+
+## The floor under this creature: the Deep Line's for one born down there, the ground for everyone else (so
+## one that somehow fell through the valley floor is put back on top, never into the tunnels).
+func _floor_y() -> float:
+	return World.DEEP_Y if deep_born else game.world.terrain.sample(global_position.x, global_position.z)
 
 
 func _avoid(dir: Vector3) -> Vector3:
@@ -1219,7 +1261,7 @@ func _dead_tick(delta: float) -> void:
 
 ## Lying somewhere nobody can stand: well above the ground and not on a building's floor.
 func _out_of_reach() -> bool:
-	var above := global_position.y - game.world.terrain.sample(global_position.x, global_position.z)
+	var above := global_position.y - game.world.ground_y(global_position)
 	if above < 1.5:
 		return false
 	var b: Building = game.world.building_at(global_position + Vector3.UP * 0.5)
@@ -1291,7 +1333,7 @@ func ignite(secs: float, by: int) -> void:
 	if state == DEAD or not multiplayer.is_server():
 		return
 	# ground fires test flat distance: a high flyer passing over burning brush doesn't catch
-	if by == 0 and flying and global_position.y - game.world.terrain.sample(global_position.x, global_position.z) > 3.0:
+	if by == 0 and flying and global_position.y - game.world.ground_y(global_position) > 3.0:
 		return
 	var was := burn_t > 0.0
 	burn_t = maxf(burn_t, secs * (1.5 if type == "wendigo" else 1.0))
@@ -1355,6 +1397,9 @@ func on_event(ev: String, data: Variant) -> void:
 			match type:
 				"bear", "bigfoot": Sfx.play_at("roar", pos, 2.0, randf_range(1.3, 1.5) if type == "bear" else 1.0, 60.0)
 				"bobcat": Sfx.play_at("hiss", pos, 0.0, 1.2, 30.0)
+				"bladenboro":
+					Sfx.play_at("hiss", pos, 3.0, 0.75, 40.0)
+					Sfx.play_at("growl", pos, 0.0, 1.1, 40.0)
 				"coyote": Sfx.play_at("growl", pos, -3.0, 1.6, 30.0)
 				"chupacabra":
 					Sfx.play_at("hiss", pos, 3.0, 0.7, 40.0)
@@ -1376,7 +1421,7 @@ func on_event(ev: String, data: Variant) -> void:
 					Sfx.play_at("grey_warble", pos, 2.0, 1.9, 60.0)
 					Sfx.play_at("shriek", pos, -4.0, 2.1, 50.0)
 				_:
-					var pitch := {"wendigo": 0.8, "bigfoot": 0.5, "dwarf": 1.3, "bobcat": 1.6, "bear": 0.45, "coyote": 2.0, "chupacabra": 1.35}
+					var pitch := {"wendigo": 0.8, "bigfoot": 0.5, "dwarf": 1.3, "bobcat": 1.6, "bear": 0.45, "coyote": 2.0, "chupacabra": 1.35, "bladenboro": 1.15}
 					Sfx.play_at("shriek", pos, 2.0, float(pitch.get(type, 1.0)), 90.0)
 		"howl":
 			if type == "coyote":   # yips and a thin, high howl
@@ -1510,7 +1555,7 @@ func on_event(ev: String, data: Variant) -> void:
 				Mats.gore(game, pos, Vector3.ZERO, clampf(float(cfg["height"]), 0.8, 2.6), blood_color())
 				var at := global_position + Vector3.UP * 0.2
 				if flying or type == "mothman":   # killed in the air: the stain goes on the ground below
-					at.y = game.world.terrain.sample(at.x, at.z) + 0.2
+					at.y = game.world.ground_y(at) + 0.2
 				if Settings.blood:
 					Mats.decal(game, at, Vector3.UP, clampf(float(cfg["height"]) * 1.2, 1.0, 3.2), blood_color(), 900.0, true)
 		"ignite":

@@ -640,6 +640,216 @@ Later: a longer repair quest, monsters climbing onto the cars, shovelling coal d
 ### Milestone 5 — "Last Train Out" (first version done in Update 1.5)
 Later: the arrival in the city as a scene, an epilogue for each rescued character.
 
+### Part Two — "The Deep Line" (proposed 2026-12-12; a first slice built as the v0.11 preview)
+The user: "a part two... the train can go somewhere, and maybe we can have more like scary tunnels and
+flashlight and searching and different monsters". Then: "check to see if there's any holes in the story,
+especially from the last one, so the sequels match... new weapons and things like that, new abilities."
+
+#### Built so far: the v0.11 "Part 2 preview" (2026-12-12, the user: "Build the tunnel slice")
+scripts/game/deep.gd. The **Part 2 preview** button in the camp starts a throwaway copy (like a chapter replay:
+the main save is never touched) on a morning in the last chapter, by the cage lift in the big tunnel. The lift is
+also there in every normal game, so the kids can find it themselves (Silas tells of it).
+- The level: 48 m down (World.DEEP_Y), below the lowest ground in any world, built in code from boxes joined by
+  doorways (no world.rng: the forest doesn't move). The old railway with brick lining and rails, the lamp room,
+  a junction, a gas stretch, a big cavern (the No. 2 switchyard), the north tunnel to an iron gate, and timbered
+  mine galleries looping round through a lunch room and a caved-in spur. Anything below World.DEEP_TOP is "down
+  there": up top and down there are separate (monsters only hunt players on their own level, shots aren't heard
+  through the rock, no rain, wind or day music).
+- Pitch dark (only your light, the lamp room's lamp and things that glow; a little more on Easy). The lamp keeps
+  monsters out of the lamp room, like the lit town. "I'm stuck!" down there takes you back to the lamp room.
+- Lamp room: a miner's headlamp (wider beam, batteries last twice as long) and spare batteries, Pip the canary
+  (somebody's been feeding Pip... the little ones?), chalk (X draws a glowing arrow on the ground, everyone sees
+  it, friends who join later too), the old railroad phone (three knocks down the line).
+- Gas: Pip goes quiet, no torch, flares or molotovs, coughing and damage after 12 s (18 s on Easy).
+- The Beast of Bladenboro: a big black cat, its eyes glowing in the dark; light in its eyes drives it off; it
+  leaves the lamp room alone.
+- The dancing lights copy a train lamp coming down the north tunnel, then burst into wisps; they can't cross
+  the iron rails, so standing on them keeps you safe.
+- Wade's trail: his note in a locker in the lunch room ("Something called me in Earl's voice... the little
+  ones' knocking led me down here... I'm going on with them toward Cinder Gap"), and his orange cap on the iron
+  gate, where two bars are bent apart, with a W scratched beside it. Earl reacts ("I'm coming back for him"),
+  and the ending no longer lists Wade as only remembered.
+- Tests: `--playthrough --pt-deep` (32 checks with real key presses: the lift both ways, the dark, every
+  pickup, chalk, real walks up the line and back through the galleries, the gas, the lamp, the Beast, the iron,
+  the fake light, "I'm stuck!"), on every difficulty, several seeds and over LAN (the follower sees the dark
+  and the chalk). An independent review found and fixed: goggles refused "too bright" underground by day,
+  surface creatures that fell through the ground being rescued into the tunnels, gunshots heard through the
+  rock, chalk not shown to late joiners, the wheel sticking on the torch in the gas, the headlamp's brightness
+  being overwritten, the preview dropping kids far from town in their real save, a lit room's Beast camping at
+  the door, and story holes (how Wade got past the gate, why he wrote "light's nearly gone" in a room full of
+  lamps, Earl still mourning him).
+- A second round (the user: "use subagents to challenge the story itself and other design"): a story editor
+  and a kid-playtest designer. Fixed: Silas now tells of the lift in chapter 5 (his tall tales were never heard
+  during play); nobody died in the '79 fire; the hungry one no longer "knocks" (the knocks prove it's Wade);
+  Wade's note says why he didn't ride back up (it calls down the shaft in Earl's voice every night); Earl
+  introduces himself before reacting to the cap, and stops mourning Wade once he knows; the ending counts the
+  note too; "Part 2 preview" and "To be continued" only in the preview (in a normal game it's a side quest that
+  ends "Maybe one day you'll follow him"); the purple light leads to the cage (preview), the headlamp, Pip,
+  the cap, then to Earl; the note and the cap stay on screen long enough to read; Pip "stopped singing (Pip is
+  okay)"; a first-sighting hint for the Beast ("shine your light right in its eyes"); blacking out down there
+  wakes you in the lamp room; the battery message points to the lamp room's shelf; "walk along the rails"; the
+  Beast waits 3 minutes after a kill and its pelt sells for $90 (no money farm); a clearer gallery sign; "(That's
+  for Part Two!)" at the gate.
+
+#### What Part 1 leaves open (checked against scripts/data/story.gd)
+- **Wade** walked off after a voice that sounded like Earl, and the ending lists him as "remembered".
+  Part Two saves him.
+- **Danny Pruitt** followed the dancing lights in 1979. His lunchbox turned up deep in the mine ("the little
+  ones kept this safe"), but nobody found Danny. Part Two's secret side quest.
+- **"The little ones were miners once. They dug too deep."** (Silas) Never explained. Part Two goes down
+  to where they dug.
+- **"Something is pushing the bears down off the hills."** (a Mae rumour) Never explained. Part Two: the
+  Sheepsquatch, driven over the mountain by Cinder Gap's smoke.
+- **"Forty years"** comes up three times: Danny (1979), Number 9 parked, no train at Big Laurel. Part Two
+  makes it one night in 1979: Cinder Gap's mine caught fire, the Deep Line was sealed, Number 9 was left at
+  Big Laurel, and Danny followed the lights. Finding out what happened that night is Part Two's mystery.
+  Never name the current year (it would break "forty years").
+- **Endings that differ:** the wendigo's heart is only melted if you threw fire at it on the ride
+  (`wendigo_burned`), and the witch, the Tailypo and Nell are optional. Part Two reads the finished Part 1
+  campaign when there is one. Without one (a new player, the other Mac), it assumes the full ending.
+  - If the wendigo wasn't burned: "It never followed you out of the mountains", and Part Two goes back
+    into them. It returns once, as a second chance to melt its heart.
+  - If Nell was freed, she comes along as the train's healer. If not, the witch stays in Hollow Creek.
+- **Holes in my first pitch, fixed below:**
+  - **The voice.** Part 1 teaches "never answer the voices" (Mae, Ben, Earl's own story), so a voice saying
+    "Earl?" would read as the hungry one's trick. The proof that it's really Wade: the knocks come from under
+    the mountain, where the hungry one never goes, and Wade says something only Earl knows. (Silas's night
+    warning no longer says the hungry one knocks.)
+  - **The radio.** Wade has no radio. Instead, the Deep Line's old railroad phone in the city depot rings
+    after forty years: Wade found a phone box down the line.
+  - **Why nobody took the Deep Line before.** Its railway branched off the main line in the mountain and caved
+    in after the fire in '79 (the "TO MAIN LINE (CLOSED)" rockfall in the preview). The miners' cage lift in the
+    big tunnel, with its little red lamp the knockers keep lit, is the only way down. Number 9 rolled straight
+    past it on the Part 1 ride.
+  - **The Mothman and a bridge.** Never put the Mothman on the trestle or near a bridge collapse. That would
+    echo the real Silver Bridge disaster (CRYPTIDS.md section 9). He only shows up as red eyes warning of
+    trouble, elsewhere.
+  - **The Snallygaster's moonshine vat.** Not for young kids. It comes to Number 9's whistle instead (it
+    answers whistles), and "it fell in a big old vat" stays as one of Silas's tall tales.
+  - **No fire in gas tunnels, but the dancing lights only fear fire.** The new counter is cold iron, from
+    folklore: lights can't cross iron. That means the rails, the miner's pick and rail spikes.
+  - **The Pope Lick goat-man** is a trestle legend, but real kids have died on that real trestle. Left out.
+  - **"Out to a new valley"** didn't take anyone home. The Deep Line loops through the mountain and
+    rejoins the main line near the city, so the ride ends at home.
+
+#### The story
+- **Why go back:** two openings, from the Part 1 save.
+  - If the kids found Wade's cap (the v0.11 preview), Earl knows Wade is alive. Weeks later he still rides the
+    cage lift down every evening, but he can't fit through the bent bars of the iron gate. Then the Deep Line's
+    old phone rings in the lamp room: three knocks, and "...Earl?"
+  - If not, the phone is the first news: three knocks along the rails at the city end of the line, then the
+    phone, "...Earl?"
+  - Either way the proof it's really Wade, not the hungry one copying voices: the knocks come from under the
+    mountain, and Wade says something only Earl knows (their hunting-camp joke). Ruth brings her granddad's
+    logbook: the Deep Line was Number 9's old run, to Cinder Gap, until 1979. Earl, Hank, Silas ("Me? On a
+    train? AGAIN?"), Mae and Jo take Number 9 back in.
+- **The train is the town:** Number 9 moves on each chapter. Parked with her lamps lit, she's the safe
+  place, like town in Part 1: monsters won't come aboard, and at night they gather at the edge of her light.
+  She has a bed in the caboose (the rest menu), a workbench, Hank's guns on the flatcar and Mae's supplies in
+  the boxcar. Rides between stops use the Part 1 ride.
+- **Places, down the line:** the big tunnel and the iron gate; the Deep Line tunnel; a broken wooden
+  trestle over a gorge; **Cinder Gap**, a dead company town where the coal has burned underground since 1979
+  (smoke from cracks, warm ground; made up, not Centralia); the deep mine under it; a flooded level with a
+  black, still lake; the knockers' hall; then the long way round and home.
+- **Chapters (about an hour each, each one a rescue or a mystery):**
+  1. **A Knock from the Mountain:** the knocks, the phone, the logbook. Coal up Number 9 in the city yard.
+  2. **The Long Dark:** the cage lift in the big tunnel down to the Deep Line (built: the v0.11 preview). A
+     train light comes the other way: it's the dancing lights, copying a lamp as Silas warned. The kids clear the
+     rockfall on the old branch so Number 9 can follow them down.
+  3. **The Trestle:** replace the missing planks over the gorge. The Snallygaster's screech sounds just like
+     a whistle: "That's the whistle we heard!"
+  4. **Cinder Gap:** search the houses, the company store and the school. Find more of Wade's carved "W"
+     marks and his hunting knife (his cap was on the iron gate). The Sheepsquatch is in the smoke.
+  5. **The Canary:** Pip sings in the good air. Down into the mine, where the knockers knock before a
+     cave-in.
+  6. **The Mine Map:** four torn pieces in the mine office. A 1979 newspaper: "the night the lights came up
+     out of the mine."
+  7. **The Still Water:** cross the flooded level past the Rawhead. The Grafton Monster walks the
+     underground river.
+  8. **Wade:** found in the knockers' hall, alive. He thinks he's been gone a few days, not weeks. Down
+     here, time runs slow (this foreshadows Danny, and Pip, who looks young after forty years).
+  9. **The Nest:** the Snallygaster's nest up in the tipple. Fit Number 9 with the searchlight and the steam
+     blast.
+  10. **Through the Mountain:** the big ride out through the deep tunnels with the Snallygaster after the
+      train. Shovel coal, blast steam, aim the searchlight.
+  11. **The End:** Wade and Earl on the footplate ("Wade would've loved this", from Part 1, now he does).
+      With Danny found too, the "Remembered" line is empty.
+- **Secret side quest, Danny's lights:** carry cold iron, follow the dancing lights deep under the mine,
+  and bring Danny home. **The user to choose:** Danny walks out still nine years old (fairy time; Wade's "one
+  night" sets it up), or grown up, a bearded man the knockers raised. Either way Hank gets his brother back.
+
+#### Monsters
+- **New:**
+  - **Snallygaster** (the big one): one-eyed and winged, its screech copies a train whistle. It made the
+    "whistle" from the mountain. Its eye is the head shot, and the searchlight dazzles it. Finale boss.
+    Use the creature, never the 1909 newspaper story.
+  - **Sheepsquatch:** white, shaggy, ram horns; hides in Cinder Gap's smoke. Wool on barbed wire warns it's
+    near. It charges in a straight line like a bull: step aside and it rams a tree and is dazed.
+  - **Beast of Bladenboro:** a black cat in the tunnels, only its eyes showing. Light in its eyes drives it
+    off.
+  - **Rawhead:** the old bogeyman of still, deep water. Its eyes show in your light just before it lunges
+    from the lake's edge. Stay off the edge, use the boat, and don't drink still water after dark.
+  - **Flatwoods visitor** (optional mid-boss): a tall one in the smoke, the greys' big cousin, breathing a
+    choking mist. A gas mask lets you push through to it.
+- **Back from Part 1:**
+  - the Hidebehind (perfect in long corridors)
+  - the Grafton Monster (sound carries further underground)
+  - the dancing lights (the fake train light; cold iron stops them)
+  - the knockers (friends who warn and guide)
+  - the Mothman (red eyes as a warning, never on a bridge)
+  - the wendigo (only if your Part 1 didn't burn it)
+  - Bigfoot in a cameo (he shoves a fallen tree off the track and watches the train go: "territorial, not
+    cruel")
+
+#### New weapons
+The number keys 1-9 are full and the kids know them. Each new weapon shares a number with the one it's
+like: press the number again to swap.
+- **Miner's pick (2, with the hatchet):** a heavy swing; digs through small rockfalls and coal seams
+  (coal for the train) and breaks boarded doors. Cold iron: the dancing lights scatter from it.
+- **Lever-action rifle (7, with the rifle):** seven quick shots, no scope; the gun for close tunnel fights.
+- **Crossbow (8, with the bow):** quiet and strong. **Glow bolts** stick in a wall and light the room with no
+  flame, so they're safe in gas. Pick the bolts back up.
+- **Flare gun (own key):** lights a whole cavern or the sky for a minute, and light-haters back off. It's
+  fire, so not in gas.
+- **Dynamite (own key):** clears rockfalls and blocked doors with a huge boom every monster hears. Not in
+  gas, and the knockers grumble about it.
+- **Number 9's steam blast:** a cord on the engine (Ruth's granddad's valve, from Part 1) blows steam out the
+  sides and knocks monsters off the cars.
+- **Number 9's searchlight:** aim it from the cab roof; it dazzles the Snallygaster and the Beast.
+
+#### New abilities and tools
+- **Headlamp:** light without using a hand, so two-handed guns and the pick work in the dark.
+- **Chalk arrows** (draw one on the wall, they glow) and **glow sticks** (throw for light without fire).
+- **Listen** (hold a key): nearby footsteps show as rings on screen. It's how you hear the Grafton Monster
+  and the Beast before you see them.
+- **Knock for the knockers** (after you help them): knock three times, and they knock back from the way
+  out.
+- **Pip the canary:** sings while the air is good. If Pip goes quiet, back out (no fire past that point).
+- **Crawl** through low gaps and vents, and a **rope and grapple** to climb up and down shafts.
+- **Mine carts** to ride, a **handcar** (two players pump it to scout a side line), and coal chutes to
+  slide down.
+- **Hand mirror:** look behind you without turning. It counts as looking, so the Hidebehind freezes.
+- **Gas mask** for the smoke and the Flatwoods mist.
+- **Shovel coal** on the ride for speed, and **throw switches** at junctions (choose the way).
+- **Two new skills:** Caver (crawl and climb faster, chalk glows longer, hear further) and Engineer (repairs
+  faster, a faster train, a stronger steam blast).
+
+#### Plant it in Part 1 (small text changes, if wanted)
+- A Silas rumour about the Deep Line.
+- Ruth: "Granddad drove Number 9 to Cinder Gap, till the fire in '79."
+- A dark iron gate glimpsed in the tunnel wall at the very end of the ride.
+- An ending line: "Somewhere under the mountain, something knocked three times."
+
+#### How to build it
+A second campaign in the same game, not a new project: Play > Part 1 / Part 2. It keeps the same LAN play,
+guns, creatures, HUD, story system and robot tests. Your level, skills, money and guns carry over (a starter
+kit if you never played Part 1).
+
+The big new piece is **underground spaces**. The ground is a height map, which can't have holes, so tunnels
+are built in code from pieces (straight, bend, fork, room, shaft, rockfall) as their own spaces, entered
+through portals. Build a small slice first, for the kids to try before the whole story: one tunnel stretch
+with the headlamp, chalk, Pip, cold iron and the Beast of Bladenboro.
+
 ## Tools and assets (free, open source, no account needed)
 
 - **Godot 4.7** – the engine (installed with Homebrew).

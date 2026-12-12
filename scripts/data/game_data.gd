@@ -4,9 +4,9 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.10.0"   # both computers need the same version to play together
+const GAME_VERSION := "0.11.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: the Hidebehind (it only moves when nobody is looking: watch each other's backs) and the Grafton Monster, a blind, headless thing by the river that hunts by sound."
+const WHATS_NEW := "New: a Part 2 preview! Take the cage lift in the big tunnel down to the Deep Line: a headlamp, Pip the canary, chalk arrows (X), gas, the Beast of Bladenboro, and Wade's trail."
 
 # Collision layers (bit values).
 const L_WORLD := 1
@@ -127,6 +127,14 @@ const ITEMS := {
 	"witch_skin": {"name": "The witch's white doe skin", "sell": 0, "quest": true},
 	"tailypo_tail": {"name": "The Tailypo's long tail", "sell": 0, "quest": true},
 	"claw_hidebehind": {"name": "Hidebehind's twig finger", "sell": 55, "trophy": true},
+	# the Deep Line (Part 2 preview)
+	"pelt_bladenboro": {"name": "Black cat pelt (the Beast of Bladenboro)", "sell": 90, "trophy": true},
+	"headlamp": {"name": "Miner's headlamp", "sell": 0,
+		"desc": "From the Deep Line's lamp room. Your flashlight is a headlamp now: a wider beam, and batteries last twice as long."},
+	"canary": {"name": "Pip the canary (in a cage)", "sell": 0,
+		"desc": "Pip sings while the air is good. If Pip goes quiet down the mine, the air is bad: no fire, and get out."},
+	"chalk": {"name": "Chalk", "sell": 0,
+		"desc": "Press X to draw a glowing arrow on the ground the way you're looking, so you can find your way back. Everyone sees it."},
 }
 
 # ---------------------------------------------------------------- shops
@@ -241,6 +249,11 @@ const CREATURES := {
 		"harass": ["window", "window", "roof", "window", "roof", "door"]},
 	# Perches high up as a sighting, or hunts: circles 8-14 m up, swoops, strikes and climbs away.
 	# walk = cruising flight speed, run = swoop speed. A flashlight held on it ~1.5 s drives it off for 8 s.
+	# The Beast of Bladenboro (North Carolina, 1953-54): a big, sleek black cat. Only down in the Deep Line (the
+	# Part 2 preview), where all you see of it is its eyes. Light in its eyes drives it off fast.
+	"bladenboro": {"name": "Beast of Bladenboro", "group": "predator", "hp": 150.0, "walk": 1.9, "run": 7.0, "radius": 0.42,
+		"height": 0.9, "damage": 11.0, "attack_range": 1.7, "attack_cd": 1.0, "aggro": 15.0, "light_fear": 2.6,
+		"flee_time": 7.0, "xp": 80, "loot": {"pelt_bladenboro": 1}, "bounty": 40},
 	"mothman": {"name": "Mothman", "group": "stalker", "hp": 380.0, "walk": 13.0, "run": 19.0, "radius": 0.5,
 		"height": 2.3, "damage": 18.0, "attack_range": 2.4, "attack_cd": 2.0, "aggro": 160.0, "light_fear": 0.67,
 		"flee_time": 8.0, "knockback": 9.0, "xp": 260, "loot": {"moth_scale": 1}, "bounty": 150, "flying": true},

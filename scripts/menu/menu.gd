@@ -31,6 +31,7 @@ var lobby_title: Label
 var survivors_label: Label
 var newcamp_btn: Button
 var chapters_btn: Button
+var deep_btn: Button   # the Part 2 preview: start at the Deep Line's cage lift
 var chapters_box: VBoxContainer
 var diff_buttons := {}
 var diff_desc: Label
@@ -123,6 +124,8 @@ func _process(delta: float) -> void:
 		_on_status("Starting the night...")
 		if Settings.has_arg("replay"):
 			Net.start_chapter(int(Settings.arg("replay")))
+		elif Settings.has_arg("preview"):   # the Part 2 preview button
+			Net.start_deep()
 		else:
 			Net.start_game()
 
@@ -235,6 +238,14 @@ func _do_start() -> void:
 		return
 	_on_status("Starting...")
 	Net.start_game()
+
+
+## The Part 2 preview: your own campaign, but everyone starts in the big tunnel by the Deep Line's cage lift.
+func _do_deep() -> void:
+	if not Net.is_host():
+		return
+	_on_status("Starting the Part 2 preview...")
+	Net.start_deep()
 
 
 func _do_new_campaign() -> void:
@@ -433,6 +444,9 @@ func _build_lobby() -> void:
 	br.add_child(start_btn)
 	chapters_btn = _button("Chapters", func(): show_screen("chapters"))
 	br.add_child(chapters_btn)
+	deep_btn = _button("Part 2 preview", _do_deep)
+	deep_btn.tooltip_text = "Try a piece of Part Two: start in the big railway tunnel by the cage lift down to the Deep Line. Your story is kept."
+	br.add_child(deep_btn)
 	newcamp_btn = _button("New campaign", _do_new_campaign)
 	br.add_child(newcamp_btn)
 	br.add_child(_button("Character", func(): _open_character("lobby")))
@@ -524,6 +538,8 @@ func _refresh_lobby_info() -> void:
 	start_btn.visible = host
 	newcamp_btn.visible = host
 	chapters_btn.visible = host
+	if deep_btn:
+		deep_btn.visible = host
 
 
 # ------------------------------------------------------------ character

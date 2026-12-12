@@ -13,6 +13,7 @@ static func build(type: String, variant: int = 0) -> Dictionary:
 		"squirrel": return squirrel()
 		"deer": return deer({}, variant % 2)
 		"bobcat": return bobcat()
+		"bladenboro": return bladenboro()
 		"bear": return bear()
 		"coyote": return canine(false)
 		"chupacabra": return canine(true)
@@ -192,9 +193,23 @@ static func deer(coat: Dictionary = {}, buck: int = -1, human_eyes: bool = false
 
 ## Bobcat: a compact cat with long hind legs, a spotted tawny coat, ear tufts and a stub of a tail.
 static func bobcat() -> Dictionary:
+	return _cat(furry({"base": Color(0.6, 0.47, 0.32), "back": Color(0.48, 0.36, 0.23), "belly": Color(0.88, 0.84, 0.76),
+		"len": 0.02, "density": 420.0, "droop": 0.25, "spots": 0.5}), Color(0.9, 0.85, 0.3), 1.5, false)
+
+
+## The Beast of Bladenboro (North Carolina, 1953-54): a sleek black cat about 1.5 m long, with a long tail and
+## eyes that shine green-gold in a light. Down in the Deep Line its black coat vanishes in the dark and only its
+## eyes show (they glow on their own).
+static func bladenboro() -> Dictionary:
+	var r := _cat(furry({"base": Color(0.05, 0.047, 0.05), "back": Color(0.028, 0.026, 0.03), "belly": Color(0.075, 0.07, 0.07),
+		"len": 0.022, "density": 460.0, "droop": 0.3}), Color(0.72, 1.0, 0.35), 16.0, true, 0.032)
+	(r["root"] as Node3D).scale = Vector3.ONE * 1.55
+	return r
+
+
+## A cat's body (the bobcat's, and the Beast's): `long_tail` for a big cat's tail instead of a bobcat's stub.
+static func _cat(look: Dictionary, eye_c: Color, eye_e: float, long_tail: bool, eye_r: float = 0.017) -> Dictionary:
 	var root := Node3D.new()
-	var look := furry({"base": Color(0.6, 0.47, 0.32), "back": Color(0.48, 0.36, 0.23), "belly": Color(0.88, 0.84, 0.76),
-		"len": 0.02, "density": 420.0, "droop": 0.25, "spots": 0.5})
 	var dark := Mats.solid(Color(0.06, 0.05, 0.045), 0.8)
 	var body := Node3D.new()
 	root.add_child(body)
@@ -202,7 +217,11 @@ static func bobcat() -> Dictionary:
 		[0.16, 0.55, 0.31, 0.12], [0.27, 0.56, 0.33, 0.11], [0.34, 0.52, 0.39, 0.07]])
 	_p(body, "cat_torso", t[0], t[1], look, Vector3.ZERO, Vector3.ZERO, 16)
 	_p(body, "cat_neck", _v3([0, 0.48, 0.27, 0, 0.54, 0.35, 0, 0.58, 0.4]), _v2([0.08, 0.09, 0.07, 0.072, 0.06, 0.06]), look)
-	_p(body, "cat_tail", _v3([0, 0.52, -0.34, 0, 0.55, -0.41, 0, 0.55, -0.46]), _v2([0.03, 0.03, 0.026, 0.026, 0.02, 0.02]), look)
+	if long_tail:
+		_p(body, "bigcat_tail", _v3([0, 0.5, -0.34, 0, 0.46, -0.5, 0, 0.34, -0.66, 0, 0.24, -0.76, 0, 0.22, -0.86]),
+			_v2([0.03, 0.03, 0.026, 0.026, 0.022, 0.022, 0.018, 0.018, 0.012, 0.012]), look)
+	else:
+		_p(body, "cat_tail", _v3([0, 0.52, -0.34, 0, 0.55, -0.41, 0, 0.55, -0.46]), _v2([0.03, 0.03, 0.026, 0.026, 0.02, 0.02]), look)
 	var head := Node3D.new()
 	head.position = Vector3(0, 0.58, 0.42)
 	body.add_child(head)
@@ -214,7 +233,7 @@ static func bobcat() -> Dictionary:
 			look, Vector3(sx * 0.05, 0.06, -0.02), Vector3(-0.1, 0, -sx * 0.3), 8))
 		_spike(Mats.cyl(ear, 0.0, 0.006, 0.05, Vector3(0, 0.095, 0), dark, Vector3.ZERO, 4))
 	Mats.ball(head, 0.016, Vector3(0, -0.005, 0.118), Mats.solid(Color(0.3, 0.16, 0.14), 0.4))
-	var em := _eyes(head, Color(0.9, 0.85, 0.3), 1.5, 0.036, Vector3(0, 0.02, 0.083), 0.017)
+	var em := _eyes(head, eye_c, eye_e, 0.036, Vector3(0, 0.02, 0.083), eye_r)
 	var legs: Array = []
 	for sx: float in [-1.0, 1.0]:
 		var l := _limb(root, "cat_fl", Vector3(sx * 0.07, 0.45, 0.24), _v3([0, 0.04, 0, 0, -0.12, -0.02, 0, -0.24, 0.0]),

@@ -309,8 +309,15 @@ func start_game() -> void:
 	_load_game.rpc(campaign)
 
 
+## Host only: the Part 2 preview. A throwaway copy like a chapter replay (the main save is never touched): the
+## last chapter, a morning, everyone from Hollow Creek at the station (Earl too), and everyone starts in the big
+## tunnel by the Deep Line's cage lift.
+func start_deep() -> void:
+	start_chapter(9, {"hour": 9.0, "start_at": "deep"})
+
+
 ## Host only: replay one chapter. It's a throwaway copy of the world: the main campaign isn't touched.
-func start_chapter(i: int) -> void:
+func start_chapter(i: int, extra: Dictionary = {}) -> void:
 	if not multiplayer.is_server():
 		return
 	var base := load_campaign()
@@ -326,6 +333,7 @@ func start_chapter(i: int) -> void:
 	var c := {"seed": base["seed"], "day": int(days[clampi(i, 0, days.size() - 1)]), "hour": 15.0, "chapter": i,
 		"progress": done, "flags": fl, "beacons": [true, true, true] if i >= 4 else [],
 		"difficulty": difficulty_id(), "best": best_chapter(), "replay": true}
+	c.merge(extra, true)
 	_load_game.rpc(c)
 
 

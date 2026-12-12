@@ -241,6 +241,8 @@ const ENTRIES := {
 		["", "jo_town"],
 	],
 	"earl": [
+		["flag:wade_cap&!flag:earl_told&done:talk_earl", "earl_wade"],   # (after he's told you who Wade is)
+		["flag:earl_told&ch>=9", "earl_go_hope"],
 		["ch=5&!done:talk_earl", "earl_intro"],
 		["ch=5", "earl_engine"],
 		["ch=6", "earl_mine"],
@@ -429,13 +431,13 @@ const NODES := {
 		"text": "That's a fine hide. You'll do. Now listen: tonight it will come close. Get inside before dark. It won't come through a door. But it will want you to think it might.",
 		"do": ["give:hide_deer:1:hunt_deer", "xp:120"]},
 	"silas_night": {"speaker": "silas",
-		"text": "Get inside before dark. It will scratch. It will knock. It will press its face to the glass and smile. Let it. Then sleep in the bed till morning."},
+		"text": "Get inside before dark. It will scratch at the walls. It will press its face to the glass and smile. Let it. Then sleep in the bed till morning."},
 	"silas_fires": {"speaker": "silas",
 		"text": "Fires on the hills? Everything out there will see them. Not just helicopters. Go in pairs."},
 	"silas_crash": {"speaker": "silas",
 		"text": "Saw it go down. Something big with red eyes flew right up to it. Red eyes up high mean trouble is coming."},
 	"silas_rail": {"speaker": "silas",
-		"text": "A way out. (He almost smiles.) The old Big Laurel railroad runs out of these mountains, all the way to the city. Old Number 9 is still up there. Hasn't moved in forty years."},
+		"text": "A way out. (He almost smiles.) The old Big Laurel railroad runs out of these mountains, all the way to the city. Old Number 9 is still up there. Hasn't moved in forty years. (He leans in.) And inside the big tunnel past the station there's an iron cage lift with a little red lamp. The Deep Line, down under the mountain. Take a good light if you ever go down."},
 	"silas_knockers": {"speaker": "silas",
 		"text": "The little ones were miners once. Leave them bread and they'll be friends. Hear knocking in the rocks? That's them saying hello."},
 	"silas_greys": {"speaker": "silas",
@@ -526,6 +528,10 @@ const NODES := {
 		"text": "We still need a steam valve. Try the Hatchers' farm at Pike Hollow."},
 	"earl_fuel": {"speaker": "earl",
 		"text": "Wood and coal go in the coal car behind the engine. Water comes from the tower. Then she'll run!"},
+	"earl_wade": {"speaker": "earl", "do": ["flag:earl_told"],
+		"text": "(Earl stares at the orange cap.) That's Wade's. He's ALIVE? Down under the mountain, with the little ones? (He grips your arm.) First we get everybody home. Then I'm coming back for him, every day, till I find him."},
+	"earl_go_hope": {"speaker": "earl",
+		"text": "A real steam train. Wade's going to love this. (He pats the orange cap in his pocket.) First we get everybody home. Then I'm coming back for him."},
 	"earl_go": {"speaker": "earl",
 		"text": "Wade would've loved this. A real steam train. (He wipes his eyes.) Let's go."},
 
@@ -602,6 +608,7 @@ const RUMORS := {
 		"Hurt the white doe with silver, then look about town the next day. Whoever is hurt in the same spot... that's her.",
 		"Hear a twig snap behind you, and nothing's there when you turn? That's a hidebehind. It can't move while anybody's looking at it. Out in the woods, watch each other's backs.",
 		"Long bushy tail, big yellow eyes, comes scratchin' at your walls at night? That's a tailypo. Take its tail and it'll come for it every night. Give it back, child, and it'll leave you be.",
+		"There's an iron cage lift inside the big tunnel at the end of the line. The Deep Line. The mine down there caught fire in '79. Everybody got out, but nobody's ridden that lift since... and its little red lamp still glows. Knockers' doing, I'd say.",
 		"The white thing on the riverbank has no head, so it has no eyes. Your light means nothing to it, but it hears every step and every splash, so the river won't save you from that one. Crouch low and creep on by, or toss a stone the other way.",
 	],
 }

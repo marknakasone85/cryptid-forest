@@ -86,6 +86,7 @@ const RIDE_SPEED := 4.4
 const RIDE_ACCEL := 0.6
 var _players_node: Node3D
 var _creatures_node: Node3D
+var start_at := ""           # "deep": the Part 2 preview button starts everyone at the Deep Line's cage lift
 
 
 func _ready() -> void:
@@ -105,6 +106,9 @@ func _ready() -> void:
 	chapter = int(c.get("chapter", 0))
 	progress = c.get("progress", {}).duplicate(true)
 	flags = c.get("flags", {}).duplicate(true)
+	start_at = str(c.get("start_at", ""))   # (only ever in a throwaway copy: the main save never has it)
+	if Settings.has_arg("start-at"):
+		start_at = Settings.arg("start-at")
 	if Settings.has_arg("hour"):
 		hour = float(Settings.arg("hour"))
 	if Settings.has_arg("chapter"):
@@ -144,6 +148,8 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.setup(self)
+	if world.deep:
+		world.deep.setup(self)
 	Net.roster_changed.connect(_sync_players)
 	Net.player_left.connect(_on_player_left)
 	Profile.leveled_up.connect(func(_l: int, _u: Array) -> void:
@@ -213,16 +219,23 @@ func _spawn_player(id: int) -> void:
 	players[id] = p   # register first: the new player's _ready updates the roster, which re-enters here
 	_players_node.add_child(p)
 	var spawn := world.town_spawn + Vector3(cos(i * 1.3) * 2.0, 0.5, sin(i * 1.3) * 2.0)
+	if start_at == "deep" and world.deep and world.locations.has("deep_top"):
+		# the Part 2 preview: in the big tunnel, by the cage lift (friends in a row behind)
+		var tf: Vector3 = world.deep.top_face
+		spawn = (world.locations["deep_top"] as Vector3) + tf * (0.6 + 0.4 * (i % 2)) + tf.cross(Vector3.UP) * (1.2 * i)
+		spawn.y = world.terrain.sample(spawn.x, spawn.z) + 0.5
 	if p.is_local and Settings.has_arg("teleport") and world.locations.has(Settings.arg("teleport")):
 		var at: Vector3 = world.locations[Settings.arg("teleport")]
 		spawn = at if Settings.has_arg("exact") else at + Vector3(0, 0.0, 9.0)   # --exact: right on the spot
-		spawn.y = world.terrain.sample(spawn.x, spawn.z) + 0.5
+		spawn.y = (world.ground_y(at) if World.is_deep(at) else world.terrain.sample(spawn.x, spawn.z)) + 0.5
 	p.global_position = spawn
 	p.net_pos = spawn
 	if p.is_local:
 		local_player = p
 		camera = p.camera
 		var face := world.town_center - spawn
+		if start_at == "deep" and world.deep:
+			face = world.deep.top_cage - spawn
 		p.yaw = atan2(-face.x, -face.z)
 		if Settings.has_arg("look"):
 			p.yaw = deg_to_rad(float(Settings.arg("look")))
@@ -257,6 +270,8 @@ func nearest_player(pos: Vector3, alive_only: bool) -> Player:
 		var p: Player = players[id]
 		if alive_only and not p.alive():
 			continue
+		if World.is_deep(p.global_position) != World.is_deep(pos):
+			continue   # up top and down in the Deep Line are different worlds: nothing hunts through the rock
 		var d := p.global_position.distance_squared_to(pos)
 		if d < bd:
 			bd = d
@@ -282,6 +297,8 @@ func _mark_loaded(id: int) -> void:
 		"fire": _fire_states(), "now": now, "siege": siege_left, "ride": ride_t if ride_on else -1.0,
 		"waited": _waited_day}
 	_world_state.rpc_id(id, state)
+	if world.deep:
+		world.deep.send_chalk(id)   # a friend who joins late sees the chalk arrows too
 	for cid in creatures:
 		var cr: Creature = creatures[cid]
 		_spawn_c.rpc_id(id, cid, cr.type, cr.global_position, cr.max_hp / float(cr.cfg["hp"]))
@@ -328,8 +345,12 @@ func _begin() -> void:
 		flags.erase("ride_moth")
 		flags.erase("ride_bigfoot")
 	var ch: Dictionary = Story.CHAPTERS[mini(chapter, Story.CHAPTERS.size() - 1)]
-	hud.big_title("Hollow Creek", "Day %d" % day)
-	hud.narrate(str(ch["intro"]))
+	if start_at == "deep":
+		hud.big_title("Part 2 preview", "The Deep Line")
+		hud.narrate("Earl's friend Wade went missing in these woods. Inside this old railway tunnel, a little red lamp glows in an iron cage. It's a lift, down to the Deep Line under the mountain. Step in and press E.")
+	else:
+		hud.big_title("Hollow Creek", "Day %d" % day)
+		hud.narrate(str(ch["intro"]))
 	# one thing at a time: story first, then the keys, then the Easy-mode gift
 	_later(5.0, func() -> void:
 		hud.message("Keys:  WASD walk  ·  Mouse look  ·  Left click shoot  ·  E use  ·  F flashlight  ·  Tab pack  ·  Esc menu", Color(0.85, 0.85, 0.8), 14.0))
@@ -337,7 +358,7 @@ func _begin() -> void:
 		_later(11.0, _easy_kit)   # otherwise the Sheriff hands it over when you first meet her
 	_story_world()
 	if replay:
-		hud.message("Replaying this chapter. Your main campaign is safe.", Color(0.7, 0.9, 1.0), 8.0)
+		hud.message(("Part 2 preview: your main campaign is safe." if start_at == "deep" else "Replaying this chapter. Your main campaign is safe."), Color(0.7, 0.9, 1.0), 8.0)
 	if multiplayer.is_server():
 		_debug_spawns()
 	if Settings.has_arg("search-test") and local_player:
@@ -359,7 +380,7 @@ func _later(t: float, cb: Callable) -> void:
 func snapshot() -> Dictionary:
 	return {"seed": campaign_seed, "day": day, "hour": hour, "chapter": chapter, "progress": progress,
 		"flags": flags, "beacons": _beacon_states(), "difficulty": diff_id,
-		"best": maxi(best_chapter, chapter), "replay": replay}
+		"best": maxi(best_chapter, chapter), "replay": replay}.merged({"start_at": start_at} if start_at != "" and replay else {})
 
 
 func save_campaign() -> void:
@@ -515,6 +536,8 @@ func _physics_process(delta: float) -> void:
 		_siege_tick(0.5)
 	if ride_on:
 		_ride_host(delta)
+	if world.deep:
+		world.deep.host_tick(delta)
 	for id in flares.keys():
 		if now > float(flares[id]["until"]):
 			_flare_out.rpc(id)
@@ -566,6 +589,8 @@ func _update_env(force: bool) -> void:
 	fog_amount = target_fog if force else lerpf(fog_amount, target_fog, 0.05)
 	visibility = lerpf(0.6, 1.25, daylight) * (1.0 - fog_amount * 0.5)
 	weather.update_env(force)   # a storm, from the seed, the day and the hour like the fog (sets world.storm)
+	world.dark_k = 1.0 if local_player != null and World.is_deep(local_player.global_position) else 0.0
+	world.dark_floor = 0.035 if diff_id == "easy" else 0.01
 	world.set_time(hour, fog_amount)
 	if started and fog_amount > 0.5 and not _fog_warned:
 		_fog_warned = true
@@ -593,12 +618,16 @@ func _update_threat() -> void:
 	threat = lerpf(threat, th, 0.3)
 	chase = lerpf(chase, ch, 0.4)
 	var in_town := local_player != null and world.in_town(local_player.global_position)
-	Music.set_mood(daylight, threat, chase, in_town)
+	var under := local_player != null and World.is_deep(local_player.global_position)
+	Music.set_mood(0.0 if under else daylight, threat, chase, in_town)   # (down the Deep Line it's always night)
 	_heart.volume_db = linear_to_db(maxf(0.0005, threat * 0.6 + chase * 0.6)) - 4.0
 	_heart.pitch_scale = 1.0 + chase * 0.7 + threat * 0.2
 	var night := 1.0 - daylight
 	_crickets.volume_db = linear_to_db(maxf(0.0005, night * (1.0 - clampf(threat * 2.0, 0.0, 1.0)) * 0.35 * (1.0 - weather.rain)))
 	_wind.volume_db = -20.0 + fog_amount * 6.0 + (1.0 - daylight) * 2.0 + weather.rain * 5.0
+	if under:   # no wind and no crickets 48 m under the mountain
+		_wind.volume_db = -60.0
+		_crickets.volume_db = -80.0
 
 
 func _ambience(delta: float) -> void:
@@ -608,6 +637,8 @@ func _ambience(delta: float) -> void:
 		return
 	_t_ambient = randf_range(14.0, 35.0)
 	var lp := local_player.global_position
+	if World.is_deep(lp):
+		return   # (the Deep Line makes its own noises: deep.gd)
 	var a := randf() * TAU
 	var p := lp + Vector3(cos(a), 0.0, sin(a)) * randf_range(20.0, 45.0)
 	p.y = world.terrain.sample(p.x, p.z) + 4.0
@@ -967,14 +998,14 @@ func _new_chapter(ch: int) -> void:
 			hud.message("Chapter replay finished! %s (the host) can pick another chapter." % Net.player_name(1), Color(0.7, 0.9, 1.0), 10.0)
 
 
-func announce(text: String, color: Color = Color.WHITE) -> void:
+func announce(text: String, color: Color = Color.WHITE, secs: float = 5.0) -> void:
 	if multiplayer.is_server():
-		_announce.rpc(text, color)
+		_announce.rpc(text, color, secs)
 
 
 @rpc("authority", "call_local", "reliable")
-func _announce(text: String, color: Color) -> void:
-	hud.message(text, color, 5.0)
+func _announce(text: String, color: Color, secs: float = 5.0) -> void:
+	hud.message(text, color, secs)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1170,7 +1201,7 @@ func _update_side_beam() -> void:
 		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var d := local_player.global_position.distance_to(pos) if local_player else 50.0
 	_side_beam.visible = d > 4.0
-	_side_beam.global_position = Vector3(pos.x, world.terrain.sample(pos.x, pos.z), pos.z)
+	_side_beam.global_position = Vector3(pos.x, world.ground_y(pos), pos.z)
 	if world.building_at(pos + Vector3.UP * 0.5) != null:
 		_side_beam.global_position.y = pos.y   # inside her cabin: stand on the floor, not the ground under it
 	_side_mat.albedo_color.a = clampf((d - 3.0) / 25.0, 0.05, 0.3)
@@ -1727,7 +1758,10 @@ func _ride_stop() -> void:
 func ending_text() -> String:
 	var t := "Old Number 9 roared into the tunnel and out the other side. By morning you rolled into the city, safe.\n\n"
 	t += "Saved: Jo, Earl, Maya, Ben and Leo, Ruth and Dell Hatcher, and everyone from Hollow Creek.\n"
-	t += "Remembered: Wade, and Danny Pruitt.\n\n"
+	if flags.has("wade_cap") or flags.has("deep_note"):
+		t += "Remembered: Danny Pruitt.\nAnd Wade? He's alive, somewhere under the mountain." + (" Earl is going back for him." if flags.has("earl_told") else "") + "\n\n"
+	else:
+		t += "Remembered: Wade, and Danny Pruitt.\n\n"
 	if flags.has("wendigo_burned"):
 		t += "And the hungry one? Your fire melted its heart of ice. It will never call anyone's name again."
 	else:
@@ -1786,6 +1820,8 @@ func light_on(c: Creature) -> Dictionary:
 
 ## Fires that monsters won't come near: the town barrel, lit signal fires, flares and torches.
 func fire_zone_at(pos: Vector3, margin: float) -> Dictionary:
+	if World.is_deep(pos):
+		return _deep_fire_zone(pos, margin)
 	var p2 := Vector2(pos.x, pos.z)
 	if world.locations.has("town_fire"):
 		var tf: Vector3 = world.locations["town_fire"]
@@ -1800,16 +1836,37 @@ func fire_zone_at(pos: Vector3, margin: float) -> Dictionary:
 		var f: Dictionary = flares[id]
 		if f.has("pos"):
 			var fp: Vector3 = f["pos"]
-			if now >= float(f.get("lands", 0.0)) and p2.distance_to(Vector2(fp.x, fp.z)) < 9.0 + margin:
+			if now >= float(f.get("lands", 0.0)) and not World.is_deep(fp) and p2.distance_to(Vector2(fp.x, fp.z)) < 9.0 + margin:
 				return {"pos": fp, "r": 9.0}
 	for pid in players:
 		var pl: Player = players[pid]
-		if (pl.torch_lit or pl.on_fire) and p2.distance_to(Vector2(pl.global_position.x, pl.global_position.z)) < 4.5 + margin:
+		if (pl.torch_lit or pl.on_fire) and not World.is_deep(pl.global_position) and p2.distance_to(Vector2(pl.global_position.x, pl.global_position.z)) < 4.5 + margin:
 			return {"pos": pl.global_position, "r": 4.5}
 	if fire:
 		var bf := fire.burning_at(pos, margin + 1.5)
 		if not bf.is_empty():
 			return bf
+	return {}
+
+
+## Down in the Deep Line: the lamp room's lamp, flares, torches and fires down there (never the ones up top).
+func _deep_fire_zone(pos: Vector3, margin: float) -> Dictionary:
+	var dp = world.deep
+	if dp and dp.in_safe(pos, margin + 1.5):
+		var lp: Vector3 = dp.lamp_pos()
+		return {"pos": Vector3(lp.x, World.DEEP_Y, lp.z), "r": World.DEEP.SAFE_R}
+	for id in flares:
+		var f: Dictionary = flares[id]
+		if f.has("pos"):
+			var fp: Vector3 = f["pos"]
+			if World.is_deep(fp) and now >= float(f.get("lands", 0.0)) and fp.distance_to(pos) < 9.0 + margin:
+				return {"pos": fp, "r": 9.0}
+	for pid in players:
+		var pl: Player = players[pid]
+		if (pl.torch_lit or pl.on_fire) and World.is_deep(pl.global_position) and pl.global_position.distance_to(pos) < 4.5 + margin:
+			return {"pos": pl.global_position, "r": 4.5}
+	if fire:
+		return fire.burning_at(pos, margin + 1.5)
 	return {}
 
 
@@ -1864,14 +1921,15 @@ func _alive_players() -> Array:
 
 
 func _spawn_tick() -> void:
-	var living := _alive_players()
+	# (the Deep Line brings its own: deep.gd host_tick)
+	var living := _alive_players().filter(func(q: Player) -> bool: return not World.is_deep(q.global_position))
 	if living.is_empty() or ride_on or (siege_left >= 0.0 and _siege_near):
 		return   # the train ride and the farmhouse siege bring their own monsters
 	for cid in _despawn.keys():
 		var c: Creature = creatures.get(cid)
 		if c == null or c.state == Creature.DEAD:
 			_despawn.erase(cid)   # killed before it left at dawn: its body stays like any other
-		elif nearest_player(c.global_position, false).global_position.distance_to(c.global_position) > 45.0:
+		elif nearest_player(c.global_position, false) == null or nearest_player(c.global_position, false).global_position.distance_to(c.global_position) > 45.0:
 			remove_creature(cid)
 	var counts := {}
 	var far: Array = []
@@ -2078,7 +2136,7 @@ func spawn_creature(kind: String, pos: Vector3) -> Creature:
 	var cid := next_cid
 	next_cid += 1
 	var hp_mult := 1.0 if GameData.is_animal(kind) else hp_scale
-	pos.y = world.terrain.sample(pos.x, pos.z) + (1.5 if kind == "fairy" else 0.3)
+	pos.y = world.ground_y(pos) + (1.5 if kind == "fairy" else 0.3)
 	_spawn_c.rpc(cid, kind, pos, hp_mult)
 	return creatures.get(cid)
 
@@ -2092,6 +2150,7 @@ func _spawn_c(cid: int, kind: String, pos: Vector3, hp_mult: float) -> void:
 	_creatures_node.add_child(c)
 	c.global_position = pos
 	c.net_pos = pos
+	c.deep_born = World.is_deep(pos)
 	creatures[cid] = c
 
 
@@ -2202,7 +2261,7 @@ func on_witch_wounded(region: String, as_crone: bool, by: int) -> void:
 ## Every side quest that's under way: [{text, pos}] (pos is Vector3.INF when there's nowhere to point).
 func side_steps() -> Array:
 	var out: Array = []
-	for st: Dictionary in [_witch_step(), _tailypo_step()]:
+	for st: Dictionary in [world.deep.side_step() if world.deep else {}, _witch_step(), _tailypo_step()]:
 		if not st.is_empty():
 			out.append(st)
 	return out
@@ -2243,6 +2302,9 @@ func _witch_step() -> Dictionary:
 ## Host: a flag a conversation just set for the first time.
 func _side_flag(f: String, by: int) -> void:
 	match f:
+		"deep_note", "wade_cap":
+			if world.deep:
+				world.deep.on_flag(f, by)
 		"nell_clue":
 			announce("Granny Nell has a bandage on %s... and the Hollow Witch was shot in %s! Her cabin is up the hollow, past Silas's place." %
 				[str(NELL_PARTS.get(str(flags.get("witch_wound", "side")), "her side")), witch_wound_text()], Color(0.82, 0.76, 0.95))
@@ -2492,8 +2554,8 @@ func _noise(pos: Vector3, radius: float) -> void:
 		return
 	for cid in creatures:
 		var c: Creature = creatures[cid]
-		if c.global_position.distance_to(pos) < radius * 1.5:
-			c.hear_noise(pos, radius)
+		if c.global_position.distance_to(pos) < radius * 1.5 and World.is_deep(c.global_position) == World.is_deep(pos):
+			c.hear_noise(pos, radius)   # (a shot in the Deep Line isn't heard up top, and the other way round)
 
 
 func request_harvest(cid: int) -> void:
@@ -2853,7 +2915,7 @@ func _whisper_tick() -> void:
 		var p: Player = players[pid]
 		var cd := float(_whisper_cd.get(pid, 0.0 if Settings.has_arg("whisper-test") else randf_range(20.0, 60.0))) - 3.0
 		_whisper_cd[pid] = cd
-		if cd > 0.0 or not p.alive() or p.in_building or world.in_town(p.global_position, 10.0):
+		if cd > 0.0 or not p.alive() or p.in_building or world.in_town(p.global_position, 10.0) or World.is_deep(p.global_position):
 			continue
 		var stalker: Creature = null
 		for cid in creatures:

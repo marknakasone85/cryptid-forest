@@ -1186,7 +1186,7 @@ func _build_pause() -> void:
 	for line in [["W A S D", "Move"], ["Mouse", "Look"], ["Shift", "Sprint"], ["C", "Crouch / sneak (hide in bushes)"],
 			["Space", "Jump"], ["Left click", "Shoot / swing (hold for bow)"], ["Right click / Q", "Aim (the rifle: its scope). Click again to stop"],
 			["R", "Reload"], ["1-9, wheel", "Switch weapon (its number is under its picture, top right)"], ["F", "Flashlight"], ["N", "Night-vision goggles"], ["E", "Talk, open, search, skin, drink, revive"],
-			["G", "Throw flare"], ["V", "Throw molotov"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["Tab", "Pack, gear, skills, weapon guide"], ["M", "Map"], ["Esc", "This menu"]]:
+			["G", "Throw flare"], ["V", "Throw molotov"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["X", "Chalk arrow (in the Deep Line)"], ["Tab", "Pack, gear, skills, weapon guide"], ["M", "Map"], ["Esc", "This menu"]]:
 		var row := _hbox(10)
 		var k := _label(str(line[0]), 15, ACCENT, false)
 		k.custom_minimum_size = Vector2(110, 0)
@@ -1322,7 +1322,7 @@ func fade_in(secs: float) -> void:
 # ================================================================ creature tags
 ## How dangerous each creature is, as a level you can compare with your own.
 const DANGER := {"squirrel": 1, "deer": 1, "tailypo": 1, "coyote": 2, "fairy": 2, "bobcat": 3, "dwarf": 3, "grey": 4, "chupacabra": 5,
-	"grafton": 6,
+	"grafton": 6, "bladenboro": 5,
 	"bear": 6, "hidebehind": 5, "witch": 7, "mothman": 8, "bigfoot": 9, "wendigo": 10}
 
 
@@ -1351,6 +1351,9 @@ func _draw_tags() -> void:
 		if dist > (34.0 if hurt else 24.0) or camera.is_position_behind(head):
 			continue
 		if not game.line_of_sight(cp, head):
+			continue
+		# the Beast in the dark is only its eyes: no name over it until a light is on it, or it's close
+		if cr.type == "bladenboro" and dist > 7.0 and int(game.light_on(cr)["count"]) == 0:
 			continue
 		var sp := camera.unproject_position(head)
 		var a := clampf(1.0 - (dist - 14.0) / 20.0, 0.25, 1.0)
@@ -1668,7 +1671,7 @@ func _update_slow(p) -> void:
 		status_label.text = ""
 	flare_label.text = "Flares: %d   Molotovs: %d" % [Profile.count("flare"), Profile.count("molotov")]
 	var sp := Profile.skill_points()
-	hint_label.text = "F light   " + ("N goggles   " if Profile.count("goggles") > 0 else "") + "G flare   V molotov   T rock   H heal   TAB pack" + ("   (TAB: you have a skill point!)" if sp > 0 else "")
+	hint_label.text = "F light   " + ("N goggles   " if Profile.count("goggles") > 0 else "") + "G flare   V molotov   T rock   H heal   " + ("X chalk   " if Profile.count("chalk") > 0 else "") + "TAB pack" + ("   (TAB: you have a skill point!)" if sp > 0 else "")
 	hint_label.add_theme_color_override("font_color", ACCENT if sp > 0 else DIM)
 
 
@@ -2443,7 +2446,7 @@ const BEST_FOR := {
 }
 const GUIDE_CREATURES := {"squirrel": "Squirrel", "deer": "Deer", "coyote": "Coyote", "bobcat": "Bobcat", "bear": "Bear",
 	"fairy": "Wisp fairy", "dwarf": "Dwarf", "grey": "Grey visitor", "chupacabra": "Chupacabra", "witch": "Hollow Witch", "tailypo": "Tailypo", "hidebehind": "Hidebehind", "wendigo": "Wendigo",
-	"grafton": "Grafton Monster",
+	"grafton": "Grafton Monster", "bladenboro": "Beast of Bladenboro",
 	"bigfoot": "Bigfoot", "mothman": "Mothman"}
 
 

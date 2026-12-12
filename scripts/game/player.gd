@@ -185,6 +185,9 @@ func _ready() -> void:
 		flashlight.shadow_enabled = Settings.quality >= 1
 		flashlight.position = Vector3(0.18, -0.15, -0.1)
 		camera.add_child(flashlight)
+		refresh_light()
+		if Settings.has_arg("flashlight"):   # screenshots: start with the light on
+			flashlight_on = true
 		_load_survival()
 		refresh_loadout()
 	else:
@@ -310,12 +313,19 @@ func _cycle_weapon(dir: int) -> void:
 	var owned := owned_weapons()
 	if owned.is_empty():
 		return
+	if _in_gas():
+		owned.erase("torch")   # (no fire in the gas: the wheel skips the torch instead of sticking on it)
+		if owned.is_empty():
+			return
 	var i := owned.find(weapon_id)
 	_set_weapon(owned[posmod((i if i >= 0 else 0) + dir, owned.size())])
 
 
 func _set_weapon(id: String) -> void:
 	if weapon_id == id and not vm.is_empty():
+		return
+	if id == "torch" and is_local and _in_gas() and not vm.is_empty():
+		game.hud.message("No fire here! GAS! A torch down here could blow up the whole tunnel.", Color(1, 0.55, 0.35))
 		return
 	weapon_id = id
 	ads = false
@@ -415,6 +425,38 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and game.hud and not game.hud.is_ui_open():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## A miner's headlamp (from the Deep Line's lamp room): a wider beam, and batteries that last twice as long.
+func refresh_light() -> void:
+	var hl := is_local and Profile.count("headlamp") > 0
+	flashlight.spot_angle = 33.0 if hl else 23.0
+	flashlight.spot_range = 30.0 if hl else 34.0
+	flashlight.light_energy = _light_energy()
+
+
+func _light_energy() -> float:
+	return 4.2 if is_local and Profile.count("headlamp") > 0 else 4.5   # (a wider beam spreads a little thinner)
+
+
+## Somewhere else at once (the Deep Line's cage lift), facing `face_yaw`.
+func teleport(to: Vector3, face_yaw: float) -> void:
+	climbing = false
+	global_position = to
+	velocity = Vector3.ZERO
+	move_vel = Vector3.ZERO
+	knock = Vector3.ZERO
+	fall_speed = 0.0
+	air_top_y = to.y
+	net_pos = to
+	yaw = face_yaw
+	pitch = 0.0
+	_trail.clear()
+
+
+## Standing in the Deep Line's bad air: no fire.
+func _in_gas() -> bool:
+	return game.world.deep != null and game.world.deep.in_gas(global_position)
 
 
 func _physics_process(delta: float) -> void:
@@ -537,6 +579,8 @@ func _local_physics(delta: float) -> void:
 			_throw_molotov()
 		if Input.is_action_just_pressed("quick_heal"):
 			_quick_heal()
+		if Input.is_action_just_pressed("chalk") and game.world.deep:
+			game.world.deep.draw_chalk(self)
 		for i in range(GameData.WEAPON_ORDER.size()):
 			if Input.is_action_just_pressed("slot_%d" % (i + 1)):
 				equip_slot(i)
@@ -641,12 +685,12 @@ func _survival(delta: float) -> void:
 	else:
 		stamina = minf(stamina_max, stamina + 16.0 * delta * (0.5 if hunger < 20.0 else 1.0))
 	if flashlight_on:
-		battery -= delta * 100.0 / 240.0 / (1.0 + 0.25 * Profile.skill_rank("firekeeper"))
+		battery -= delta * 100.0 / 240.0 / (1.0 + 0.25 * Profile.skill_rank("firekeeper")) * (0.5 if Profile.count("headlamp") > 0 else 1.0)
 		if battery <= 0.0:
 			battery = 0.0
 			flashlight_on = false
 			game.hud.message("Flashlight battery is dead. Press F with spare batteries to swap.", Color(1, 0.7, 0.4))
-	if goggles_on and is_local and (downed or game.daylight > 0.55):
+	if goggles_on and is_local and (downed or (game.daylight > 0.55 and not World.is_deep(global_position))):
 		set_goggles(false)
 		if not downed:
 			game.hud.message("It's light now. You take off the night-vision goggles.", Color(0.6, 0.95, 0.55))
@@ -688,7 +732,7 @@ func _toggle_goggles() -> void:
 	if Profile.count("goggles") <= 0:
 		game.hud.message("You don't have night-vision goggles. Hank sells them for $200.", Color(1, 0.7, 0.4))
 		return
-	if not goggles_on and game.daylight > 0.55:
+	if not goggles_on and game.daylight > 0.55 and not World.is_deep(global_position):   # (always dark down the Deep Line)
 		game.hud.message("It's too bright for night vision. Put them on when it gets dark.", Color(1, 0.7, 0.4))
 		return
 	set_goggles(not goggles_on)
@@ -706,7 +750,10 @@ func _toggle_flashlight() -> void:
 			use_item("battery")
 			flashlight_on = true
 		else:
-			game.hud.message("No batteries left. Mae sells them.", Color(1, 0.7, 0.4))
+			if World.is_deep(global_position):
+				game.hud.message("No batteries! There are more on the shelf in the lamp room. Lost in the dark? Esc > I'm stuck! takes you back to the lamp.", Color(1, 0.7, 0.4), 8.0)
+			else:
+				game.hud.message("No batteries left. Mae sells them.", Color(1, 0.7, 0.4))
 			Sfx.play("click", -6.0, 0.6)
 		return
 	flashlight_on = not flashlight_on
@@ -1060,6 +1107,9 @@ func _throw_path(speed: float, hit_creatures: bool = false) -> PackedVector3Arra
 
 
 func _throw_flare() -> void:
+	if _in_gas():
+		game.hud.message("No fire here! GAS! A flare down here could blow up the whole tunnel.", Color(1, 0.55, 0.35))
+		return
 	if not Profile.take_item("flare", 1):
 		game.hud.message("No flares. Mae sells them, or craft them.")
 		return
@@ -1068,6 +1118,9 @@ func _throw_flare() -> void:
 
 
 func _throw_molotov() -> void:
+	if _in_gas():
+		game.hud.message("No fire here! GAS! A molotov down here could blow up the whole tunnel.", Color(1, 0.55, 0.35))
+		return
 	if not Profile.take_item("molotov", 1):
 		game.hud.message("No molotovs. Craft them at a workbench: lamp oil + cloth.")
 		return
@@ -1185,6 +1238,14 @@ func _scan() -> void:
 			if pos.distance_to(lad["deck"]) < 1.3:
 				_set_target({"key": "ladder_down", "kind": "ladder", "ladder": lad, "from": 1.0}, "E  Climb down the ladder")
 				return
+	# the Deep Line: the cage lift, and the things in the lamp room and down the line
+	if game.world.deep:
+		var dt: Dictionary = game.world.deep.interact_at(pos)
+		if not dt.is_empty():
+			if dt.has("hold"):
+				dt["hold"] = _hold(float(dt["hold"]))
+			_set_target(dt, str(dt["text"]))
+			return
 	var inside := game.world.building_at(pos + Vector3.UP * 0.5)
 	# by a lit signal fire: rest there like in a cabin bed (sleep, or wait for the dark)
 	if inside == null and game.world.by_lit_fire(pos, 3.5):
@@ -1262,6 +1323,7 @@ func _do_interact() -> void:
 		"spot": game.request_spot(int(target["id"]))
 		"story": game.use_point(str(target["id"]))
 		"tailypo": game.request_give_tail(int(target["id"]))
+		"deep": game.world.deep.use(str(target["what"]))
 		"beacon":
 			if game.diff_id == "easy" or Profile.take_item("lamp_oil", 1):
 				game.request_beacon(int(target["id"]))
@@ -1371,11 +1433,15 @@ func _black_out() -> void:
 	hp = max_hp * 0.5
 	hunger = maxf(hunger, 40.0)
 	thirst = maxf(thirst, 40.0)
-	global_position = game.world.town_spawn + Vector3(rng.randf_range(-2, 2), 0.5, rng.randf_range(-2, 2))
+	var deep := World.is_deep(global_position) and game.world.locations.has("deep_lamp")
+	if deep:   # down the Deep Line: back in the lamp room (town is a long way up, and the preview would be over)
+		global_position = (game.world.locations["deep_lamp"] as Vector3) + Vector3(rng.randf_range(-1, 1), 0.5, rng.randf_range(-1, 1))
+	else:
+		global_position = game.world.town_spawn + Vector3(rng.randf_range(-2, 2), 0.5, rng.randf_range(-2, 2))
 	velocity = Vector3.ZERO
 	climbing = false
 	_trail.clear()
-	game.hud.big_title("You blacked out", "Somebody dragged you back to Hollow Creek." + (" You lost $%d." % lost if lost > 0 else ""))
+	game.hud.big_title("You blacked out", ("Something dragged you back to the lamp room." if deep else "Somebody dragged you back to Hollow Creek.") + (" You lost $%d." % lost if lost > 0 else ""))
 	Profile.save_profile()
 	_send_status()
 
@@ -1391,6 +1457,10 @@ func unstick() -> String:
 	var here := global_position
 	var to := Vector3.INF
 	var where := "near"
+	if World.is_deep(here) and w.deep:
+		# down in the Deep Line: back to the lamp room by the cage lift (lit, safe, and the way up)
+		where = "deep"
+		to = (w.locations["deep_lamp"] as Vector3) + Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))
 	var home: Building = w.building_at(here + Vector3.UP * 0.5)
 	if home:
 		where = "inside"
@@ -1717,7 +1787,7 @@ func _local_view(delta: float) -> void:
 	_update_burn_fx(camera, Vector3(0.0, -0.75, -0.6), 0.7)
 	flashlight.visible = flashlight_on
 	if flashlight_on:
-		var e := 4.5
+		var e := _light_energy()
 		if hex_t > 0.0:
 			e *= 0.05 if fmod(hex_t, 0.27) < 0.14 else 0.55
 		elif battery < 20.0:

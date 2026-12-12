@@ -20,6 +20,7 @@ var rain := 0.0           # how hard it's raining now, 0..1 (eases toward the sc
 var wet := 0.0            # how wet the ground looks (it dries more slowly than the rain stops)
 var forced := false       # --storm, or the robot: a storm now, whatever the schedule says
 var indoors := false      # the camera is inside a building
+var deep := false         # the camera is down in the Deep Line: no rain, no lightning, thunder far off
 var rain_here := false    # rain is falling where the camera is (outdoors, in a storm)
 var flash := 0.0          # the lightning flash right now, 0..1
 var flash_peak := 0.0     # the brightest the last strike got (the robot checks it)
@@ -233,7 +234,7 @@ func _process(delta: float) -> void:
 		th["in"] = float(th["in"]) - delta
 		if float(th["in"]) <= 0.0:
 			_thunder_q.remove_at(i)
-			Sfx.play("thunder_near" if th["near"] else "thunder", float(th["vol"]) - (4.0 if indoors else 0.0), float(th["pitch"]))
+			Sfx.play("thunder_near" if th["near"] else "thunder", float(th["vol"]) - (16.0 if deep else (4.0 if indoors else 0.0)), float(th["pitch"]) * (0.7 if deep else 1.0))
 			thunders += 1
 			(th["log"] as Dictionary)["heard"] = game.now
 	# where the camera is: indoors, and the buildings the rain keeps out of
@@ -241,17 +242,18 @@ func _process(delta: float) -> void:
 	_t_place -= delta
 	if cam and _t_place <= 0.0:
 		_t_place = 0.15
-		indoors = game.world.building_at(cam.global_position) != null
+		deep = World.is_deep(cam.global_position)
+		indoors = deep or game.world.building_at(cam.global_position) != null
 		if _visual and rain > 0.0:
 			_place_holes(cam.global_position)
 	rain_here = rain > 0.03 and not indoors
 	# rain all round outdoors; indoors you hear it drumming on the roof and muffled through the walls
-	_rain_vol = move_toward(_rain_vol, rain * (0.22 if indoors else 1.0), delta * 1.5)
-	_roof_vol = move_toward(_roof_vol, rain if indoors else 0.0, delta * 1.5)
+	_rain_vol = move_toward(_rain_vol, 0.0 if deep else rain * (0.22 if indoors else 1.0), delta * 1.5)
+	_roof_vol = move_toward(_roof_vol, rain if indoors and not deep else 0.0, delta * 1.5)
 	_rain_snd.volume_db = linear_to_db(maxf(_rain_vol * 0.3, 0.0001))
 	_roof_snd.volume_db = linear_to_db(maxf(_roof_vol * 0.42, 0.0001))
 	if _visual:
-		_rain_mi.visible = rain > 0.01
+		_rain_mi.visible = rain > 0.01 and not deep
 		if _rain_mi.visible:
 			_rain_mat.set_shader_parameter("density", rain)
 			var lum := lerpf(0.16, 0.3, float(game.daylight)) + flash * 0.6
@@ -321,7 +323,7 @@ func _animate_flash(delta: float) -> void:
 		sky.set_shader_parameter("flash", flash)
 	if _light:
 		_light.visible = flash > 0.004
-		_light.light_energy = flash * (0.3 if indoors else 1.5)
+		_light.light_energy = 0.0 if deep else flash * (0.3 if indoors else 1.5)
 	if _bolt:
 		_bolt.visible = flash > 0.05 and _strike_t >= 0.0 and _strike_t < 0.45 and _bolt.mesh != null
 		if _bolt.visible:

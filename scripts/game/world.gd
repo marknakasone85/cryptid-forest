@@ -5,6 +5,11 @@ extends Node3D
 
 const TOWN_RADIUS := 46.0
 const CHUNK := 90.0
+## The Deep Line (scripts/game/deep.gd, the Part Two preview) has its floor here, below the lowest ground in the
+## valley. Anything lower than DEEP_TOP is down there.
+const DEEP_Y := -48.0
+const DEEP_TOP := -20.0
+const DEEP := preload("res://scripts/game/deep.gd")   # preloaded: exported builds can miss class names
 
 var terrain: Terrain
 var rng := RandomNumberGenerator.new()
@@ -41,6 +46,10 @@ var ufo: Node3D
 var ufo_info := {}
 var wreck_info := {}
 var _P: Script                          # the prop builders (scripts/game/props.gd)
+var tunnel_node: Node3D                 # the big tunnel's portal (its tube runs into local -Z)
+var deep                                # the Deep Line under the mountain (scripts/game/deep.gd)
+var dark_k := 0.0                       # 0..1: how far the camera is down in the dark (the game sets it)
+var dark_floor := 0.01                  # the faint light left down there (Easy: a little more, the game sets it)
 var _pad_list: Array = []        # [Vector3, radius] keep-clear areas
 
 
@@ -63,6 +72,11 @@ func build(seed_value: int) -> void:
 	_forest()
 	_scatter_spots()
 	_river_sounds()
+	# last, so nothing else in the valley moves: the Deep Line under the mountain (Part Two preview)
+	if tunnel_node:
+		deep = DEEP.new()
+		add_child(deep)
+		deep.build(self, tunnel_node)
 
 
 # ------------------------------------------------------------ layout
@@ -176,6 +190,7 @@ func _act2() -> void:
 	_story_npcs()
 	var tp: Vector3 = track_pts[track_s.bsearch(tunnel_s)]
 	var node := _prop_node(Vector3(tp.x, tp.y - Terrain.RAIL_TOP, tp.z), track_dir(tunnel_s))
+	tunnel_node = node
 	if _P:
 		_P.tunnel_portal(node)
 	else:
@@ -927,6 +942,22 @@ func set_time(hour: float, fog_amount: float) -> void:
 		env.fog_density *= 0.35
 		env.volumetric_fog_density *= 0.3
 		env.fog_light_color = Color(0.06, 0.08, 0.06)
+	# down in the Deep Line: no sun, no moon, no sky, nearly no light at all but your own (the goggles help
+	# a little: there's hardly any light down there for them to amplify)
+	env.fog_height = 7.0 if dark_k < 0.5 else DEEP_Y - 30.0   # (the valley's low-lying fog would fill the tunnels)
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG if dark_k < 0.5 else Environment.REFLECTION_SOURCE_DISABLED
+	if dark_k > 0.0:
+		var k := dark_k
+		env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.17 if night_vision else dark_floor, k)
+		if not night_vision:
+			env.ambient_light_color = env.ambient_light_color.lerp(Color(0.45, 0.5, 0.62), k)
+		sun.light_energy *= 1.0 - k
+		env.fog_light_color = env.fog_light_color.lerp(Color(0.003, 0.003, 0.004), k)
+		env.fog_density = lerpf(env.fog_density, 0.025, k)
+		env.fog_height_density = lerpf(env.fog_height_density, 0.0, k)
+		env.volumetric_fog_density = lerpf(env.volumetric_fog_density, 0.018, k)
+		env.volumetric_fog_albedo = env.volumetric_fog_albedo.lerp(Color(0.6, 0.6, 0.6), k)
+		env.adjustment_saturation = lerpf(env.adjustment_saturation, 1.0, k)
 
 
 ## A storm over the top of set_time's sky: clouds close in and hide the stars and the moon, the day goes
@@ -1745,7 +1776,19 @@ func _river_sounds() -> void:
 
 
 # ------------------------------------------------------------ queries
+## Down in the Deep Line (or anywhere that low).
+static func is_deep(p: Vector3) -> bool:
+	return p.y < DEEP_TOP
+
+
+## The floor under `p`: the ground, or the Deep Line's floor down there.
+func ground_y(p: Vector3) -> float:
+	return DEEP_Y if is_deep(p) else terrain.sample(p.x, p.z)
+
+
 func in_town(p: Vector3, margin: float = 0.0) -> bool:
+	if is_deep(p):
+		return false
 	return Vector2(p.x, p.z).distance_to(Vector2(town_center.x, town_center.z)) < TOWN_RADIUS + margin
 
 
@@ -1768,6 +1811,8 @@ func building_at(p: Vector3) -> Building:
 
 
 func in_bush(p: Vector3) -> bool:
+	if is_deep(p):
+		return false
 	var key := Vector2i(int(floorf(p.x / 10.0)), int(floorf(p.z / 10.0)))
 	var p2 := Vector2(p.x, p.z)
 	for dx in range(-1, 2):
@@ -1789,15 +1834,21 @@ func by_lit_fire(p: Vector3, r: float) -> bool:
 
 
 func is_water(p: Vector3) -> bool:
+	if is_deep(p):
+		return false
 	return terrain.sample(p.x, p.z) < Terrain.WATER - 0.15 and p.y < Terrain.WATER + 0.6
 
 
 func near_water(p: Vector3) -> bool:
+	if is_deep(p):
+		return false
 	return terrain.river_dist(p.x, p.z) < Terrain.RIVER_W * 1.0 + 1.0 and p.y < Terrain.WATER + 2.5
 
 
 ## A walkable point between rmin and rmax from `around`, away from town, water and buildings.
 func random_point(around: Vector3, rmin: float, rmax: float, avoid_town: bool = true) -> Vector3:
+	if is_deep(around):
+		return deep.random_point(around, rmin, rmax) if deep else Vector3.INF
 	for i in range(30):
 		var a := randf() * TAU
 		var r := randf_range(rmin, rmax)
@@ -1818,6 +1869,8 @@ func random_point(around: Vector3, rmin: float, rmax: float, avoid_town: bool = 
 
 ## If the straight line a->b passes through a building, return a corner to walk around it.
 func route_around(a: Vector3, b: Vector3) -> Vector3:
+	if is_deep(a):
+		return deep.route(a, b) if deep else b
 	for bd in buildings:
 		var bl: Building = bd
 		if bl.global_position.distance_to(a) > 30.0:

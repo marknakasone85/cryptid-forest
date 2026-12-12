@@ -1418,6 +1418,8 @@ func _tailypo_check() -> void:
 		"the weapon guide says nothing hurts it, and the purple light points at the tail")
 	game.remove_creature(c.cid)
 	await _wait(0.3)
+	if tp == Vector3.INF:
+		return   # (no tail lying anywhere: the check above failed, and walking "to" it would teleport to infinity)
 	await _walk_to(tp + Vector3(1.0, 0.0, 0.0))
 	_look_at(tp)
 	await _wait(0.4)
@@ -2798,8 +2800,23 @@ func _follow() -> void:
 	var ended := false
 	var saw_bandage := false
 	var freed := false
+	var was_deep := false
+	var dark_ok := false
+	var chalk_seen := false
+	var deep_told := false
 	while true:
 		await _wait(1.0)
+		# the Deep Line (the host's --pt-deep): dark for us too, and the host's chalk arrow shows here
+		var dp = game.world.deep
+		if dp and World.is_deep(me.global_position):
+			was_deep = true
+			dark_ok = dark_ok or game.world.dark_k > 0.99
+			chalk_seen = chalk_seen or dp.chalk_count() > 0
+		if game.flags.has("wade_cap") and was_deep and not deep_told:
+			deep_told = true
+			_check(dark_ok, "follower: it's dark down in the Deep Line on this computer too")
+			_check(chalk_seen, "follower sees the host's chalk arrow")
+			_say("RESULT %d/%d passed" % [passed, passed + failed.size()])
 		# the host's robot does the witch's side quest after the ending: the same bandage, and Nell set free, here
 		var nell: Npc = game.world.npcs.get("nell")
 		if nell and game.flags.has("nell_hurt") and not game.flags.has("witch_free"):
@@ -3026,6 +3043,245 @@ func _settle(p: Vector3) -> Vector3:
 	return me.global_position
 
 
+# ------------------------------------------------------------ the Deep Line (Part 2 preview)
+## Walk with real key presses toward `to`: down in the Deep Line it steers by the doorways (deep.route), up
+## top straight at it. True if it got within `near` metres in `secs`.
+func _walk_deep(to: Vector3, secs: float, near: float = 1.5, label: String = "") -> bool:
+	var dp = game.world.deep
+	var t := 0.0
+	if hud._open != "":
+		hud.close_all()
+		await _wait(0.3)
+	Input.action_press("move_forward")
+	while t < secs and Vector2(me.global_position.x - to.x, me.global_position.z - to.z).length() > near:
+		var nxt: Vector3 = dp.route(me.global_position, to) if World.is_deep(me.global_position) else to
+		_look_at(Vector3(nxt.x, me.eye_pos().y, nxt.z))
+		await _wait(0.1)
+		t += 0.1
+		if Settings.has_arg("pt-trace") and fmod(t, 1.0) < 0.1:
+			var lp: Vector3 = dp.local(me.global_position) if World.is_deep(me.global_position) else game.world.tunnel_node.to_local(me.global_position)
+			_say("  trace %s t=%.0f local=%s piece=%d next=%s vel=%s" % [label, t, str(lp.snapped(Vector3.ONE * 0.1)), dp.piece_at(me.global_position),
+				str((dp.local(nxt) if World.is_deep(nxt) else game.world.tunnel_node.to_local(nxt)).snapped(Vector3.ONE * 0.1)), str(me.velocity.snapped(Vector3.ONE * 0.1))])
+	Input.action_release("move_forward")
+	await _wait(0.2)
+	var left := Vector2(me.global_position.x - to.x, me.global_position.z - to.z).length()
+	if left > near:
+		_say("  (walk %s stopped %.1f m short at %s after %.0f s)" % [label, left, str(me.global_position.snapped(Vector3.ONE * 0.1)), t])
+	return left <= near
+
+
+func _clear_creatures() -> void:
+	for cid in game.creatures.keys():
+		game.remove_creature(cid)
+	await _wait(0.2)
+
+
+func _deep_check() -> void:
+	var dp = game.world.deep
+	if dp == null:
+		_check(false, "the Deep Line is built")
+		return
+	_say("the Deep Line (Part 2 preview)")
+	if Settings.has_arg("preview"):   # started from the Part 2 preview button
+		_check(game.replay and game.chapter == 9 and game.start_at == "deep" and me.global_position.distance_to(dp.top_cage) < 5.0 and game.hour < 12.0,
+			"the Part 2 preview button starts a throwaway copy, in the morning, by the cage lift (replay=%s ch=%d %.0f m from the cage, %.1f h)" % [game.replay, game.chapter, me.global_position.distance_to(dp.top_cage), game.hour])
+	if me.downed:
+		me.revive()
+	await _clear_creatures()
+	dp._beast_cd = game.now + 100000.0   # the Beast and the fake train light only when the test asks for them
+	dp._light_next = game.now + 100000.0
+	for k in ["headlamp", "canary", "chalk"]:
+		Profile.take_item(k, Profile.count(k))
+	me.refresh_light()
+	var flares0 := Profile.count("flare")
+	# 1. walk in from outside the big tunnel to the cage lift, then down
+	var fwd: Vector3 = -game.world.tunnel_node.global_basis.z
+	var outside: Vector3 = (game.world.locations["tunnel"] as Vector3) - fwd * 10.0
+	outside.y = game.world.terrain.sample(outside.x, outside.z)
+	await _walk_to(outside)
+	_check(await _walk_deep(dp.top_cage, 20.0, 1.2, "into the big tunnel"), "walked in from outside the big tunnel to the cage lift (its red lamp)")
+	await _tap_e_and_wait(3.5)
+	var down: bool = World.is_deep(me.global_position) and me.global_position.distance_to(dp.bottom_cage) < 2.0
+	_check(down, "E in the cage takes the lift down to the Deep Line (at %s)" % str(me.global_position.snapped(Vector3.ONE)))
+	if not down:
+		await _walk_to(dp.bottom_cage)
+	await _wait(0.6)
+	_check(game.world.dark_k > 0.99 and game.world.env.ambient_light_energy < 0.06 and game.world.sun.light_energy < 0.01,
+		"it's dark down there (ambient %.3f, sun %.3f)" % [game.world.env.ambient_light_energy, game.world.sun.light_energy])
+	_check(game.weather.deep and not game.weather.rain_here, "no rain or lightning reaches the Deep Line")
+	_check(game.nearest_player(game.world.town_spawn, false) == null if game.players.size() == 1 else true,
+		"up top, the monsters don't hunt someone who's down in the Deep Line")
+	# 2. the lamp room: headlamp, Pip, chalk, the phone
+	for k in ["headlamp", "canary", "chalk", "phone"]:
+		await _walk_to(dp.points[k])
+		await _tap_e_and_wait(0.8)
+	_check(Profile.count("headlamp") == 1 and absf(me.flashlight.spot_angle - 33.0) < 0.1, "E takes a miner's headlamp: a wider beam (%.0f degrees)" % me.flashlight.spot_angle)
+	_check(Profile.count("canary") == 1 and dp._label.visible and "Pip is singing" in dp._label.text, "E takes Pip the canary, and Pip sings in the good air")
+	_check(Profile.count("chalk") == 20, "E takes 20 chalk (%d)" % Profile.count("chalk"))
+	me.battery = 100.0
+	me.flashlight_on = true
+	await _wait(2.4)
+	var used := 100.0 - me.battery
+	me.flashlight_on = false
+	_check(used > 0.3 and used < 0.75, "the headlamp's batteries last twice as long (%.2f%% in 2.4 s)" % used)
+	await _walk_to(game.world.locations["deep_lamp"])
+	var marks: int = dp.chalk_count()
+	await _key(KEY_X)
+	await _wait(0.6)
+	_check(dp.chalk_count() == marks + 1 and Profile.count("chalk") == 19, "X draws a glowing chalk arrow on the ground (%d marks, %d chalk left)" % [dp.chalk_count(), Profile.count("chalk")])
+	# 3. really walk it: the rails to the iron gate (through the gas), then back through the mine galleries
+	_check(await _walk_deep(dp.points["cap"], 70.0, 1.6, "up the line to the gate"), "walked up the old line from the lamp room, through the gas and the cavern, to the iron gate")
+	var paid := Profile.money
+	await _tap_e_and_wait(1.5)
+	_check(game.flags.has("wade_cap"), "E takes Wade's cap off the gate (the Part 2 preview's goal)")
+	_check(Profile.money >= paid + 60 or Settings.has_arg("follow"), "the Sheriff pays for news of Wade (+$%d)" % (Profile.money - paid))
+	var lunch: Vector3 = dp.points["note"]
+	_check(await _walk_deep(lunch, 70.0, 1.6, "back through the galleries"), "walked back down through the cavern and the timbered galleries to the miners' lunch room")
+	await _tap_e_and_wait(2.0)
+	_check(game.flags.has("deep_note"), "E in Wade's locker finds his note")
+	_check(await _walk_deep(dp.points["chalk"], 70.0, 1.6, "back to the lamp room"), "walked from the lunch room back to the lamp room")
+	# 4. the gas: Pip goes quiet, no fire, and staying hurts
+	Profile.give_weapon("torch")
+	Profile.torch_burn = 60.0
+	if Profile.count("flare") == 0:
+		Profile.add_item("flare", 1)
+	if Profile.count("molotov") == 0:
+		Profile.add_item("molotov", 1)
+	me.refresh_loadout()
+	await _walk_to(game.world.locations["deep_gas"])
+	await _wait(0.6)
+	_check(dp._label.visible and "PIP STOPPED SINGING" in dp._label.text, "in the gas Pip goes quiet and the screen says no fire")
+	await _press("slot_4")
+	await _wait(0.3)
+	_check(me.weapon_id != "torch", "no torch in the gas (holding %s)" % me.weapon_id)
+	var fl := Profile.count("flare")
+	var mo := Profile.count("molotov")
+	await _press("throw_flare")
+	await _press("throw_molotov")
+	await _wait(0.4)
+	_check(Profile.count("flare") == fl and Profile.count("molotov") == mo, "flares and molotovs won't light in the gas")
+	godmode = false
+	me.hp = me.max_hp
+	await _wait((18.0 if game.diff_id == "easy" else 12.0) + 2.5)
+	_check(me.hp < me.max_hp, "staying in the gas too long hurts (%.0f/%.0f)" % [me.hp, me.max_hp])
+	godmode = true
+	me.hp = me.max_hp
+	await _walk_to(game.world.locations["deep_junction"])
+	await _wait(0.4)
+	_check(not dp.in_gas(me.global_position), "out of the gas again")
+	# 5. the lamp keeps monsters out of the lamp room
+	var lamp_c: Creature = game.spawn_creature("bladenboro", (game.world.locations["deep_lamp"] as Vector3) + Vector3(2.5, 0.0, -2.5))
+	await _wait(5.0)
+	_check(lamp_c != null and is_instance_valid(lamp_c) and not dp.in_safe(lamp_c.global_position), "the lamp drives the Beast out of the lamp room")
+	await _clear_creatures()
+	# 6. the Beast: a light in its eyes drives it off; in the dark it finds you round corners
+	var jn: Vector3 = game.world.locations["deep_junction"]
+	await _walk_to(jn)
+	var beast: Creature = game.spawn_creature("bladenboro", jn + Vector3(0.0, 0.0, -9.0))
+	await _wait(0.3)
+	_look_at(beast.global_position + Vector3.UP * 0.6)
+	me.battery = 100.0
+	me.flashlight_on = true
+	var fled := false
+	for i in range(40):
+		await _wait(0.1)
+		_look_at(beast.global_position + Vector3.UP * 0.6)
+		if beast.state == Creature.FLEE:
+			fled = true
+			break
+	me.flashlight_on = false
+	_check(fled, "a light in the Beast of Bladenboro's eyes drives it off")
+	await _wait(2.0)
+	_check(dp.contains(beast.global_position), "the Beast runs off down the tunnels, not into the rock")
+	await _clear_creatures()
+	await _walk_to(lunch + Vector3(3.0, 0.0, 0.0))
+	var hunter: Creature = game.spawn_creature("bladenboro", game.world.locations["deep_cavern"] + Vector3(-11.0, 0.0, 0.0))
+	await _wait(0.3)
+	var got := false
+	var best := INF
+	for i in range(180):
+		if hunter.state != Creature.CHASE and hunter.state != Creature.ATTACK:
+			hunter.target_id = me.peer_id
+			hunter._set_state(Creature.CHASE, 18.0)
+		await _wait(0.1)
+		best = minf(best, hunter.global_position.distance_to(me.global_position))
+		if best < 2.5:
+			got = true
+			break
+	_check(got, "the Beast finds its way to you through the doorways and round the corners (got within %.1f m)" % best)
+	await _clear_creatures()
+	# 7. the dancing lights can't cross the iron rails
+	var cav: Vector3 = game.world.locations["deep_cavern"]
+	await _walk_to(cav)
+	var wisps: Array = []
+	for i in range(4):
+		var a := TAU * i / 4.0
+		wisps.append(game.spawn_creature("fairy", cav + Vector3(cos(a) * 6.0, 0.0, sin(a) * 6.0)))
+	godmode = false
+	me.hp = me.max_hp
+	var closest := INF
+	for i in range(100):
+		await _wait(0.1)
+		for w in wisps:
+			if is_instance_valid(w):
+				closest = minf(closest, dp.iron_dist((w as Creature).global_position))
+	_check(me.hp >= me.max_hp - 0.01 and closest >= 1.5, "standing on the iron rails, the dancing lights can't touch you (hp %.0f, nearest %.1f m from the iron)" % [me.hp, closest])
+	await _walk_to(cav + Vector3(-9.0, 0.0, 2.0))
+	var hurt := false
+	for i in range(250):
+		await _wait(0.1)
+		if me.hp < me.max_hp - 0.01:
+			hurt = true
+		for w in wisps:   # (with a friend beside you, they may go for the friend: that counts too)
+			if is_instance_valid(w) and (w as Creature).state == Creature.ATTACK:
+				hurt = true
+		if hurt:
+			break
+	_check(hurt, "off the rails, they come for you")
+	godmode = true
+	me.hp = me.max_hp
+	await _clear_creatures()
+	# 8. the dancing lights' trick: a train lamp coming down the line, then wisps
+	dp._light_next = 0.0
+	await _walk_to(cav)
+	var saw_light := false
+	var spawned := false
+	for i in range(160):
+		await _wait(0.1)
+		if dp._light != null:
+			saw_light = true
+		for cid in game.creatures:
+			if (game.creatures[cid] as Creature).type == "fairy":
+				spawned = true
+		if spawned:
+			break
+	_check(saw_light and spawned, "near the cavern a fake train light comes down the tunnel and bursts into dancing lights")
+	dp._light_next = game.now + 100000.0
+	await _clear_creatures()
+	# 9. I'm stuck! down here stays down here
+	var where: String = me.unstick()
+	await _wait(0.3)
+	_check(where == "deep" and dp.in_safe(me.global_position), "\"I'm stuck!\" in the Deep Line takes you back to the lamp room (%s)" % where)
+	# 10. and back up
+	await _walk_to(dp.bottom_cage + Vector3(-1.5, 0.0, 0.0))
+	_check(await _walk_deep(dp.bottom_cage, 10.0, 0.9, "into the bottom cage"), "walked into the bottom cage")
+	await _tap_e_and_wait(3.5)
+	await _wait(0.6)
+	var up := not World.is_deep(me.global_position) and me.global_position.distance_to(dp.top_cage) < 2.5
+	_check(up and game.world.dark_k < 0.01, "E in the bottom cage rides back up into the big tunnel")
+	_check(await _walk_deep(game.world.locations["deep_top"], 5.0, 0.6, "out of the cage") and await _walk_deep(outside, 20.0, 1.5, "out of the tunnel"),
+		"walked out of the cage and out of the big tunnel again")
+	var earl: Npc = game.world.npcs.get("earl")
+	if earl and earl.visible:   # (the preview's last chapter: Earl waits at the station)
+		await _talk("earl")
+		await _wait(0.6)
+		_check(game.flags.has("earl_told"), "Earl hears that Wade is alive")
+	dp._beast_cd = 0.0
+	dp._light_next = 0.0
+	if flares0 > Profile.count("flare"):
+		Profile.add_item("flare", flares0 - Profile.count("flare"))
+
+
 func _run() -> void:
 	while not game.started or game.local_player == null:
 		await _wait(0.5)
@@ -3063,6 +3319,8 @@ func _run() -> void:
 		if Settings.arg("stuck-bump", "1") != "0":
 			var bumps := await _bump_scan("running into the train")
 			_check(bumps.is_empty(), "running and jumping into the parked train never traps you (%d traps)" % bumps.size())
+	elif Settings.has_arg("pt-deep"):   # --pt-deep: only the Deep Line (the Part 2 preview)
+		await _deep_check()
 	elif Settings.has_arg("pt-bridge"):   # --pt-bridge: only walk over the footbridge (quick)
 		var a: Vector3 = game.world.locations["bridge_a"]
 		var b: Vector3 = game.world.locations["bridge_b"]
@@ -3081,6 +3339,7 @@ func _run() -> void:
 		if not Settings.has_arg("pt-features"):   # --pt-features: only the feature checks (quick)
 			await _campaign()
 		await _features()
+		await _deep_check()
 	_say("RESULT %d/%d passed" % [passed, passed + failed.size()])
 	for f in failed:
 		_say("  failed: " + f)

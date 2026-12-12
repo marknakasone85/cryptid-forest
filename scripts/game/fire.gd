@@ -44,6 +44,8 @@ func _key(p: Vector3) -> Vector2i:
 
 func cells_near(p: Vector3, radius: float) -> Array:
 	var out: Array = []
+	if World.is_deep(p):
+		return out   # no thickets down in the Deep Line (and never the ones growing over it)
 	var k := _key(p)
 	var span := int(ceilf(radius / GRID))
 	var p2 := Vector2(p.x, p.z)
@@ -70,6 +72,8 @@ func burning_at(p: Vector3, margin: float) -> Dictionary:
 				return {"pos": cp, "r": float(c["r"]) + 1.0}
 	for gf in ground:
 		var gp: Vector3 = gf["pos"]
+		if World.is_deep(gp) != World.is_deep(p):
+			continue
 		if p2.distance_to(Vector2(gp.x, gp.z)) < float(gf["r"]) + margin:
 			return {"pos": gp, "r": float(gf["r"])}
 	return {}
