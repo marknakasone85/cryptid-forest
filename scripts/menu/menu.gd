@@ -537,7 +537,7 @@ func _refresh_lobby_info() -> void:
 		lobby_info.text = "Waiting for the host to start..."
 	start_btn.visible = host
 	newcamp_btn.visible = host
-	chapters_btn.visible = host and not Settings.part2   # (Cryptid Forest 2 has one chapter so far)
+	chapters_btn.visible = host
 
 
 # ------------------------------------------------------------ character
@@ -587,7 +587,7 @@ func _build_character() -> void:
 
 	char_box.add_child(_spacer(6))
 	char_box.add_child(_label("Skills", 26, ACCENT))
-	for id in GameData.SKILL_ORDER:
+	for id in GameData.skill_order():
 		var info: Dictionary = GameData.SKILLS[id]
 		var rank := Profile.skill_rank(id)
 		var mx := int(info["max"])
@@ -622,7 +622,7 @@ func _build_character() -> void:
 	char_box.add_child(_spacer(6))
 	char_box.add_child(_label("Weapons", 26, ACCENT))
 	char_box.add_child(_label("Each weapon has its own number key, shown under its picture at the top right of the screen. The mouse wheel goes through them all.", 16, DIM))
-	for w in GameData.WEAPON_ORDER:
+	for w in GameData.weapon_order():
 		var wid := str(w)
 		if not Profile.weapons.has(wid):
 			continue
@@ -713,12 +713,13 @@ func _build_chapters() -> void:
 func _refresh_chapters() -> void:
 	_clear(chapters_box)
 	var best := Net.best_chapter()
-	for i in range(Story.CHAPTERS.size()):
-		var ch: Dictionary = Story.CHAPTERS[i]
+	var first := Story.P2 if Settings.part2 else 0
+	for i in range(first, Story.last_chapter(Settings.part2) + 1):
+		var ch: Dictionary = Story.chapter_at(i)
 		if (ch["objectives"] as Array).is_empty():
 			continue
 		var unlocked := i <= best
-		var title := "Chapter %d:  %s" % [i + 1, str(ch["title"])]
+		var title := "Chapter %d:  %s" % [Story.chapter_number(i), str(ch["title"])]
 		var b := _button(title if unlocked else title + "   (locked)", func(): Net.start_chapter(i), 20)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.disabled = not unlocked

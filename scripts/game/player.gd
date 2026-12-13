@@ -19,6 +19,8 @@ const FLAG_TORCH := 64
 const FLAG_INSIDE := 128
 const FLAG_BURN := 256
 const FLAG_RIDE := 512   # standing on the train: the position sent is on the flatcar, not in the world
+const FLAG_SEARCH := 1024   # Cryptid Forest 2: holding a lit searchlight
+const FLAG_MASK := 2048     # Cryptid Forest 2: wearing the gas mask (in bad air)
 
 var peer_id := 1
 var game: Game
@@ -205,6 +207,7 @@ func _ready() -> void:
 		add_child(name_tag)
 	net_pos = global_position
 	_prev_pos = global_position
+	_gear_ready()
 
 
 func _build_body() -> void:
@@ -253,7 +256,7 @@ func look_dir() -> Vector3:
 
 
 func light_on() -> bool:
-	return flashlight_on and not downed
+	return (flashlight_on or searchlight_on()) and not downed
 
 
 func alive() -> bool:
@@ -287,7 +290,7 @@ func refresh_loadout() -> void:
 ## The weapons you own, in number-key order (the weapon bar at the top right shows the same).
 func owned_weapons() -> Array[String]:
 	var out: Array[String] = []
-	for w in GameData.WEAPON_ORDER:
+	for w in GameData.weapon_order():
 		if Profile.weapons.has(w):
 			out.append(str(w))
 	return out
@@ -343,6 +346,7 @@ func _set_weapon(id: String) -> void:
 	_update_ammo()
 	torch_burn = Profile.torch_burn
 	Sfx.play("click", -12.0, 0.8)
+	_gear_equipped(id)
 
 
 func _update_ammo() -> void:
@@ -563,6 +567,7 @@ func _local_physics(delta: float) -> void:
 					_trail.pop_back()
 	# survival
 	_survival(delta)
+	_gear_tick(delta)
 	# actions
 	if act:
 		if not climbing:   # both hands on the ladder
@@ -581,9 +586,11 @@ func _local_physics(delta: float) -> void:
 			_quick_heal()
 		if Input.is_action_just_pressed("chalk") and game.world.deep:
 			game.world.deep.draw_chalk(self)
-		for i in range(GameData.WEAPON_ORDER.size()):
-			if Input.is_action_just_pressed("slot_%d" % (i + 1)):
-				equip_slot(i)
+		if not climbing:
+			_gear_input()
+		for k in range(10):
+			if Input.is_action_just_pressed("slot_%d" % k):
+				_number_key(k)
 		if Input.is_action_just_pressed("next_weapon"):
 			_cycle_weapon(1)
 		elif Input.is_action_just_pressed("prev_weapon"):
@@ -685,7 +692,7 @@ func _survival(delta: float) -> void:
 	else:
 		stamina = minf(stamina_max, stamina + 16.0 * delta * (0.5 if hunger < 20.0 else 1.0))
 	if flashlight_on:
-		battery -= delta * 100.0 / 240.0 / (1.0 + 0.25 * Profile.skill_rank("firekeeper")) * (0.5 if Profile.count("headlamp") > 0 else 1.0)
+		battery -= delta * 100.0 / 240.0 / (1.0 + 0.25 * Profile.skill_rank("firekeeper")) * (0.5 if Profile.count("headlamp") > 0 else 1.0) / caver_battery()
 		if battery <= 0.0:
 			battery = 0.0
 			flashlight_on = false
@@ -782,6 +789,10 @@ func _flags() -> int:
 		f |= FLAG_BURN
 	if riding:
 		f |= FLAG_RIDE
+	if searchlight_on():
+		f |= FLAG_SEARCH
+	if has_gas_mask() and in_bad_air():
+		f |= FLAG_MASK
 	return f
 
 
@@ -841,6 +852,8 @@ func _weapons(delta: float) -> void:
 				draw_t = 0.0
 			elif Input.is_action_just_pressed("fire") and reserve <= 0:
 				game.hud.message("No arrows. Hank sells them, or craft them at a workbench.")
+		"lamp":
+			_lamp_input()   # (Cryptid Forest 2's searchlight: click switches it on and off)
 		_:
 			if Input.is_action_just_pressed("fire") and fire_cd <= 0.0:
 				_melee(w)
@@ -855,7 +868,7 @@ func _start_reload(w: Dictionary) -> void:
 		Sfx.play("shell", -3.0)
 	else:
 		reload_t = float(w["reload"])
-		Sfx.play("reload", -2.0)
+		Sfx.play(str(w.get("reload_snd", "reload")), -2.0)
 
 
 func _reload_step(w: Dictionary) -> void:
@@ -870,7 +883,7 @@ func _reload_step(w: Dictionary) -> void:
 			Sfx.play("shell", -3.0, rng.randf_range(0.95, 1.05))
 		else:
 			reloading = false
-			Sfx.play("pump", -3.0)
+			Sfx.play(str(w.get("cycle_snd", "pump")), -3.0)
 			cycle_t = 0.3
 	else:
 		var take := mini(size - mag, Profile.count(ammo))
@@ -901,6 +914,9 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 	elif weapon_id == "rifle":
 		cycle_t = 1.05
 		get_tree().create_timer(0.35).timeout.connect(func() -> void: Sfx.play("bolt", -4.0))
+	elif weapon_id == "lever":   # (Cryptid Forest 2) the lever works the next round in quicker than a bolt
+		cycle_t = LEVER_CYCLE
+		get_tree().create_timer(0.18).timeout.connect(func() -> void: Sfx.play("lever", -4.0))
 	var marks := Profile.skill_rank("marksman")
 	var easy := game.diff_id == "easy"
 	var spread := float(w["ads_spread"] if ads else w["hip_spread"])
@@ -962,8 +978,11 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 			elif i < 3:
 				Mats.spark(game, end, Color(1.0, 0.8, 0.5), 5)
 		ends.append(end)
+	if bool(w.get("bolt", false)) and not ends.is_empty():
+		_bolt_lands(origin, ends[0])   # (Cryptid Forest 2's glow bolts stick and glow; before the hit, while it still stands)
 	for cid in hits:
-		game.request_hit(int(cid), float(hits[cid]), false, -b.z, rays.get(cid, []), bool(w.get("silver", false)), kind == "bow")
+		game.request_hit(int(cid), float(hits[cid]), false, -b.z, rays.get(cid, []), bool(w.get("silver", false)),
+			"arrows" if kind == "bow" else (str(w["ammo"]) if bool(w.get("bolt", false)) else ""))
 	if not hits.is_empty():
 		Sfx.play("hit", -9.0, rng.randf_range(1.1, 1.3))
 		if any_head:
@@ -976,11 +995,11 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 	recoil_vis = 1.0
 	shake = minf(1.0, shake + kick * 1.5)
 	var muzzle: Vector3 = (vm["muzzle"] as Node3D).global_position
-	if kind == "gun":
+	if kind == "gun" and not bool(w.get("bolt", false)):
 		Sfx.play("gun_" + weapon_id, -1.0, rng.randf_range(0.96, 1.04))
 		_muzzle_flash(muzzle)
 	else:
-		Sfx.play("bow", -2.0)
+		Sfx.play("crossbow" if bool(w.get("bolt", false)) else "bow", -2.0)
 	for i in range(mini(ends.size(), 3)):
 		Mats.tracer(game, muzzle, ends[i])
 	game.make_noise(global_position, float(w["noise"]))
@@ -1081,6 +1100,8 @@ func _melee(w: Dictionary) -> void:
 				Sfx.play("hit", -2.0, rng.randf_range(0.9, 1.1))
 				shake = minf(1.0, shake + 0.15)
 				return
+		if weapon_id == "pick":   # (Cryptid Forest 2) the miner's pick sparks and clinks on rock
+			_pick_strike(origin, fwd, reach)
 	)
 	game.make_noise(global_position, float(w["noise"]))
 
@@ -1238,12 +1259,20 @@ func _scan() -> void:
 			if pos.distance_to(lad["deck"]) < 1.3:
 				_set_target({"key": "ladder_down", "kind": "ladder", "ladder": lad, "from": 1.0}, "E  Climb down the ladder")
 				return
+	# Cryptid Forest 2: the yard lamps, the cave doors, the boat, the gorge, the steam (scripts/game/saga.gd)
+	if game.saga:
+		var st: Dictionary = game.saga.interact_at(pos)
+		if not st.is_empty():
+			if st.has("hold"):
+				st["hold"] = _hold(float(st["hold"]))
+			_set_target(st, str(st["text"]))
+			return
 	# the Deep Line: the cage lift, and the things in the lamp room and down the line
 	if game.world.deep:
 		var dt: Dictionary = game.world.deep.interact_at(pos)
 		if not dt.is_empty():
 			if dt.has("hold"):
-				dt["hold"] = _hold(float(dt["hold"]))
+				dt["hold"] = _hold(float(dt["hold"])) / _engineer(dt)
 			_set_target(dt, str(dt["text"]))
 			return
 	var inside := game.world.building_at(pos + Vector3.UP * 0.5)
@@ -1272,7 +1301,7 @@ func _scan() -> void:
 		if (sp["pos"] as Vector3).distance_to(pos) < float(o.get("reach", 3.4)):
 			var lack := game.point_lack(o)
 			if lack == "":
-				_set_target({"key": "sp_" + str(sp["id"]), "kind": "story", "id": sp["id"], "hold": _hold(float(o.get("hold", 0.9)))}, str(o["prompt"]))
+				_set_target({"key": "sp_" + str(sp["id"]), "kind": "story", "id": sp["id"], "hold": _hold(float(o.get("hold", 0.9))) / _engineer(o)}, str(o["prompt"]))
 				return
 			if lack_text == "":
 				lack_text = lack
@@ -1284,7 +1313,7 @@ func _scan() -> void:
 		if s["available"] and (s["pos"] as Vector3).distance_to(pos) < 3.0 \
 				and game.world.building_at((s["pos"] as Vector3) + Vector3.UP * 0.5) == inside:
 			var texts := {"wood": "Press E  Gather firewood", "crate": "Press E  Search the supply crate", "coal": "Press E  Dig coal",
-				"scrap": "Press E  Scavenge the junk pile", "journal": "Press E  Search the hikers' camp"}
+				"scrap": "Press E  Scavenge the junk pile", "journal": "Press E  Search the hikers' camp", "planks": "Press E  Take some planks"}
 			_set_target({"key": "s%d" % s["id"], "kind": "spot", "id": s["id"], "hold": _hold(0.9)}, texts.get(s["kind"], "Press E  Search"))
 			return
 	for i in range(game.world.beacons.size()):
@@ -1324,6 +1353,7 @@ func _do_interact() -> void:
 		"story": game.use_point(str(target["id"]))
 		"tailypo": game.request_give_tail(int(target["id"]))
 		"deep": game.world.deep.use(str(target["what"]))
+		"saga": game.saga.use(str(target["what"]))
 		"beacon":
 			if game.diff_id == "easy" or Profile.take_item("lamp_oil", 1):
 				game.request_beacon(int(target["id"]))
@@ -1435,7 +1465,10 @@ func _black_out() -> void:
 	thirst = maxf(thirst, 40.0)
 	var deep := World.is_deep(global_position) and game.world.locations.has("deep_lamp")
 	if deep:   # down the Deep Line: back in the lamp room (town is a long way up, and the preview would be over)
-		global_position = (game.world.locations["deep_lamp"] as Vector3) + Vector3(rng.randf_range(-1, 1), 0.5, rng.randf_range(-1, 1))
+		var wake: Vector3 = game.world.locations["deep_lamp"]
+		if game.saga and game.world.map == "cinder":
+			wake = game.saga.cave_door(global_position, true)   # (the way out of the part of the cave you're in)
+		global_position = wake + Vector3(rng.randf_range(-1, 1), 0.5, rng.randf_range(-1, 1))
 	else:
 		global_position = game.world.town_spawn + Vector3(rng.randf_range(-2, 2), 0.5, rng.randf_range(-2, 2))
 	velocity = Vector3.ZERO
@@ -1461,6 +1494,8 @@ func unstick() -> String:
 		# down in the Deep Line: back to the lamp room by the cage lift (lit, safe, and the way up)
 		where = "deep"
 		to = (w.locations["deep_lamp"] as Vector3) + Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))
+		if game.saga and w.map == "cinder":
+			to = game.saga.cave_door(global_position, true) + Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))
 	var home: Building = w.building_at(here + Vector3.UP * 0.5)
 	if home:
 		where = "inside"
@@ -1597,7 +1632,7 @@ func _climb_step(delta: float, input: Vector2, act: bool) -> void:
 	var top: Vector3 = _ladder["top"]
 	var out: Vector3 = _ladder["out"]
 	var length := maxf(bot.distance_to(top), 0.1)
-	_climb_t = clampf(_climb_t - input.y * CLIMB_SPEED * delta / length, 0.0, 1.0)
+	_climb_t = clampf(_climb_t - input.y * climb_speed() * delta / length, 0.0, 1.0)
 	velocity = Vector3.ZERO
 	move_vel = Vector3.ZERO
 	knock = Vector3.ZERO   # a swipe taken on the ladder mustn't shove you off the deck when you step onto it
@@ -1650,6 +1685,8 @@ func _state(pos: Vector3, y: float, p: float, flags: int, wid: String) -> void:
 	in_building = flags & FLAG_INSIDE != 0
 	on_fire = flags & FLAG_BURN != 0
 	net_ride = flags & FLAG_RIDE != 0
+	search_lit = flags & FLAG_SEARCH != 0
+	mask_on = flags & FLAG_MASK != 0
 	if wid != net_weapon:
 		net_weapon = wid
 		_set_held(wid)
@@ -1657,8 +1694,8 @@ func _state(pos: Vector3, y: float, p: float, flags: int, wid: String) -> void:
 
 @rpc("authority", "call_remote", "unreliable")
 func _shot_fx(muzzle: Vector3, ends: Array, wid: String) -> void:
-	if wid == "bow":
-		Sfx.play_at("bow", muzzle, -2.0, 1.0, 30.0)
+	if wid == "bow" or wid == "crossbow":
+		Sfx.play_at(wid, muzzle, -2.0, 1.0, 30.0)
 	else:
 		Sfx.play_at("gun_" + wid, muzzle, 2.0, rng.randf_range(0.96, 1.04), 300.0)
 		_muzzle_flash(muzzle)
@@ -1704,6 +1741,7 @@ func _remote_physics(delta: float) -> void:
 	_speed = lerpf(_speed, flat.length() / maxf(delta, 0.001), 0.2)
 	_prev_pos = global_position
 	flashlight.visible = flashlight_on
+	_gear_remote()
 	_update_burn_fx(body_root, Vector3(0, 1.0, 0), 1.0)
 	head.position.y = lerpf(head.position.y, (CROUCH_EYE if crouching else EYE_H) if not downed else DOWNED_EYE, k)
 	_anim_phase += _speed * delta * 2.4
@@ -1811,6 +1849,7 @@ func _viewmodel(delta: float, w: Dictionary, hspeed: float) -> void:
 			pos = Vector3(-0.02, -0.1, -0.42)
 			rot = Vector3(0, 0, -0.25)
 		"torch": pos = Vector3(0.27, -0.33, -0.5)
+		"lamp": pos = Vector3(0.2, -0.2, -0.44)
 	if ads:
 		var z := -0.2 if weapon_id == "rifle" else -0.3
 		pos = Vector3(0.0, -float(vm["sight_y"]), z)
@@ -1850,3 +1889,301 @@ func _viewmodel(delta: float, w: Dictionary, hspeed: float) -> void:
 ## The witch laughed: the flashlight flickers and nearly dies for `secs`.
 func hex(secs: float) -> void:
 	hex_t = maxf(hex_t, secs)
+
+
+# ------------------------------------------------------------ Cryptid Forest 2's gear
+# The gas mask, the miner's pick, glow sticks, the crossbow's glow bolts, the lever-action, cold-iron spikes, the
+# searchlight, and the Caver and Engineer skills. What everyone sees goes through game.gear (gear.gd).
+const GEAR_MODELS := preload("res://scripts/game/gear_models.gd")
+const FLASH_REACH := 24.0      # a flashlight in a creature's eyes counts this far (Game.light_on)
+const FLASH_COS := 0.92        # and this close to the middle of the beam
+const SEARCH_REACH := 70.0     # the searchlight: much further...
+const SEARCH_COS := 0.9877     # ...and much narrower (9 degrees)
+const SEARCH_SECS := 60.0      # a full battery lasts this long in the searchlight (the flashlight: 240 s)
+const LEVER_CYCLE := 0.38      # the lever-action between shots (the bolt-action: 1.05 s)
+
+var search_lit := false        # the searchlight is switched on (and you're holding it)
+var mask_on := false           # a friend's puppet: wearing their gas mask
+var searchlight: SpotLight3D
+var _mask_node: Node3D
+var _gear_cd := 0.0
+var _search_told := false
+
+
+func _gear_ready() -> void:
+	searchlight = SpotLight3D.new()
+	searchlight.name = "Searchlight"
+	searchlight.light_color = Color(1.0, 0.96, 0.86)
+	searchlight.light_energy = 16.0
+	searchlight.spot_range = SEARCH_REACH
+	searchlight.spot_angle = 9.0
+	searchlight.spot_angle_attenuation = 0.6
+	searchlight.spot_attenuation = 0.5
+	searchlight.light_volumetric_fog_energy = 2.5
+	searchlight.visible = false
+	searchlight.set_meta("searchlight", true)   # creatures can tell this light is a searchlight
+	searchlight.add_to_group("searchlights")
+	if is_local:
+		searchlight.shadow_enabled = Settings.quality >= 1
+		searchlight.position = Vector3(0.2, -0.2, -0.6)
+		camera.add_child(searchlight)
+	else:
+		searchlight.position = Vector3(0.22, -0.3, -0.5)
+		head.add_child(searchlight)
+
+
+## Carrying a gas mask: bad air can't hurt you (it goes on by itself in gas). A friend's copy: wearing it now.
+func has_gas_mask() -> bool:
+	return Profile.count("gas_mask") > 0 if is_local else mask_on
+
+
+## Standing in bad air (the Deep Line's gas for now): no fire, and without a mask it makes you cough.
+func in_bad_air() -> bool:
+	return _in_gas()
+
+
+## How fast bad air hurts you: 0 with a gas mask; slower with the Caver skill. deep.gd's gas uses it, and any new
+## gas zone should too.
+func gas_harm() -> float:
+	if has_gas_mask():
+		return 0.0
+	return maxf(0.2, 1.0 - GameData.CAVER_GAS * _caver_rank())
+
+
+## Carrying this tool (a weapon like the miner's pick, or an item): for "E  Break the rubble with the pick" spots.
+func has_tool(id: String) -> bool:
+	if is_local:
+		return Profile.weapons.has(id) or Profile.count(id) > 0
+	return net_weapon == id
+
+
+## Holding the searchlight, switched on, with battery left.
+func searchlight_on() -> bool:
+	return search_lit and not downed
+
+
+## How much this player's lights shine on `pos`, 0 (not at all) to 1 (a searchlight right on it, close): the
+## flashlight's beam out to 24 m, the searchlight's narrow one out to 70 m, never through walls or hills.
+## Game.light_on uses it for the Beast of Bladenboro and every other creature that hates light.
+func light_hits(pos: Vector3) -> float:
+	return maxf(_flash_hits(pos), searchlight_hits(pos))
+
+
+## Just the searchlight's part of light_hits (0 when it's off or not on `pos`): what dazzles the Snallygaster.
+func searchlight_hits(pos: Vector3) -> float:
+	if not searchlight_on():
+		return 0.0
+	return _beam(pos, SEARCH_REACH * light_reach(), SEARCH_COS, 1.0)
+
+
+func _flash_hits(pos: Vector3) -> float:
+	if not flashlight_on or downed:
+		return 0.0
+	return _beam(pos, FLASH_REACH * light_reach(), FLASH_COS, 0.6)
+
+
+func _beam(pos: Vector3, reach: float, cos_min: float, top: float) -> float:
+	var eye := eye_pos()
+	var to := pos - eye
+	var d := to.length()
+	if d > reach or d < 0.1:
+		return 0.0
+	var dot := look_dir().dot(to / d)
+	if dot < cos_min:
+		return 0.0
+	if not game.line_of_sight(eye, pos):
+		return 0.0
+	var centre := clampf((dot - cos_min) / (1.0 - cos_min), 0.0, 1.0)
+	return top * clampf(1.0 - d / reach, 0.1, 1.0) * (0.5 + 0.5 * centre)
+
+
+func _caver_rank() -> int:
+	return Profile.skill_rank("caver") if is_local else GameData.rank(summary, "caver")
+
+
+## Underground (the Deep Line, the caves): where the Caver skill helps.
+func in_dark_place() -> bool:
+	return World.is_deep(global_position)
+
+
+## Caver: underground your batteries last this many times as long.
+func caver_battery() -> float:
+	return 1.0 + GameData.CAVER_BATTERY * _caver_rank() if in_dark_place() else 1.0
+
+
+## Caver: underground your lights shine this many times as far.
+func light_reach() -> float:
+	return 1.0 + GameData.CAVER_REACH * _caver_rank() if in_dark_place() else 1.0
+
+
+## How fast you climb ladders (and ropes), in metres a second. Caver climbs faster.
+func climb_speed() -> float:
+	return CLIMB_SPEED * (1.0 + GameData.CAVER_CLIMB * _caver_rank())
+
+
+## A story spot or a scripted place that's a repair or building ("engineer": true): the Engineer skill speeds it.
+func _engineer(o: Dictionary) -> float:
+	return Profile.engineer_speed() if bool(o.get("engineer", false)) else 1.0
+
+
+## A number key: 1-9 are Part 1's weapons as always. In Cryptid Forest 2, 0 is the pick, and pressing 4, 7 or 8
+## again swaps to the new weapon that shares it (GameData.WEAPON_KEYS_2).
+func _number_key(k: int) -> void:
+	var ids := GameData.weapons_on_key(k)
+	if ids.is_empty():
+		return
+	if ids.size() == 1 and k >= 1 and GameData.WEAPON_ORDER.find(ids[0]) == k - 1:
+		equip_slot(k - 1)   # (Part 1's way, exactly)
+		return
+	var owned: Array = ids.filter(func(w): return Profile.weapons.has(w))
+	if _in_gas():
+		owned.erase("torch")   # (no fire in the gas: 4 gives you the searchlight instead)
+	if owned.is_empty():
+		var want := str(ids[0])   # (the torch in the gas: it says why not)
+		if not equip_weapon(want):
+			game.hud.message("You don't have the %s yet." % str(GameData.WEAPONS[want]["name"]), Color(1, 0.7, 0.4), 2.5)
+		return
+	var i := owned.find(weapon_id)
+	equip_weapon(str(owned[(i + 1) % owned.size()] if i >= 0 else owned[0]))
+
+
+func _gear_equipped(id: String) -> void:
+	search_lit = id == "searchlight" and battery > 1.0
+	if id == "searchlight" and not _search_told and is_local:
+		_search_told = true
+		game.hud.message("The searchlight! Click to switch it on and off. It eats batteries fast (R puts in a fresh one).", Color(0.95, 0.85, 0.55), 6.0)
+
+
+## Every frame on your own computer: the searchlight's battery and beam, the Caver's further light, and the
+## new weapons' moving parts.
+func _gear_tick(delta: float) -> void:
+	_gear_cd -= delta
+	if weapon_id != "searchlight" or downed:
+		search_lit = false
+	if search_lit:
+		battery -= delta * 100.0 / SEARCH_SECS / (1.0 + 0.25 * Profile.skill_rank("firekeeper")) / caver_battery()
+		if battery <= 0.0:
+			battery = 0.0
+			search_lit = false
+			game.hud.message("The searchlight's battery is dead." + (" Click (or R) to put in a fresh one." if Profile.count("battery") > 0 else " Mae sells batteries."), Color(1, 0.7, 0.4), 4.0)
+			Sfx.play("click", -6.0, 0.6)
+	searchlight.visible = searchlight_on()
+	if searchlight.visible:
+		var e := 16.0
+		if battery < 15.0:
+			flicker_t -= delta
+			if flicker_t <= 0.0:
+				flicker_t = rng.randf_range(0.05, 0.5)
+			e *= 0.3 if flicker_t < 0.07 else (0.5 + battery / 30.0)
+		searchlight.light_energy = e
+	var hl := Profile.count("headlamp") > 0
+	flashlight.spot_range = (30.0 if hl else 34.0) * light_reach()
+	if vm.is_empty():
+		return
+	var root: Node3D = vm["root"]
+	if root.has_meta("lens"):
+		(root.get_meta("lens") as StandardMaterial3D).emission_energy_multiplier = 6.0 if searchlight_on() else 0.4
+	if weapon_id == "crossbow" and root.has_node("Bolt"):
+		(root.get_node("Bolt") as Node3D).visible = mag > 0 and not reloading
+	if weapon_id == "lever" and root.has_node("Lever"):
+		var k := clampf(cycle_t / LEVER_CYCLE, 0.0, 1.0) if cycle_t > 0.0 else 0.0
+		(root.get_node("Lever") as Node3D).rotation.x = sin(k * PI) * 0.9
+
+
+## A friend's copy: their searchlight's beam and their gas mask.
+func _gear_remote() -> void:
+	searchlight.visible = searchlight_on()
+	if mask_on and _mask_node == null and rig.has("head"):
+		_mask_node = GEAR_MODELS.mask()
+		(rig["head"] as Node3D).add_child(_mask_node)
+	if _mask_node:
+		_mask_node.visible = mask_on and not downed
+	if held and held.has_meta("lens"):
+		(held.get_meta("lens") as StandardMaterial3D).emission_energy_multiplier = 6.0 if searchlight_on() else 0.4
+
+
+## B throws a glow stick, Z a cold-iron spike (crouching: pushed into the ground at your feet).
+func _gear_input() -> void:
+	if Input.is_action_just_pressed("throw_glow"):
+		_throw_glow()
+	if Input.is_action_just_pressed("throw_spike"):
+		_throw_spike()
+
+
+func _throw_glow() -> void:
+	if _gear_cd > 0.0:
+		return
+	if not Profile.take_item("glow_stick", 1):
+		if Settings.part2:
+			game.hud.message("No glow sticks. Mae sells them.", Color(1, 0.7, 0.4), 3.0)
+		return
+	_gear_cd = 0.5
+	Sfx.play("glow_snap", -6.0)
+	Sfx.play("swing", -8.0, 1.1)
+	game.gear.request_glow(_throw_path(11.0))
+
+
+func _throw_spike() -> void:
+	if _gear_cd > 0.0:
+		return
+	if not Profile.take_item("rail_spike", 1):
+		if Settings.part2:
+			game.hud.message("No cold-iron spikes. Pull them from the old rails, or Hank sells them.", Color(1, 0.7, 0.4), 3.0)
+		return
+	_gear_cd = 0.6
+	if crouching:
+		var ahead := look_dir()
+		ahead.y = 0.0
+		ahead = ahead.normalized() * 0.5 if ahead.length() > 0.01 else Vector3.ZERO
+		var at := global_position + ahead + Vector3.UP * 0.4
+		game.gear.request_spike(PackedVector3Array([camera.global_position, camera.global_position.lerp(at, 0.5), at]))
+		Sfx.play("swing", -12.0, 0.7)
+	else:
+		Sfx.play("swing", -5.0, 0.8)
+		game.gear.request_spike(_throw_path(15.0, true))   # (it can hit a fairy on the way)
+
+
+## The searchlight in your hands: a click switches it on and off; with a dead battery, a click (or R) puts in a
+## fresh one.
+func _lamp_input() -> void:
+	var click := Input.is_action_just_pressed("fire")
+	if not click and not Input.is_action_just_pressed("reload"):
+		return
+	if battery <= 1.0 or (not click and battery < 100.0 and Profile.count("battery") > 0):
+		if Profile.take_item("battery", 1):
+			battery = 100.0
+			search_lit = true
+			Sfx.play("click", -4.0, 0.8)
+			game.hud.message("Fresh batteries in the searchlight.")
+		elif click:
+			game.hud.message("No batteries left. Mae sells them.", Color(1, 0.7, 0.4), 3.0)
+			Sfx.play("click", -6.0, 0.6)
+		return
+	if click:
+		search_lit = not search_lit
+		Sfx.play("click", -4.0, 0.7 if search_lit else 0.6)
+
+
+## The miner's pick hit the world (rock, a wall): sparks and a clink that everyone sees and hears.
+func _pick_strike(origin: Vector3, fwd: Vector3, reach: float) -> void:
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + fwd * reach, GameData.L_WORLD | GameData.L_DOOR)
+	q.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		game.gear.pick_spark(hit["position"], hit["normal"])
+		shake = minf(1.0, shake + 0.12)
+
+
+## A crossbow's glow bolt flew from `origin` to `end`: what it stuck in (a creature or the ground), for everyone.
+func _bolt_lands(origin: Vector3, end: Vector3) -> void:
+	var dir := (end - origin).normalized()
+	var q := PhysicsRayQueryParameters3D.create(origin, end + dir * 0.3, GameData.L_WORLD | GameData.L_CREATURE | GameData.L_DOOR)
+	q.exclude = [get_rid()]
+	q.collide_with_areas = true
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return   # off into the dark
+	var col: Object = hit["collider"]
+	if col is Area3D:
+		col = (col as Area3D).get_meta("creature", null)
+	game.gear.request_bolt(hit["position"], dir, (col as Creature).cid if col is Creature else 0)

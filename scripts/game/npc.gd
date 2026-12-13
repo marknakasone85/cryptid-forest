@@ -15,6 +15,10 @@ const LOOKS := {
 	"ruth": [Color(0.5, 0.35, 0.45), Color(0.3, 0.25, 0.3), Color(0.82, 0.68, 0.58), Color(0.85, 0.85, 0.85), "bun"],
 	"dell": [Color(0.3, 0.38, 0.5), Color(0.28, 0.25, 0.2), Color(0.74, 0.58, 0.46), Color(0.5, 0.35, 0.2), "fur"],
 	"nell": [Color(0.2, 0.17, 0.2), Color(0.14, 0.12, 0.14), Color(0.86, 0.66, 0.58), Color(0.34, 0.2, 0.3), "granny"],
+	# Cryptid Forest 2
+	"opal": [Color(0.3, 0.26, 0.2), Color(0.2, 0.18, 0.16), Color(0.84, 0.68, 0.58), Color(0.85, 0.85, 0.82), "bun"],
+	"wade": [Color(0.42, 0.3, 0.18), Color(0.22, 0.2, 0.16), Color(0.72, 0.55, 0.44), Color(0.55, 0.12, 0.1), "cap"],
+	"danny": [Color(0.75, 0.45, 0.15), Color(0.25, 0.3, 0.45), Color(0.86, 0.7, 0.58), Color(0.6, 0.4, 0.2), ""],
 }
 
 ## Where Granny Nell's bandage goes for each place a silver bullet can hit the Hollow Witch
@@ -44,6 +48,8 @@ func setup(id: String) -> void:
 	add_child(rig["root"])
 	if id == "nell":
 		_granny()
+	if id == "danny":   # nine years old (the little ones' bread: time goes funny down there)
+		(rig["root"] as Node3D).scale = Vector3.ONE * 0.68
 	var info: Dictionary = Story.NPCS[id]
 	var tag := Label3D.new()
 	tag.text = "%s\n%s" % [info["name"], info["role"]]

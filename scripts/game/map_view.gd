@@ -40,9 +40,10 @@ func _build() -> void:
 	var light := Vector3(-1.0, 1.5, -1.0).normalized()   # from the north-west, as maps are drawn
 	for j in range(n):
 		for i in range(n):
-			var h := t.heights[j * n + i]
+			var hw := t.heights[j * n + i]
+			var h := hw - (Terrain.CINDER_LIFT if t.cinder() else 0.0)   # (Cinder Gap's valley sits higher)
 			var c: Color
-			if h < Terrain.WATER - 0.05:
+			if hw < Terrain.WATER - 0.05:
 				c = Color(0.22, 0.42, 0.6)
 			elif h < 8.0:
 				c = Color(0.36, 0.48, 0.26)

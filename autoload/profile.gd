@@ -272,3 +272,16 @@ func give_armor(id: String) -> void:
 func summary() -> Dictionary:
 	return {"name": player_name, "level": level, "armor": armor, "skills": skills.duplicate(),
 		"weapon": slots[0]}
+
+
+# ------------------------------------------------------------ Cryptid Forest 2's skills (Caver, Engineer)
+## How much faster you fix and build things (the Engineer skill): divide a repair's time by this.
+## 1.0 with no ranks, 1.75 at rank 3. The story's "fix the boat / lay the planks / fix the rails" use it
+## (an objective with "engineer": true does it by itself; Player._scan).
+func engineer_speed() -> float:
+	return 1.0 + GameData.ENGINEER_SPEED * skill_rank("engineer")
+
+
+## A repair that takes `secs` for someone without the Engineer skill, for you.
+func engineer_time(secs: float) -> float:
+	return secs / engineer_speed()

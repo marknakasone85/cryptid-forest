@@ -37,6 +37,8 @@ func _ready() -> void:
 		"whistle": [_whistle, false], "knock": [_knock, false],
 		"rain": [_rain, true], "rain_roof": [_rain_roof, true], "thunder": [_thunder.bind(5.5, 0.0), false], "thunder_near": [_thunder.bind(4.5, 1.0), false],
 	}
+	gens.merge(_cf2_gens())   # Cryptid Forest 2's new monsters (the section at the end)
+	gens.merge(_gear_gens())   # Cryptid Forest 2's gear (below)
 	for key in gens:
 		var path := "%s/%s.res" % [dir, key]
 		var s: AudioStreamWAV = null
@@ -891,4 +893,179 @@ func _thunder(dur: float, crack: float) -> PackedFloat32Array:
 			var ce := exp(-t * 6.0) * smoothstep(0.0, 0.005, t)
 			v += crack * (c * 0.9 + a * 6.0) * ce
 		o[i] = tanh(v * 1.5)
+	return o
+
+
+# ------------------------------------------------------------ Cryptid Forest 2's new monsters
+func _cf2_gens() -> Dictionary:
+	return {"cf2_scream": [_cf2_scream, false], "cf2_splash": [_cf2_splash, false], "cf2_gurgle": [_cf2_gurgle, false],
+		"cf2_bellow": [_cf2_bellow, false], "cf2_steam": [_cf2_steam, false]}
+
+
+## The Snallygaster's scream: it sounds like a steam whistle (the same two sour tones a minor third apart as
+## Number 9's, higher), with a shrill edge an octave up, a breathy burst, and the waver and rasp of a living
+## throat. This is the "whistle" the kids heard in the Deep Line.
+func _cf2_scream() -> PackedFloat32Array:
+	var o := _buf(2.6)
+	var p1 := 0.0
+	var p2 := 0.0
+	var p3 := 0.0
+	var a := 0.0
+	var b := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var press := smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(1.9, 2.55, t))
+		var bend := 0.86 + 0.14 * smoothstep(0.0, 0.35, t) - 0.08 * smoothstep(1.4, 2.5, t)
+		var vib := 1.0 + 0.012 * sin(TAU * 6.5 * t) + 0.004 * sin(TAU * 31.0 * t)
+		p1 += TAU * 523.0 * bend * vib / RATE
+		p2 += TAU * 634.0 * bend * vib / RATE
+		p3 += TAU * 1049.0 * bend * vib / RATE
+		var tone := sin(p1) + 0.35 * sin(2.0 * p1) + 0.9 * (sin(p2) + 0.3 * sin(2.0 * p2)) + 0.35 * sin(p3)
+		var x := _nz()
+		a += (x - a) * 0.55
+		b += (a - b) * 0.18
+		var rasp := 0.75 + 0.25 * sin(TAU * 43.0 * t)
+		var burst := smoothstep(0.0, 0.02, t) * exp(-t * 6.0)
+		o[i] = tanh(tone * press * rasp * 0.9) * 0.6 + (a - b) * (0.3 * press + 1.4 * burst)
+	return o
+
+
+## A huge splash: the white crash of water, a deep whump under it, and the spray pattering back down.
+func _cf2_splash() -> PackedFloat32Array:
+	var o := _buf(2.2)
+	var a := 0.0
+	var b := 0.0
+	var ph := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var x := _nz()
+		a += (x - a) * 0.5
+		b += (x - b) * 0.06
+		ph += TAU * (55.0 - 15.0 * t) / RATE
+		var crash := (x * 0.6 + a * 0.4) * smoothstep(0.0, 0.01, t) * exp(-t * 3.2)
+		var whump := b * 3.5 * exp(-t * 2.2) + sin(ph) * exp(-t * 7.0) * 0.9
+		var patter := (x - a) * 0.45 * smoothstep(0.3, 0.6, t) * (1.0 - smoothstep(1.2, 2.2, t))
+		o[i] = crash + whump + patter
+	return o
+
+
+## A low gurgle from deep, still water: bubbles rising and popping over a dark rumble.
+func _cf2_gurgle() -> PackedFloat32Array:
+	var o := _buf(2.6)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		a += (_nz() - a) * 0.02
+		o[i] = a * 3.5 * smoothstep(0.0, 0.3, t) * (1.0 - smoothstep(2.1, 2.6, t))
+	var tt := 0.05
+	while tt < 2.35:
+		var f0 := randf_range(80.0, 210.0)
+		var dur := randf_range(0.05, 0.12)
+		var ph := 0.0
+		var i0 := int(tt * RATE)
+		for k in range(int(dur * RATE)):
+			var s := float(k) / RATE
+			ph += TAU * f0 * (1.0 + s * 9.0) / RATE   # each bubble's pitch rises as it pops
+			if i0 + k < o.size():
+				o[i0 + k] += sin(ph) * exp(-s * 28.0) * 0.8
+		tt += randf_range(0.06, 0.24)
+	return o
+
+
+## The Sheepsquatch: a deep, buzzing ram's bellow with a goat's quaver in it ("maa-aa-aa").
+func _cf2_bellow() -> PackedFloat32Array:
+	var o := _buf(1.7)
+	var ph := 0.0
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var f := 92.0 + 18.0 * smoothstep(0.0, 0.25, t) - 22.0 * smoothstep(0.8, 1.6, t)
+		ph += TAU * f / RATE
+		var v := 0.0
+		for h in range(1, 10):   # a buzzy throat, loudest round 650 Hz (an "aa")
+			var fh := f * h
+			v += sin(ph * h) * (1.0 / h + 0.8 * exp(-pow((fh - 650.0) / 260.0, 2.0)))
+		var quaver := 0.65 + 0.35 * sin(TAU * 7.5 * t)
+		var env := smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(1.2, 1.7, t))
+		a += (_nz() - a) * 0.3
+		o[i] = (tanh(v * 0.9) * quaver + a * 0.15) * env
+	return o
+
+
+## Number 9's steam blast: a roaring hiss of steam that starts with a bang and dies away.
+func _cf2_steam() -> PackedFloat32Array:
+	var o := _buf(2.2)
+	var a := 0.0
+	var b := 0.0
+	var c := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var x := _nz()
+		a += (x - a) * 0.7
+		b += (a - b) * 0.12
+		c += (x - c) * 0.03
+		var env := smoothstep(0.0, 0.03, t) * (1.0 - smoothstep(1.3, 2.2, t))
+		var bang := exp(-t * 18.0) * 1.5
+		o[i] = ((a - b) * (1.0 + bang) + c * 2.0) * env * (0.85 + 0.15 * sin(TAU * 9.0 * t))
+	return o
+
+
+# ------------------------------------------------------------ Cryptid Forest 2's gear
+func _gear_gens() -> Dictionary:
+	return {
+		"gun_lever": [_gun.bind(0.95, 84.0, 46.0, 3.0), false],
+		"lever": [_clacks.bind(0.5, [0.0, 0.2]), false],
+		"crossbow": [_crossbow, false],
+		"crank": [_clacks.bind(1.3, [0.0, 0.13, 0.26, 0.39, 0.52, 0.65, 0.78, 0.91, 1.1]), false],
+		"clink": [_clink, false],
+		"glow_snap": [_glow_snap, false],
+		"spike": [_spike_ring, false],
+	}
+
+
+## The crossbow: a deep thunk and the string's short twang.
+func _crossbow() -> PackedFloat32Array:
+	var o := _buf(0.45)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		a += (_nz() - a) * 0.2
+		var thunk := sin(TAU * 95.0 * t) * exp(-t * 30.0)
+		var twang := sin(TAU * 260.0 * t * (1.0 - t * 0.4)) * exp(-t * 11.0) * 0.6
+		o[i] = thunk + twang + a * exp(-t * 90.0) * 1.2
+	return o
+
+
+## A pick on rock: a bright metal clink with a gritty crack under it.
+func _clink() -> PackedFloat32Array:
+	var o := _buf(0.5)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		a += (_nz() - a) * 0.5
+		var ring := (sin(TAU * 2150.0 * t) + 0.6 * sin(TAU * 3380.0 * t) + 0.35 * sin(TAU * 5070.0 * t)) * exp(-t * 14.0)
+		o[i] = (ring * 0.7 + a * exp(-t * 60.0) * 1.3) * smoothstep(0.0, 0.002, t)
+	return o
+
+
+## Bending a glow stick till it cracks, then a soft fizz.
+func _glow_snap() -> PackedFloat32Array:
+	var o := _buf(0.6)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		a += (_nz() - a) * 0.35
+		var crack := _nz() * exp(-maxf(t - 0.05, 0.0) * 120.0) * (1.0 if t > 0.05 else 0.0)
+		var fizz := a * 0.25 * smoothstep(0.08, 0.15, t) * exp(-t * 4.0)
+		o[i] = crack + fizz
+	return o
+
+
+## An iron spike hitting the ground: a low, long iron ring.
+func _spike_ring() -> PackedFloat32Array:
+	var o := _buf(0.9)
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		o[i] = (sin(TAU * 880.0 * t) + 0.5 * sin(TAU * 1390.0 * t) + 0.3 * sin(TAU * 2330.0 * t)) * exp(-t * 5.0) \
+			* smoothstep(0.0, 0.002, t) + _nz() * exp(-t * 80.0) * 0.6
 	return o

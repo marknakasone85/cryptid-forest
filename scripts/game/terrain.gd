@@ -21,6 +21,33 @@ var phase := 0.0
 var rail_bed := PackedFloat32Array()   # track bed height every RAIL_STEP m along the valley (empty = no railway)
 var _ca := 0.0
 var _sa := 0.0
+## Which valley: "hollow" (Hollow Creek, Part 1 and Cryptid Forest 2's first chapters) or "cinder" (Cinder Gap,
+## over the mountain: the rest of Cryptid Forest 2). Set with set_profile() before anything is planned.
+var profile := "hollow"
+var rv0 := RAIL_V0                 # the railway's ends along the valley (Cinder Gap's runs much further)
+var rv1 := RAIL_V1
+var station_v := RAIL_STATION_V    # the middle of the flat station yard
+
+# Cinder Gap: the whole valley sits higher, so Sinking Creek runs at the bottom of a deep gorge (the water stays
+# at WATER). The creek runs into the hill and vanishes at SINK_V; the railway crosses the gorge on the old
+# trestle near GORGE_V, from the west side (the station) to the east side (on to the far tunnel and home).
+const CINDER_LIFT := 22.0
+const SINK_V := -150.0
+const GORGE_V := -60.0
+const GORGE_IN := 3.6              # the gorge floor's half width (water)...
+const GORGE_OUT := 13.0            # ...and how far out its walls reach the rim
+
+
+func set_profile(p: String) -> void:
+	profile = p
+	if p == "cinder":
+		rv0 = -300.0
+		rv1 = 326.0
+		station_v = 60.0
+
+
+func cinder() -> bool:
+	return profile == "cinder"
 
 
 func _init(seed_value: int) -> void:
@@ -68,23 +95,28 @@ const RAIL_STATION_V := 62.0      # middle of the flat station yard
 
 
 func rail_u(v: float) -> float:
-	return river_u(v) * 0.5 - 26.0
+	var w := river_u(v) * 0.5 - 26.0
+	if profile == "cinder":   # over the trestle to the east side
+		return lerpf(w, river_u(v) * 0.5 + 26.0, smoothstep(GORGE_V + 16.0, GORGE_V - 16.0, v))
+	return w
 
 
 ## Work out the bed's height profile. Call after the layout is planned and before compute().
 func plan_rail() -> void:
 	var raw: Array[float] = []
-	var count := int((RAIL_V1 - RAIL_V0) / RAIL_STEP) + 2
+	var count := int((rv1 - rv0) / RAIL_STEP) + 2
 	for i in range(count):
-		var v := RAIL_V0 + i * RAIL_STEP
-		var vv := minf(v, 282.0)  # the last stretch is cut level into the mountain wall
+		var v := rv0 + i * RAIL_STEP
+		var vv := clampf(v, -282.0, 282.0)  # the last stretch is cut level into the mountain wall
 		var p := from_uv(rail_u(vv), vv)
 		raw.append(maxf(raw_height(p.x, p.z), 2.6))
 	# the station yard is dead level
-	var yard := raw[int((RAIL_STATION_V - RAIL_V0) / RAIL_STEP)]
+	var yard := raw[int((station_v - rv0) / RAIL_STEP)]
 	for i in range(count):
-		var v := RAIL_V0 + i * RAIL_STEP
-		if v < 100.0:
+		var v := rv0 + i * RAIL_STEP
+		if profile == "cinder":
+			raw[i] = lerpf(yard, raw[i], smoothstep(36.0, 44.0, absf(v - station_v)))
+		elif v < 100.0:
 			raw[i] = lerpf(yard, raw[i], smoothstep(92.0, 100.0, v))
 	# smooth (moving average over about 40 m), then limit the grade to 2.5 %
 	var sm: Array[float] = []
@@ -97,7 +129,8 @@ func plan_rail() -> void:
 			wsum += 1.0
 		sm.append(acc / wsum)
 	for i in range(count):
-		if RAIL_V0 + i * RAIL_STEP < 96.0:
+		var v := rv0 + i * RAIL_STEP
+		if (absf(v - station_v) < 34.0) if profile == "cinder" else (v < 96.0):
 			sm[i] = yard
 	var g := 0.025 * RAIL_STEP
 	for i in range(1, count):
@@ -112,7 +145,7 @@ func plan_rail() -> void:
 func rail_bed_at(v: float) -> float:
 	if rail_bed.is_empty():
 		return 0.0
-	var f := clampf((v - RAIL_V0) / RAIL_STEP, 0.0, rail_bed.size() - 1.001)
+	var f := clampf((v - rv0) / RAIL_STEP, 0.0, rail_bed.size() - 1.001)
 	var i := int(f)
 	return lerpf(rail_bed[i], rail_bed[i + 1], f - i)
 
@@ -130,7 +163,7 @@ func rail_dist(x: float, z: float) -> float:
 		return INF
 	var uv := to_uv(x, z)
 	var du := absf(uv.x - rail_u(uv.y))
-	var dv := maxf(RAIL_V0 - uv.y, uv.y - RAIL_V1)
+	var dv := maxf(rv0 - uv.y, uv.y - rv1)
 	return Vector2(du, dv).length() if dv > 0.0 else du
 
 
@@ -140,7 +173,10 @@ func rail_mask(x: float, z: float) -> float:
 
 func river_dist(x: float, z: float) -> float:
 	var uv := to_uv(x, z)
-	return absf(uv.x - river_u(uv.y))
+	var du := absf(uv.x - river_u(uv.y))
+	if profile == "cinder" and uv.y < SINK_V:   # Sinking Creek ends in the hill: the gorge's end is round
+		return Vector2(du, SINK_V - uv.y).length()
+	return du
 
 
 ## Point on the river centre line at distance v along the valley.
@@ -159,6 +195,8 @@ func raw_height(x: float, z: float) -> float:
 	var hollow := (1.0 - absf(hills.get_noise_2d(uv.y * 0.6 + 400.0, au * 0.15))) * 14.0 * smoothstep(40.0, 120.0, au)
 	var h := 3.4 + valley + mountains + hl - hollow * 0.6 + detail.get_noise_2d(x, z) * 0.6
 	h += _edge_rise(x, z)
+	if profile == "cinder":
+		h += CINDER_LIFT
 	return h
 
 
@@ -189,13 +227,17 @@ func height(x: float, z: float) -> float:
 			var lim := (dd - r) * 0.7
 			h = lerpf(clampf(h, ph - lim, ph + lim), h, smoothstep(r + 25.0, r + 40.0, dd))
 	h = maxf(h, _edge_wall(x, z, h))
+	var rd := river_dist(x, z)
 	if not rail_bed.is_empty():
 		var tr := rail_dist(x, z)
-		if tr < RAIL_HALF + RAIL_FALL:
-			var v := clampf(to_uv(x, z).y, RAIL_V0, RAIL_V1)
+		# (Cinder Gap: no embankment across the gorge: the trestle carries the line over it)
+		if tr < RAIL_HALF + RAIL_FALL and not (profile == "cinder" and rd < GORGE_OUT + 3.0):
+			var v := clampf(to_uv(x, z).y, rv0, rv1)
 			h = lerpf(h, rail_bed_at(v), 1.0 - smoothstep(RAIL_HALF, RAIL_HALF + RAIL_FALL, tr))
-	var rd := river_dist(x, z)
-	h = lerpf(h, WATER - 1.15, 1.0 - smoothstep(RIVER_W * 0.5, RIVER_W * 1.8, rd))
+	if profile == "cinder":   # the gorge: steep rock walls down to the creek
+		h = lerpf(h, WATER - 1.15, 1.0 - smoothstep(GORGE_IN, GORGE_OUT, rd))
+	else:
+		h = lerpf(h, WATER - 1.15, 1.0 - smoothstep(RIVER_W * 0.5, RIVER_W * 1.8, rd))
 	# graded paths (the footbridge's approaches): cut and filled to a straight, gentle slope
 	for r in ramps:
 		var ra: Vector2 = r[0]
@@ -364,6 +406,9 @@ uniform vec3 gravel : source_color = vec3(0.3, 0.27, 0.22);
 uniform vec3 mud : source_color = vec3(0.1, 0.08, 0.06);
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 uniform float wet = 0.0;   // rain: darker soil with a sheen, and puddles standing in the flat spots
+uniform vec4 ash1 = vec4(0.0, 0.0, 0.0, 0.0);   // Cinder Gap's burn scars: x, z, radius (0 = none)
+uniform vec4 ash2 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec3 ash_col : source_color = vec3(0.09, 0.085, 0.08);
 varying vec3 wpos;
 varying vec3 wnorm;
 void vertex() {
@@ -380,6 +425,11 @@ void fragment() {
 	col = mix(col, rock, smoothstep(0.22, 0.4, slope + (n1 - 0.5) * 0.2));
 	col = mix(col, mud, 1.0 - smoothstep(0.25, 1.6, wpos.y));
 	col = mix(col, gravel * (0.8 + 0.4 * n3), COLOR.r);
+	// burn scars: grey ash and black char round the dead town and the mine, patchy at the edges
+	float burn = 0.0;
+	if (ash1.z > 0.0) { burn = max(burn, 1.0 - smoothstep(ash1.z * 0.6, ash1.z, distance(wpos.xz, ash1.xy) + (n1 - 0.5) * ash1.z * 0.5)); }
+	if (ash2.z > 0.0) { burn = max(burn, 1.0 - smoothstep(ash2.z * 0.6, ash2.z, distance(wpos.xz, ash2.xy) + (n1 - 0.5) * ash2.z * 0.5)); }
+	col = mix(col, mix(ash_col, ash_col * 2.6, n2), burn * (1.0 - COLOR.r) * 0.9);
 	col *= 0.7 + 0.6 * n3;
 	float puddle = 0.0;
 	if (wet > 0.0) {

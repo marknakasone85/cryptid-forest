@@ -129,6 +129,9 @@ func _setup_inputs() -> void:
 	_add_key("slot_7", [KEY_7])
 	_add_key("slot_8", [KEY_8])
 	_add_key("slot_9", [KEY_9])
+	_add_key("slot_0", [KEY_0])   # Cryptid Forest 2: the miner's pick
+	_add_key("throw_glow", [KEY_B])   # Cryptid Forest 2: throw a glow stick
+	_add_key("throw_spike", [KEY_Z])   # Cryptid Forest 2: throw a cold-iron rail spike (crouch: at your feet)
 	_add_key("quick_heal", [KEY_H])
 	_add_key("chalk", [KEY_X])
 	_add_key("pause", [KEY_ESCAPE])
