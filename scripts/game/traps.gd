@@ -81,6 +81,9 @@ func _near_other(spot: Vector3, r: float) -> bool:
 func try_set(p) -> void:
 	if p == null or p.downed:
 		return
+	if p.riding or (game.world.deep and game.world.deep.aboard()):
+		game.hud.message("Not while you're riding: set a trap on solid ground.")
+		return
 	if Profile.count("trap") <= 0:
 		game.hud.message("You have no steel traps. Hank sells them ($25), or make one at a workbench from 2 scrap metal.")
 		return
@@ -174,11 +177,17 @@ func _remove(id: int) -> void:
 ## A chapter replay is a throwaway world: whatever traps you set in it come back to your pack when it ends
 ## (each computer gives back its own player's).
 func _exit_tree() -> void:
-	if game and bool(game.replay):
+	if game and (bool(game.replay) or not on_this_map()):
 		var mine := count_by(_my_name())
 		if mine > 0:
 			Profile.add_item("trap", mine)
 			Profile.save_profile()
+
+
+## False once the story has moved on to the other valley (Cryptid Forest 2: Hollow Creek <-> Cinder Gap): the
+## traps set here aren't saved for the next world, and each player gets theirs back when this one closes.
+func on_this_map() -> bool:
+	return game == null or game.world == null or Story.map_of(int(game.chapter)) == str(game.world.map) or not Settings.part2
 
 
 # ------------------------------------------------------------ picking one up
@@ -304,7 +313,9 @@ func _catch(id: int, c: Creature) -> void:
 			game._announce.rpc_id(pid, "Your trap caught a %s!" % cname, COL, 5.0)
 	else:
 		var whose := ("%s's trap" % Net.player_name(pid)) if pid > 0 else "A trap"
-		game.announce("SNAP! %s caught the %s! It can't walk for a few seconds, but it can still swing at you up close." % [whose, cname], COL, 7.0)
+		var then := "It can't charge for a few seconds. Get clear before it's free!" if c.type == "sheepsquatch" \
+			else "It can't walk for a few seconds, but it can still swing at you up close."
+		game.announce("SNAP! %s caught the %s! %s" % [whose, cname, then], COL, 7.0)
 		if pid > 0:
 			game._award.rpc_id(pid, 10, "Trapped the %s" % cname)
 

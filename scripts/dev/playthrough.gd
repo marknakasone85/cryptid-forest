@@ -3270,6 +3270,27 @@ func _trap_check() -> void:
 			await _wait(0.5)
 			if not game.traps.traps.is_empty():
 				print("PT   the Sheepsquatch's trap wasn't picked up: ", why)
+		# the story moves on to the other valley: the traps set here aren't carried there, they come back to the pack
+		var other := -1
+		for i in range(Story.all_chapters().size()):
+			if Story.map_of(i) != game.world.map:
+				other = i
+				break
+		var tid4 := await _set_a_trap()
+		if other >= 0 and tid4 >= 0:
+			var ch0: int = game.chapter
+			var had4 := Profile.count("trap")
+			game.chapter = other
+			var kept: Array = game.snapshot()["traps"]
+			game.traps._exit_tree()
+			game.chapter = ch0
+			_check(kept.is_empty() and Profile.count("trap") == had4 + 1,
+				"when the story moves to the other valley, your traps aren't carried there: they come back to your pack")
+			Profile.take_item("trap", 1)
+			game.traps.request_take(tid4)
+			await _wait(0.5)
+		else:
+			_check(false, "set a trap before a valley change (chapter %d, trap %d)" % [other, tid4])
 		_check(sq_seen and Profile.count("trap") == n0 + 1 and game.traps.traps.is_empty(), "set a trap for a Sheepsquatch and picked it up again (%d in the pack, %d set)" % [Profile.count("trap") - n0, game.traps.traps.size()])
 	Profile.take_item("trap", Profile.count("trap") - n0)
 	for c3 in game.creatures.keys():

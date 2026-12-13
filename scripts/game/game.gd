@@ -458,7 +458,7 @@ func _later(t: float, cb: Callable) -> void:
 func snapshot() -> Dictionary:
 	return {"seed": campaign_seed, "day": day, "hour": hour, "chapter": chapter, "progress": progress,
 		"flags": flags, "beacons": _beacon_states(), "difficulty": diff_id,
-		"best": maxi(best_chapter, chapter), "replay": replay, "traps": traps.states()}.merged({"start_at": start_at, "part": 2} if start_at != "" and (replay or Settings.part2) and (not Settings.part2 or chapter <= Story.P2 + 1) else {})
+		"best": maxi(best_chapter, chapter), "replay": replay, "traps": traps.states() if traps.on_this_map() and not replay else []}.merged({"start_at": start_at, "part": 2} if start_at != "" and (replay or Settings.part2) and (not Settings.part2 or chapter <= Story.P2 + 1) else {})
 
 
 func save_campaign() -> void:

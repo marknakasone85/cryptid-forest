@@ -354,7 +354,11 @@ func _windup() -> float:
 
 
 func _think_sheep() -> void:
-	if state == FLEE or state == LEAP or state == ATTACK or _sq_charging or _sq_dazed > 0.0 or trapped_t > 0.0:
+	if trapped_t > 0.0:   # a leg in a steel trap: no charging; a wind-up starts over once it's free (a fair warning)
+		if state == STALK:
+			_set_state(SEARCH, 0.5)
+		return
+	if state == FLEE or state == LEAP or state == ATTACK or _sq_charging or _sq_dazed > 0.0:
 		return
 	var tp := _target()
 	var aggro := float(cfg["aggro"]) * (0.75 if game.diff_id == "easy" else 1.0)

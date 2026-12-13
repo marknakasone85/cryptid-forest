@@ -528,6 +528,12 @@ built on its own branch, part1-traps, and joins the next release). New tools are
   using up every trap.
 - Good places: the path to a cabin door (night monsters come that way to scratch and peek), round the
   farmhouse in the grey siege, by a river crossing for the Grafton Monster.
+- **Released in v0.15.0**, merged on top of Cryptid Forest 2 (v0.14.0; every conflict was both sides adding a
+  line). Hank sells traps in both games, so in Cryptid Forest 2 a charging Sheepsquatch that steps on one stops
+  dead and can't start another charge until it's free (then it winds up and snorts first, a fair warning), and
+  the Snallygaster (it flies) is never caught. The merge review caught: traps carried from Hollow Creek to Cinder
+  Gap at the same spots after the valley reload (floating or buried, and duplicated in a replay); now a valley
+  change gives everyone's traps back to their packs. And no setting traps while riding (the cave boat, the train).
 
 ### v0.9 — "Stormy nights" (done 2026-12-03)
 The user: "ok keep going". Next on Milestone 2: the Tailypo (item 3) and rain and storms.
