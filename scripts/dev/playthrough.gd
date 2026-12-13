@@ -3236,6 +3236,41 @@ func _trap_check() -> void:
 		game.traps.request_take(tid2)
 		await _wait(0.5)
 	_check(Profile.count("trap") == n0 + 1 and game.traps.traps.is_empty(), "all the traps are picked up again")
+	if Settings.part2:   # Cryptid Forest 2: a charging Sheepsquatch stops dead in a trap; the Snallygaster is never caught
+		_check(game.traps.NEVER.has("snallygaster"), "the Snallygaster (it flies) is never caught in a trap")
+		var tid3 := await _set_a_trap()
+		var sq_seen := false
+		if tid3 >= 0:
+			var tp3: Vector3 = game.traps.traps[tid3]["pos"]
+			await _walk_to(_clear_spot(8.0))
+			var sq: Creature = game.spawn_creature("sheepsquatch", tp3 + Vector3(4.0, 0.0, 0.0))
+			await _wait(0.3)
+			if sq:
+				sq_seen = true
+				sq.global_position = tp3 + Vector3.UP * 0.1
+				sq.prev_pos = sq.global_position
+				sq._start_charge(me)   # charging at the robot, straight over the trap
+				await _wait(0.5)
+				_check(int(game.traps.traps[tid3]["held"]) == sq.cid and sq.trapped_t > 0.0 and not sq._sq_charging,
+					"a charging Sheepsquatch that steps on it is caught, and its charge stops dead")
+				var q0 := sq.global_position
+				var charged := false
+				var w := 0.0
+				while sq.trapped_t > 0.0 and w < 12.0:
+					charged = charged or sq._sq_charging
+					await _wait(0.1)
+					w += 0.1
+				_check(not charged and Vector2(sq.global_position.x - q0.x, sq.global_position.z - q0.z).length() < 0.3,
+					"caught, the Sheepsquatch can't walk or start another charge (%.1f s)" % w)
+				game.remove_creature(sq.cid)
+				await _wait(0.4)
+			await _walk_to(tp3 + Vector3(1.2, 0.0, 0.0))
+			var why := "%.1f m from it, held %d, armed %s" % [me.global_position.distance_to(tp3), int(game.traps.traps[tid3]["held"]), str(game.traps.traps[tid3]["armed"])]
+			game.traps.request_take(tid3)
+			await _wait(0.5)
+			if not game.traps.traps.is_empty():
+				print("PT   the Sheepsquatch's trap wasn't picked up: ", why)
+		_check(sq_seen and Profile.count("trap") == n0 + 1 and game.traps.traps.is_empty(), "set a trap for a Sheepsquatch and picked it up again (%d in the pack, %d set)" % [Profile.count("trap") - n0, game.traps.traps.size()])
 	Profile.take_item("trap", Profile.count("trap") - n0)
 	for c3 in game.creatures.keys():
 		game.remove_creature(c3)
