@@ -4,10 +4,10 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.13.0"   # both computers need the same version to play together
+const GAME_VERSION := "0.14.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: arrows come back! Skin what you shot with the bow and you pull your arrows back out (now and then one snaps). Cryptid Forest 2 has a new chapter too."
-const WHATS_NEW_2 := "New: Chapter 2, A Knock on the Line! The old phone under the mountain is ringing. Then Ruth's gate key, Hank's dynamite, and a big BOOM. Also: skin a bow kill to get your arrows back."
+const WHATS_NEW := "New: arrows come back when you skin a bow kill. Cryptid Forest 2 is finished: get it to ride the Deep Line to Cinder Gap!"
+const WHATS_NEW_2 := "New: the WHOLE of Cryptid Forest 2! Ride the Deep Line to Cinder Gap, meet Opal, explore the big cave, ride the boat on the river under the hill, find Wade... and beat the Snallygaster on the trestle. New: crossbow, lever-action, miner's pick, glow sticks, gas mask, searchlight."
 
 # Collision layers (bit values).
 const L_WORLD := 1
@@ -55,8 +55,33 @@ const WEAPONS := {
 		"mag": 1, "rate": 0.4, "reload": 0.0, "hip_spread": 0.02, "ads_spread": 0.004, "recoil": 0.02,
 		"ads_fov": 60.0, "range": 90.0, "noise": 4.0, "price": 90, "draw_time": 0.9,
 		"desc": "Silent. Hold to draw, release to loose. Mae sells it, or make one at a workbench."},
+	# ---- Cryptid Forest 2 only (WEAPON_ORDER_2): never in Part 1's order, shops or loot
+	# The miner's pick: a heavy, slow swing that's also a tool (Player.has_tool("pick")); it sparks on rock.
+	"pick": {"name": "Miner's Pick", "kind": "melee", "damage": 60.0, "rate": 1.15, "range": 2.4,
+		"noise": 6.0, "price": 110, "tool": true,
+		"desc": "A heavy swing that hits hard. Also a tool: breaks rubble and digs coal."},
+	# .30-30 lever-action: six rounds loaded one at a time, quicker than the bolt-action, a good iron sight.
+	"lever": {"name": "Lever-Action Rifle", "kind": "gun", "ammo": "ammo_3030", "damage": 95.0, "pellets": 1,
+		"mag": 6, "rate": 0.55, "reload": 0.5, "reload_each": true, "hip_spread": 0.022, "ads_spread": 0.0018,
+		"recoil": 0.09, "ads_fov": 48.0, "range": 180.0, "noise": 90.0, "price": 420, "cycle_snd": "lever",
+		"desc": "Six .30-30 rounds, loaded one at a time. Quicker than the bolt-action, with good iron sights."},
+	# The crossbow: slow to crank, strong and silent. Its glow bolts ("bolt": arrow-like ammo) stick and glow
+	# (gear.gd), and skinning a kill gives them back like arrows.
+	"crossbow": {"name": "Crossbow", "kind": "gun", "bolt": true, "ammo": "glow_bolts", "damage": 120.0, "pellets": 1,
+		"mag": 1, "rate": 0.5, "reload": 2.4, "reload_each": false, "hip_spread": 0.014, "ads_spread": 0.002,
+		"recoil": 0.03, "ads_fov": 50.0, "range": 110.0, "noise": 3.0, "price": 320, "reload_snd": "crank",
+		"desc": "Strong and silent, but slow to crank. Its glow bolts light up where they stick."},
+	# The searchlight: held in your hands like the torch. Very bright and narrow, eats batteries.
+	"searchlight": {"name": "Searchlight", "kind": "lamp", "damage": 0.0, "rate": 0.25, "range": 70.0,
+		"noise": 0.0, "price": 160,
+		"desc": "A huge, bright lamp. Click to switch it on or off. It eats batteries fast."},
 }
 const WEAPON_ORDER := ["knife", "hatchet", "spear", "torch", "revolver", "shotgun", "rifle", "bow", "derringer"]
+## Cryptid Forest 2's new weapons and their number keys. 0 is the pick's own key; the others share a key with
+## the weapon they're like, and pressing that key again swaps between the two (4 torch / searchlight,
+## 7 bolt-action / lever-action, 8 bow / crossbow). Part 1's keys never change.
+const WEAPON_ORDER_2 := ["pick", "lever", "crossbow", "searchlight"]
+const WEAPON_KEYS_2 := {"pick": 0, "lever": 7, "crossbow": 8, "searchlight": 4}
 ## A bullet, a shotgun pellet or an arrow in the head does this many times the damage. With the rifle,
 ## two head shots stop a wendigo or Bigfoot on Easy for the first several days (monsters get tougher each day
 ## and with more players; on day 1 alone, one stops a wendigo).
@@ -65,7 +90,35 @@ const HEAD_SHOT := 3.0
 
 ## Every weapon has its own number key that never changes: 1 knife ... 5 revolver ... 8 bow.
 static func weapon_key(id: String) -> int:
+	if WEAPON_KEYS_2.has(id):
+		return int(WEAPON_KEYS_2[id])
 	return WEAPON_ORDER.find(id) + 1
+
+
+## The weapons in this game, in number-key order (the weapon bar, the mouse wheel, the guide): Part 1's nine, and in
+## Cryptid Forest 2 each new one right after the weapon that shares its key, with the pick (0) last.
+static func weapon_order() -> Array:
+	if not Settings.part2:
+		return WEAPON_ORDER
+	var out: Array = []
+	for w in WEAPON_ORDER:
+		out.append(w)
+		for w2 in WEAPON_ORDER_2:
+			if int(WEAPON_KEYS_2[w2]) == weapon_key(str(w)):
+				out.append(w2)
+	for w2 in WEAPON_ORDER_2:
+		if not out.has(w2):
+			out.append(w2)
+	return out
+
+
+## The weapons a number key holds (0-9), in the order pressing it again goes through them.
+static func weapons_on_key(k: int) -> Array:
+	var out: Array = []
+	for w in weapon_order():
+		if weapon_key(str(w)) == k:
+			out.append(w)
+	return out
 
 # ---------------------------------------------------------------- armor
 const ARMORS := {
@@ -113,6 +166,8 @@ const ITEMS := {
 	"hair_bigfoot": {"name": "Bigfoot hair", "sell": 260, "trophy": true},
 	"hide_witch": {"name": "White deer hide", "sell": 400, "trophy": true},
 	"hide_grafton": {"name": "Grafton Monster's white hide", "sell": 180, "trophy": true},
+	"wool": {"name": "Sheepsquatch wool", "sell": 120, "trophy": true},            # Cryptid Forest 2
+	"snally_scale": {"name": "Snallygaster scale", "sell": 450, "trophy": true},   # Cryptid Forest 2
 	"journal": {"name": "Torn journal", "sell": 0, "quest": true},
 	# gear: bought once at Hank's, never sold
 	"goggles": {"name": "Night-vision goggles", "sell": 0, "price": 200,
@@ -143,6 +198,29 @@ const ITEMS := {
 		"desc": "From Hank. For the rockfall at the south end of the Deep Line: press E there to light it, then RUN."},
 	"gate_key": {"name": "Key to the Deep Line's iron gate", "sell": 0, "quest": true,
 		"desc": "From Ruth's granddad's logbook. It opens the iron gate at the north end of the Deep Line."},
+	# Cryptid Forest 2, Cinder Gap (story items)
+	"wade_knife": {"name": "Wade's hunting knife", "sell": 0, "quest": true,
+		"desc": "Earl gave it to Wade. Found in Cinder Gap's company store."},
+	"tour_key": {"name": "Key to the cave stair house", "sell": 0, "quest": true,
+		"desc": "Opal's key. It opens the stair house by her lodge, over the big stairs down into the cave."},
+	"plank": {"name": "Plank", "sell": 1,
+		"desc": "A good stout plank. For bridges, boats and broken trestles."},
+	"oars": {"name": "Oars", "sell": 0, "quest": true, "desc": "For the old tour boat."},
+	"boat_lantern": {"name": "Boat lantern", "sell": 0, "quest": true, "desc": "From Mae. For the old tour boat."},
+	"pitch": {"name": "Tar", "sell": 0, "quest": true, "desc": "From Hank. To patch the hole in the old tour boat."},
+	"map_piece": {"name": "Piece of the mine map", "sell": 0, "quest": true,
+		"desc": "A torn piece of the coal company's map of the No. 3 mine."},
+	"big_searchlight": {"name": "Number 9's searchlight", "sell": 0, "quest": true,
+		"desc": "Hank's big searchlight from the station. Bolt it to the front of Number 9."},
+	# Cryptid Forest 2's gear (gear.gd); only in Part 2's shops (SHOPS_2) and story
+	"gas_mask": {"name": "Gas mask", "sell": 0, "price": 80,
+		"desc": "Bad air can't hurt you while you carry it. Pip still warns you, and there's still no fire in gas."},
+	"glow_stick": {"name": "Glow sticks", "sell": 2,
+		"desc": "Press B to throw one. It glows green for a few minutes. No fire, so it's safe in gas."},
+	"rail_spike": {"name": "Cold-iron rail spikes", "sell": 2,
+		"desc": "Press Z to throw one (crouch and press Z to push it in at your feet). The dancing lights can't cross cold iron."},
+	"ammo_3030": {"name": ".30-30 rounds", "sell": 2},
+	"glow_bolts": {"name": "Glow bolts", "sell": 2},
 }
 
 # ---------------------------------------------------------------- shops
@@ -156,6 +234,23 @@ const SHOPS := {
 		"buy": [["ammo_357", 12, 18], ["ammo_12ga", 8, 22], ["ammo_3006", 10, 32], ["ammo_silver", 4, 30], ["arrows", 6, 12], ["molotov", 2, 30], ["scrap", 2, 8], ["trap", 1, 25]],
 		"weapons": ["revolver", "shotgun", "rifle", "derringer"], "gear": ["goggles"], "armor": ["duster", "kevlar"]},
 }
+## Cryptid Forest 2 adds these to Mae's and Hank's (see shop()). Part 1's shops never change.
+const SHOPS_2 := {
+	"trading_post": {"buy": [["glow_stick", 3, 15]], "weapons": ["searchlight"], "gear": ["gas_mask"]},
+	"gun_store": {"buy": [["ammo_3030", 12, 26], ["glow_bolts", 6, 24], ["rail_spike", 3, 20]],
+		"weapons": ["pick", "lever", "crossbow"]},
+}
+
+
+## A shop as it is in this game: Part 1's, plus Cryptid Forest 2's new gear in Part 2.
+static func shop(id: String) -> Dictionary:
+	var s: Dictionary = SHOPS.get(id, {})
+	if not Settings.part2 or not SHOPS_2.has(id) or s.is_empty():
+		return s
+	s = s.duplicate(true)
+	for k in SHOPS_2[id]:
+		s[k] = (s.get(k, []) as Array) + (SHOPS_2[id][k] as Array)
+	return s
 
 # ---------------------------------------------------------------- crafting (workbench)
 const RECIPES := [
@@ -180,8 +275,22 @@ const SKILLS := {
 	"medic": {"name": "Medic", "desc": "Heal and revive 25% faster per rank", "max": 3},
 	"woodsman": {"name": "Woodsman", "desc": "Monsters spot you 15% later per rank", "max": 3},
 	"firekeeper": {"name": "Firekeeper", "desc": "Flashlight, torches and flares last 25% longer per rank", "max": 3},
+	# Cryptid Forest 2 only (SKILL_ORDER_2). The numbers: CAVER_* and ENGINEER_SPEED below.
+	"caver": {"name": "Caver", "desc": "Underground, per rank: your light lasts 25% longer and shines 15% further, you climb 25% faster, and bad air hurts 20% slower", "max": 3},
+	"engineer": {"name": "Engineer", "desc": "Fix and build things 25% faster per rank", "max": 3},
 }
 const SKILL_ORDER := ["tough", "endurance", "marksman", "hunter", "medic", "woodsman", "firekeeper"]
+const SKILL_ORDER_2 := ["caver", "engineer"]
+const CAVER_BATTERY := 0.25   # per rank, underground: batteries last this much longer
+const CAVER_REACH := 0.15     # per rank, underground: lights shine this much further
+const CAVER_CLIMB := 0.25     # per rank: ladders and ropes this much faster
+const CAVER_GAS := 0.2        # per rank, without a gas mask: bad air hurts this much slower
+const ENGINEER_SPEED := 0.25  # per rank: repairs and building this much faster
+
+
+## The skills in this game (Part 1's seven; Cryptid Forest 2 adds Caver and Engineer).
+static func skill_order() -> Array:
+	return SKILL_ORDER + SKILL_ORDER_2 if Settings.part2 else SKILL_ORDER
 
 # ---------------------------------------------------------------- creatures
 # group: prey | predator | small_monster | swarm | stalker
@@ -266,6 +375,20 @@ const CREATURES := {
 	"mothman": {"name": "Mothman", "group": "stalker", "hp": 380.0, "walk": 13.0, "run": 19.0, "radius": 0.5,
 		"height": 2.3, "damage": 18.0, "attack_range": 2.4, "attack_cd": 2.0, "aggro": 160.0, "light_fear": 0.67,
 		"flee_time": 8.0, "knockback": 9.0, "xp": 260, "loot": {"moth_scale": 1}, "bounty": 150, "flying": true},
+	# ---- Cryptid Forest 2's new monsters (their brains: scripts/game/cf2_creature.gd; the rest: cf2_monsters.gd).
+	# danger: the level on its name tag. keep_far: never cleared away for being far from everyone.
+	# The Sheepsquatch (West Virginia): white, woolly, ram's horns, upright. In the smoke round Cinder Gap at
+	# night. Lowers its horns, then charges in a straight line and butts you (a big knock-back). Fire scares it.
+	"sheepsquatch": {"name": "Sheepsquatch", "group": "sheepsquatch", "hp": 360.0, "walk": 1.5, "run": 9.0, "radius": 0.5,
+		"height": 2.5, "damage": 18.0, "attack_range": 2.0, "attack_cd": 1.6, "aggro": 24.0, "light_fear": 0.35,
+		"flee_time": 5.0, "knockback": 11.0, "xp": 150, "loot": {"wool": 1}, "bounty": 70, "danger": 7},
+	# The Snallygaster (the finale boss): a huge flying reptile-bird with one big eye that screams like a steam
+	# whistle. walk = cruising flight, run = swoop. A searchlight in its eye drives it off; a steam blast knocks
+	# it out of the sky. Story-only.
+	"snallygaster": {"name": "Snallygaster", "group": "snallygaster", "hp": 1100.0, "walk": 11.0, "run": 19.0, "radius": 0.85,
+		"height": 2.6, "damage": 22.0, "attack_range": 3.4, "attack_cd": 2.0, "aggro": 220.0, "light_fear": 0.45,
+		"knockback": 9.0, "xp": 600, "loot": {"snally_scale": 1}, "bounty": 300, "flying": true, "boss": true,
+		"danger": 12, "keep_far": true},
 }
 
 # ---------------------------------------------------------------- difficulty

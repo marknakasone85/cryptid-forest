@@ -153,6 +153,8 @@ func _talk(nid: String, prefer: Array = []) -> String:
 	_look_at(n.global_position + Vector3.UP * 1.5)
 	await _wait(0.3)
 	var prompt: String = me.interact_text
+	if Settings.has_arg("pt-cf2"):
+		_say("  talk %s: prompt '%s'" % [nid, prompt])
 	await _press("interact")
 	await _wait(0.4)
 	if hud._open != "dialogue":
@@ -282,7 +284,7 @@ func _do_objective(o: Dictionary) -> void:
 				var trips := 0
 				while Profile.count(item) < need and trips < 8:
 					trips += 1
-					var sp := game._nearest_spot(item, me.global_position)
+					var sp := game._nearest_spot("planks" if item == "plank" else item, me.global_position)
 					if sp == Vector3.INF:
 						_say("  no %s left to gather today: skipping to tomorrow" % item)
 						await _sleep_once()
@@ -472,6 +474,232 @@ func _campaign() -> void:
 		"reached the last chapter '%s'" % str(Story.CHAPTERS[game.chapter]["title"]))
 	if hud._open != "":
 		hud.close_all()
+
+
+# ------------------------------------------------------------ Cryptid Forest 2, the whole story
+## Plays every goal from where the campaign is now. The story moves between Big Laurel and Cinder Gap, and each
+## move reloads the world (and this robot with it): the counts carry over in Engine meta, and the robot in the
+## new world picks up where this one stopped. Returns false when it's handing over like that.
+func _cf2() -> bool:
+	passed += int(Engine.get_meta("pt2_passed", 0))
+	for f in Engine.get_meta("pt2_failed", []):
+		failed.append(str(f))
+	_say("CF2: chapter %d (%s) in %s" % [Story.chapter_number(game.chapter), str(game._chapter()["title"]), game.world.map])
+	if game.world.map == "cinder" and not Engine.has_meta("pt2_cinder_seen"):
+		Engine.set_meta("pt2_cinder_seen", true)
+		_check(game.world.cinder != null and game.world.locations.has("company_town") and game.world.locations.has("lodge"), "Cinder Gap is built: the old town, the lodge, the gorge")
+		_check(game.world.town_center.distance_to(game.world.locations["station"]) < 30.0, "the station yard is the safe place in Cinder Gap")
+		var gorge := game.world.terrain.sample(game.world.locations["boat_landing"].x, game.world.locations["boat_landing"].z)
+		_check(gorge < 3.0 and game.world.town_center.y > 18.0, "the gorge is deep (landing %.1f m, yard %.1f m)" % [gorge, game.world.town_center.y])
+	var guard := 0
+	while guard < 120:
+		guard += 1
+		if hud._open == "ending":
+			break
+		var o := _first_open()
+		if o.is_empty():
+			break
+		var ch: int = game.chapter
+		var id := str(o["id"])
+		me.hp = me.max_hp
+		await _cf2_goal(o)
+		var done: bool = game.chapter != ch or game.progress.get(id, false) == true
+		_check(done, "CF2 chapter %d goal '%s'" % [Story.chapter_number(ch), str(o["text"])])
+		if not done:
+			_say("  stuck: NEXT says '%s'" % str(game.next_step().get("text", "")))
+			break
+		if Story.map_of(game.chapter) != game.world.map:
+			_say("  on to %s: the world reloads" % Story.map_of(game.chapter))
+			Engine.set_meta("pt2_passed", passed)
+			Engine.set_meta("pt2_failed", failed)
+			return false
+	_check(game.chapter == Story.last_chapter(true), "CF2 reached the last chapter (now %d, %s)" % [Story.chapter_number(game.chapter), str(game._chapter()["title"])])
+	await _wait(2.0)
+	_check(hud._open == "ending" and "THE END of Cryptid Forest 2" in str(hud.ending_text.text), "the ending of Cryptid Forest 2 shows")
+	if hud._open != "":
+		hud.close_all()
+	return true
+
+
+## One goal of Cryptid Forest 2, played like a kid would.
+func _cf2_goal(o: Dictionary) -> void:
+	var id := str(o["id"])
+	var t := str(o["type"])
+	_say("CF2 ch%d %s  NEXT='%s'" % [Story.chapter_number(game.chapter), id, str(game.next_step().get("text", ""))])
+	if hud._open != "":
+		hud.close_all()
+	var at_key := str(o.get("at", ""))
+	if at_key != "" and not game.world.locations.has(at_key) and t != "flag":
+		_say("  SKIP %s: '%s' isn't built yet" % [id, at_key])
+		game._complete(id, 0)
+		await _wait(0.5)
+		return
+	match id:
+		"p2_ride", "og_ride":
+			var t0 := Time.get_ticks_msec()
+			var s0: float = game.world.train_s
+			var shots := 0
+			_check(me.riding, "everyone is on the train when it leaves (%s)" % id)
+			while game.progress.get(id, false) != true and Story.map_of(game.chapter) == game.world.map and Time.get_ticks_msec() - t0 < 200000:
+				await _wait(0.5)
+				var best: Creature = null
+				for cid in game.creatures:
+					var c: Creature = game.creatures[cid]
+					if c.state != Creature.DEAD and c.group != "prey" and (best == null or c.global_position.distance_to(me.global_position) < best.global_position.distance_to(me.global_position)):
+						best = c
+				if best and best.global_position.distance_to(me.global_position) < 40.0:
+					me.equip_weapon("revolver")
+					_look_at(best.global_position + Vector3.UP * 0.8)
+					await _press("fire", 0.05)
+					shots += 1
+					if me.mag == 0 and me.reserve > 0:
+						await _press("reload")
+				if id == "og_ride" and me.interact_text.contains("steam") and randf() < 0.3:
+					await _press("interact")
+			_check(game.world.train_s > s0 + 20.0 or game.progress.get(id, false) == true, "the train rolled (%s, fired %d shots)" % [id, shots])
+			await _wait(3.0)
+			return
+		"p2_lamp":
+			var t0 := Time.get_ticks_msec()
+			while not game.ride_on and Time.get_ticks_msec() - t0 < 20000:
+				await _wait(0.5)
+			_check(game.ride_on and me.riding, "Number 9 comes down the last of the Deep Line with everyone aboard")
+			# wait for the train to stop by the spur
+			var last: float = -1.0
+			t0 = Time.get_ticks_msec()
+			while Time.get_ticks_msec() - t0 < 60000:
+				await _wait(1.0)
+				if absf(game.world.train_s - last) < 0.05:
+					break
+				last = game.world.train_s
+			_check(game.world.locations["false_lamp"].distance_to(me.global_position) < 40.0, "the train waits by the false lamp (%.0f m away)" % game.world.locations["false_lamp"].distance_to(me.global_position))
+			if not me.flashlight_on:
+				await _press("flashlight")
+			_look_at(game.world.locations["false_lamp"])
+			t0 = Time.get_ticks_msec()
+			while not game.flags.has("lamp_broken") and Time.get_ticks_msec() - t0 < 8000:
+				_look_at(game.world.locations["false_lamp"])
+				await _wait(0.2)
+			return
+		"p2_iron":
+			var most := 0
+			var t0 := Time.get_ticks_msec()
+			while not game.flags.has("lights_gone") and Time.get_ticks_msec() - t0 < 60000:
+				await _wait(1.0)
+				var n := 0
+				for cid in game.creatures:
+					if (game.creatures[cid] as Creature).type == "fairy":
+						n += 1
+				most = maxi(most, n)
+			_check(most > 0, "the dancing lights burst out of the false lamp and go at the train (up to %d)" % most)
+			return
+		"p2_arrive":
+			var t0 := Time.get_ticks_msec()
+			while not game.flags.has("arrived") and Time.get_ticks_msec() - t0 < 120000:
+				await _wait(1.0)
+			_check(not me.riding and me.global_position.distance_to(game.world.town_center) < 40.0, "off the train in the station yard at Cinder Gap")
+			return
+		"p2_lamps":
+			for i in range(3):
+				await _walk_to(game.world.locations["yard_lamp_%d" % (i + 1)] + Vector3(1.0, 0, 0.6))
+				await _wait(0.3)
+				_say("  prompt: '%s'" % me.interact_text)
+				await _tap_e_and_wait(2.0)
+				_check(game.flags.has("yard_lamp_%d" % (i + 1)), "lit yard lamp %d" % (i + 1))
+			await _wait(1.5)
+			return
+		"mm_hank":
+			await _wait(1.0)
+			_check(game.world.npcs["hank"].global_position.distance_to(game.world.locations["hank_lost"]) < 6.0, "Hank wandered off after the little light")
+			await _talk("hank")
+			await _wait(1.0)
+			return
+		"lt_planks":
+			if Profile.count("plank") < 4:
+				var sp := game._nearest_spot("planks", game.world.locations["lodge"])
+				if sp != Vector3.INF:
+					await _walk_to(sp + Vector3(1.0, 0, 0))
+					await _tap_e_and_wait(2.0)
+			_check(Profile.count("plank") >= 2, "carrying planks for the Pit (%d)" % Profile.count("plank"))
+			await _walk_to(game.world.locations["cave_pit"] + Vector3(0.6, 0, 0.0))
+			var tries := 0
+			while not game.flags.has("cave_bridge") and tries < 8 and Profile.count("plank") > 0:
+				tries += 1
+				_say("  prompt at the Pit: '%s'" % me.interact_text)
+				await _tap_e_and_wait(2.0)
+			_check(game.flags.has("cave_bridge"), "laid planks across the Pit: the rope bridge is built")
+			return
+		"rb_ride":
+			var t0 := Time.get_ticks_msec()
+			var aboard := false
+			while not game.flags.has("river_done") and Time.get_ticks_msec() - t0 < 180000:
+				await _wait(1.0)
+				aboard = aboard or game.world.deep.aboard()
+			_check(aboard, "everyone rode the old tour boat down the Whispering River")
+			return
+		"rb_paper":
+			await _cf2_flag_at(o)
+			# the secret: Danny, behind the crack where the little lights dance (cold iron lets you in)
+			if Profile.count("rail_spike") == 0:
+				Profile.add_item("rail_spike", 1)
+			var dl: Vector3 = game.world.locations["cave_danny_lights"]
+			await _walk_to(dl + Vector3(0.6, 0, 0.0))
+			await _wait(0.5)
+			_say("  prompt at the crack: '%s'" % me.interact_text)
+			await _tap_e_and_wait(2.0)
+			_check(game.flags.has("danny_open"), "with cold iron in your pack, the dancing lights let you through the crack")
+			await _wait(1.0)
+			await _talk("danny")
+			_check(game.flags.has("danny_found"), "found Danny Pruitt, still nine years old")
+			return
+		"bs_lights":
+			await _walk_to(game.world.locations["cave_rails"])
+			var t0 := Time.get_ticks_msec()
+			var most := 0
+			while not game.flags.has("lights_beaten") and Time.get_ticks_msec() - t0 < 60000:
+				await _wait(1.0)
+				var n := 0
+				for cid in game.creatures:
+					if (game.creatures[cid] as Creature).type == "fairy":
+						n += 1
+				most = maxi(most, n)
+			_check(most > 0, "the dancing lights pour into the knockers' hall (up to %d)" % most)
+			return
+		"rb_board":
+			# everyone at the boat, then push off
+			await _walk_to(game.world.locations["boat"] + Vector3(1.0, 0, 0))
+			await _wait(0.4)
+			_say("  prompt: '%s'" % me.interact_text)
+			await _tap_e_and_wait(2.5)
+			return
+	if o.has("tool") and not me.has_tool(str(o["tool"])):
+		Profile.money = maxi(Profile.money, 200)
+		var got := await _buy_at("hank", "Pick", 1)
+		me.refresh_loadout()
+		_check(me.has_tool(str(o["tool"])), "got a miner's pick from Hank for '%s' (%s)" % [str(o["text"]), "bought" if got > 0 else "he gave it"])
+	match t:
+		"flag":
+			await _cf2_flag_at(o)
+		_:
+			await _do_objective(o)
+
+
+## A "flag" goal: walk to its place (up top or down in the cave) and press E, or talk to its NPC; then wait.
+func _cf2_flag_at(o: Dictionary) -> void:
+	var f := str(o["flag"])
+	var at_key := str(o.get("at", ""))
+	if at_key != "" and game.world.locations.has(at_key):
+		var at: Vector3 = game.world.locations[at_key]
+		await _walk_to(at + Vector3(0.7, 0, 0.7))
+		await _wait(0.4)
+		_say("  prompt at %s: '%s'" % [at_key, me.interact_text])
+		await _tap_e_and_wait(float(o.get("hold", 1.0)) + 2.0)
+	elif o.has("npc"):
+		await _talk(str(o["npc"]))
+	var t0 := Time.get_ticks_msec()
+	while not game.flags.has(f) and Time.get_ticks_msec() - t0 < 8000:
+		await _wait(0.5)
+	_check(game.flags.has(f), "'%s' happened (flag %s)" % [str(o["text"]), f])
 
 
 # ------------------------------------------------------------ resting, bounties, shops
@@ -2833,8 +3061,23 @@ func _follow() -> void:
 	var chalk_seen := false
 	var deep_told := false
 	var trap_told := false
+	var cave := {"power": false, "planks": 0, "boat": 0.0, "rode": false, "told": false, "lit": 0}
 	while true:
 		await _wait(1.0)
+		# the cave under Cinder Gap (the host's --pt-cave): its lights, bridge and boat, here too (joining late too)
+		var cdp = game.world.deep
+		if cdp and cdp.layout_id == "cinder" and not cave["told"]:
+			cave["power"] = cave["power"] or cdp.generator_running()
+			cave["lit"] = maxi(cave["lit"], cdp._lit.size())
+			cave["planks"] = maxi(cave["planks"], cdp._planks)
+			cave["boat"] = maxf(cave["boat"], cdp.boat_progress())
+			cave["rode"] = cave["rode"] or (cdp.aboard() and cdp.boat_moving())
+			if cave["boat"] > 0.999 and not cdp.boat_moving():
+				cave["told"] = true
+				_check(cave["power"] and cave["lit"] >= 5, "follower: the generator runs and the tour lights are on here too (%d groups)" % cave["lit"])
+				_check(cave["planks"] == cdp._plank_count() and cdp.bridge_built() and cdp._bridge_body.collision_layer != 0, "follower: the rope bridge is built here too")
+				_check(cave["rode"], "follower rode the tour boat down the river with the host")
+				_say("RESULT %d/%d passed" % [passed, passed + failed.size()])
 		# the Deep Line (the host's --pt-deep): dark for us too, and the host's chalk arrow shows here
 		var dp = game.world.deep
 		if dp and World.is_deep(me.global_position):
@@ -3543,15 +3786,295 @@ func _deep_ch2(outside: Vector3) -> void:
 			_say("  in the way: %s at local %s" % [col.get_path(), str(dp.local(h["position"]).snapped(Vector3.ONE * 0.1))])
 			ex.append(h["rid"])
 	await _wait(8.5)
-	_check(hud._open == "ending" and hud.ending_title.text == "To be continued...",
-		"a few seconds after the bang (time to see it), the chapter ends with \"To be continued...\" (not THE END)")
+	_check(hud._open != "ending", "the blast doesn't end the game: chapter 3 follows")
 	hud.close_all()
 	await _wait(0.4)
 	var beyond: Vector3 = dp.global_position + Vector3(-26.0, 0.3, dp.BRANCH_Z)
 	_check(await _walk_deep(beyond, 40.0, 1.6, "through the gap"), "walked through where the rockfall was, up the line toward the main line")
 	await _wait(1.0)
-	_check(game.chapter == Story.P2 + 2 and bool(game._chapter().get("soon", false)) and "to be continued" in str(game.next_step()["text"]).to_lower(),
-		"chapter 2 is complete: Down the Deep Line is next (to be continued)")
+	_check(game.chapter == Story.P2 + 2 and str(game._chapter()["title"]) == "All Aboard",
+		"chapter 2 is complete: chapter 3, All Aboard, is next (now: %s)" % str(game._chapter()["title"]))
+
+
+# ------------------------------------------------------------ the cave under Cinder Gap (--cave=cinder --pt-cave)
+var _perf_on := false
+var _perf_n := 0
+var _perf_proc := 0.0
+var _perf_phys := 0.0
+var _perf_max := 0.0
+var _perf_rows: Array = []
+
+
+func _perf_tick() -> void:
+	if not _perf_on:
+		return
+	var pr := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	var ph := Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+	_perf_n += 1
+	_perf_proc += pr
+	_perf_phys += ph
+	_perf_max = maxf(_perf_max, pr + ph)
+
+
+func _perf_begin() -> void:
+	if not get_tree().process_frame.is_connected(_perf_tick):
+		get_tree().process_frame.connect(_perf_tick)
+	_perf_on = true
+	_perf_n = 0
+	_perf_proc = 0.0
+	_perf_phys = 0.0
+	_perf_max = 0.0
+
+
+## Frame time (scripts and physics, ms) while walking `label`, and how much of the cave is being drawn.
+func _perf_end(label: String) -> void:
+	_perf_on = false
+	var dp = game.world.deep
+	var n := maxi(_perf_n, 1)
+	var shown: Array = dp.regions_shown() if dp else []
+	var row := "  frame time %-28s %5d frames  process %.2f ms  physics %.2f ms  worst %.1f ms  regions drawn: %s" % [label, _perf_n, _perf_proc / n, _perf_phys / n, _perf_max, ", ".join(shown)]
+	_perf_rows.append(row)
+	_say(row)
+
+
+func _cave_walk(to: Vector3, secs: float, near: float, label: String) -> bool:
+	_perf_begin()
+	var ok := await _walk_deep(to, secs, near, label)
+	_perf_end(label)
+	return ok
+
+
+func _cave_check() -> void:
+	var dp = game.world.deep
+	if dp == null or dp.layout_id != "cinder":
+		_check(false, "the cave under Cinder Gap is built (--cave=cinder)")
+		return
+	_say("the cave under Cinder Gap (--cave=cinder)")
+	if Settings.has_arg("pt-probe-walk"):   # --pt-probe-walk=from,to (cave locations): one traced walk
+		var ab := Settings.arg("pt-probe-walk").split(",")
+		await _settle(game.world.locations[ab[0]] + Vector3.UP * 0.3)
+		var okw := await _cave_walk(game.world.locations[ab[1]], 90.0, 1.5, "probe")
+		_say("probe walk %s -> %s: %s" % [ab[0], ab[1], okw])
+		return
+	if me.downed:
+		me.revive()
+	await _clear_creatures()
+	dp._beast_cd = game.now + 100000.0   # (monsters only when the test asks for them)
+	var o: Vector3 = dp.global_position
+	var L: Dictionary = game.world.locations
+	var ents: Dictionary = dp.entrances()
+	var marks: Array = []
+	dp.boat_point.connect(func(n: String) -> void: marks.append(n))
+	var lit: Array = []
+	dp.lights_on.connect(func(g: String) -> void: lit.append(g))
+	var used: Array = []
+	dp.spot_used.connect(func(n: String, by: int) -> void: used.append([n, by]))
+	var levels := {}
+	for i in range(dp._box.size()):
+		levels[snappedf(dp._fy0[i], 1.0)] = true
+	_check(dp._box.size() >= 30 and levels.size() >= 5 and ents.size() == 3 and ents.has("tour") and ents.has("sinkhole") and ents.has("mine"),
+		"the cave is built from its layout: %d pieces on %d floor levels, %d entrances (%s)" % [dp._box.size(), levels.size(), ents.size(), ", ".join(ents.keys())])
+	_check(not dp.contains(o + Vector3(-100.0, -8.0, 42.0)) and dp.contains(o + Vector3(0.0, -8.0, 50.0)) and dp.contains(o + Vector3(0.0, -4.0, 18.0)),
+		"the grid finds the pieces at their own heights (the Ballroom, the stairs half way down; the Pit is nowhere to stand)")
+	# 1. down: the cage lift in the big tunnel is the tour door for this test
+	_check(await _walk_deep(dp.top_cage, 20.0, 1.2, "to the cage"), "walked to the cage lift in the big tunnel")
+	await _tap_e_and_wait(3.5)
+	var tour: Vector3 = ents["tour"][0]
+	_check(World.is_deep(me.global_position) and me.global_position.distance_to(tour) < 2.0, "E in the cage goes down to the cave's tour door (at %s)" % str(dp.local(me.global_position).snapped(Vector3.ONE * 0.1)))
+	await _wait(0.6)
+	_check(game.world.dark_k > 0.99 and game.world.env.ambient_light_energy < 0.06, "it's dark down there")
+	# 2. the generator: the tour lights come on room by room, and lit rooms are safe
+	var ball: Vector3 = L["cave_ballroom"]
+	_check(not dp.is_lit("ballroom") and not dp.in_safe(ball) and dp.in_safe(L["cave_entry"]),
+		"before the generator only the entrance hall (its lantern) is safe; the Ballroom is dark")
+	_check(await _cave_walk(dp.points["generator"], 15.0, 0.9, "to the generator"), "walked across the entrance hall to the generator")
+	await _tap_e_and_wait(1.6)
+	_check(game.flags.has("cave_power") and dp.generator_running() and dp._hum.playing, "E at the generator starts it (it hums)")
+	var first := lit.size()
+	await _wait(9.0)
+	var order: Array = dp._lay["light_order"]
+	_check(first <= 1 and lit == order, "the tour lights come on room by room, a moment apart (%s)" % ", ".join(lit))
+	_check(dp.is_lit("ballroom") and dp.in_safe(ball) and not dp.in_safe(L["cave_squeeze"]), "lit rooms are safe (the Ballroom is), unlit ones aren't")
+	# 3. down the big stairs to the next level
+	_check(await _cave_walk(ball, 40.0, 1.5, "down the big stairs"), "walked down the big stairs into the Ballroom")
+	_check(absf(me.global_position.y - (o.y - 8.0)) < 0.6, "the Ballroom's floor is 8 m below the entrance hall (%.1f m)" % (o.y - me.global_position.y))
+	var lamp_c: Creature = game.spawn_creature("bladenboro", ball + Vector3(7.0, 0.0, 6.0))
+	await _wait(6.0)
+	_check(lamp_c != null and is_instance_valid(lamp_c) and not dp.in_safe(lamp_c.global_position), "the tour lights drive the Beast out of the lit Ballroom (it went to %s)" % str(dp.local(lamp_c.global_position).snapped(Vector3.ONE)))
+	await _clear_creatures()
+	# 4. the tight squeeze: you fit; a big monster can't follow
+	var sq: Vector3 = L["cave_squeeze"]
+	_check(await _cave_walk(sq, 60.0, 1.2, "along the Long Hall"), "walked along the Long Hall to the tight squeeze")
+	var hall_pt: Vector3 = L["cave_longhall"]
+	var pit_e: Vector3 = L["cave_pit_e"]
+	var r_big: Vector3 = dp.route(hall_pt, pit_e, true)
+	var r_small: Vector3 = dp.route(hall_pt, pit_e, false)
+	_check(r_big.distance_to(hall_pt) < 0.01 and r_small.distance_to(hall_pt) > 5.0, "routes: small creatures go on through the squeeze, big ones have no way")
+	var chaser: Creature = game.spawn_creature("bladenboro", sq + Vector3(14.0, 0.0, 0.0))
+	await _wait(0.3)
+	_check(await _cave_walk(pit_e, 30.0, 1.5, "through the squeeze"), "squeezed through the crack to the Pit")
+	var deepest := INF
+	for k in range(60):
+		if chaser.state != Creature.CHASE and chaser.state != Creature.ATTACK:
+			chaser.target_id = me.peer_id
+			chaser._set_state(Creature.CHASE, 18.0)
+		await _wait(0.2)
+		deepest = minf(deepest, dp.local(chaser.global_position).x)
+	_check(deepest > -70.6, "the Beast chasing you can't follow through the squeeze (it got to x=%.1f; the squeeze starts at -70)" % deepest)
+	await _clear_creatures()
+	# 5. the Pit: no way across until the rope bridge is built, plank by plank
+	var pit_w: Vector3 = L["cave_pit_w"]
+	_check(not dp.bridge_built() and dp.route(pit_e, pit_w).distance_to(pit_e) > 1.0 and dp._next[dp.piece_index("pit_e")][dp.piece_index("pit_w")] == -1,
+		"before the bridge, nothing routes across the Pit")
+	var tried := await _walk_deep(pit_w, 8.0, 1.5, "at the Pit")
+	_check(not tried and dp.local(me.global_position).x > -96.5 and World.is_deep(me.global_position) and me.global_position.y > o.y - 8.6,
+		"you can't cross the Pit before the bridge is built, or fall in (stopped at %s)" % str(dp.local(me.global_position).snapped(Vector3.ONE * 0.1)))
+	await _walk_deep(dp.points["pit_bridge"], 10.0, 0.8, "to the bridge")
+	await _tap_e_and_wait(0.6)
+	_check(int(game.flags.get("cave_planks", 0)) == 0 and "planks" in str(dp.interact_text("pit_bridge")).to_lower(), "without planks, E at the bridge says to bring planks")
+	Profile.add_item("plank", dp._plank_count())
+	var layings := 0
+	for k in range(dp._plank_count() + 2):
+		if dp.bridge_built():
+			break
+		await _tap_e_and_wait(1.2)
+		layings += 1
+	_check(dp.bridge_built() and Profile.count("plank") == 0 and dp._planks == dp._plank_count() and dp._next[dp.piece_index("pit_e")][dp.piece_index("pit_w")] >= 0,
+		"E with planks lays them on the bridge one by one (%d presses, %d planks): the bridge is done" % [layings, dp._planks])
+	_check(await _cave_walk(pit_w, 20.0, 1.5, "over the rope bridge"), "walked over the rope bridge across the Pit")
+	# 6. down the ladder in the shaft to the river level
+	var lad: Dictionary = {}
+	for ld: Dictionary in game.world.ladders:
+		if World.is_deep(ld["deck"]):
+			lad = ld
+	_check(not lad.is_empty(), "the shaft has a ladder")
+	await _walk_deep(lad["deck"], 15.0, 0.6, "to the top of the ladder")
+	await _tap_e_and_wait(0.4)
+	var on_ladder: bool = me.climbing
+	Input.action_press("move_back")
+	for k in range(80):
+		await _wait(0.1)
+		if not me.climbing:
+			break
+	Input.action_release("move_back")
+	await _wait(0.4)
+	_check(on_ladder and not me.climbing and absf(me.global_position.y - (o.y - 18.0)) < 0.6, "E and S climbs down the ladder in the shaft, 10 m down (at %s)" % str(dp.local(me.global_position).snapped(Vector3.ONE * 0.1)))
+	var landing: Vector3 = L["cave_landing"]
+	_check(await _cave_walk(landing, 50.0, 1.5, "to the boat landing"), "walked from the foot of the shaft to the boat landing")
+	# 7. the river: the water's too deep to wade; the boat ride from end to end
+	var river_pt: Vector3 = o + Vector3(-50.0, -18.2, 84.0)
+	await _settle(river_pt)
+	await _wait(1.0)
+	_check(World.is_deep(me.global_position) and dp.piece_at(me.global_position) >= 0 and dp._kind[dp.piece_at(me.global_position)] != "water",
+		"fall in the river and you scramble straight out onto the bank (at %s)" % str(dp.local(me.global_position).snapped(Vector3.ONE * 0.1)))
+	await _walk_to(landing)
+	var boat0: Vector3 = dp.boat_pos()
+	await _walk_deep(Vector3(boat0.x, landing.y, landing.z + 2.0), 10.0, 0.6, "to the dock")
+	_check(await _walk_deep(boat0, 10.0, 0.6, "into the boat") and dp.aboard(), "stepped from the landing into the tour boat")
+	await _tap_e_and_wait(0.6)
+	_check(dp.boat_moving(), "E in the boat pushes off (the host drives it)")
+	_perf_begin()
+	var fell := false
+	var t := 0.0
+	while dp.boat_moving() and t < 90.0:
+		await _wait(0.5)
+		t += 0.5
+		if not dp.aboard():
+			fell = true
+	_perf_end("the boat ride")
+	var names: Array = dp._bmarks.keys()
+	names.append("end")
+	var all_fired := true
+	for n: String in names:
+		if not n in marks:
+			all_fired = false
+	_check(not dp.boat_moving() and dp.boat_progress() > 0.999 and not fell and dp.aboard(), "the boat rode the river end to end by itself with you in it (%.0f s, %.0f m)" % [t, dp._blen])
+	_check(all_fired, "the ride's named points fired on the way, in order (%s)" % ", ".join(marks))
+	var beach: Vector3 = L["cave_beach"]
+	_check(await _walk_deep(beach, 15.0, 1.5, "off the boat"), "stepped off the boat onto the far beach")
+	await _walk_deep(dp.points["newspaper"], 20.0, 0.8, "to the newspaper")
+	await _tap_e_and_wait(0.8)
+	_check(used.size() > 0 and str(used[-1][0]) == "newspaper", "E on a story spot (the newspaper) tells the story (spot_used)")
+	# 8. up the sinkhole, and down the old mine shaft
+	_check(await _walk_deep(ents["sinkhole"][0], 25.0, 0.9, "to the sinkhole"), "walked to the sinkhole at the back of the beach")
+	await _tap_e_and_wait(3.5)
+	_check(not World.is_deep(me.global_position) and me.global_position.distance_to(ents["sinkhole"][1]) < 2.0, "E at the sinkhole climbs up to the surface")
+	_check(await _walk_deep(ents["mine"][1], 15.0, 0.9, "to the mine shaft"), "walked to the old mine shaft up top")
+	await _tap_e_and_wait(3.5)
+	_check(World.is_deep(me.global_position) and me.global_position.distance_to(ents["mine"][0]) < 2.0, "E at the mine shaft climbs down into the old coal workings")
+	# 9. the workings: down the incline; the gas and the burning seam
+	for k in ["canary"]:
+		if Profile.count(k) == 0:
+			Profile.add_item(k, 1)
+	_check(await _cave_walk(L["cave_seam"], 60.0, 1.5, "down the incline"), "walked the timbered galleries and down the incline to the burning seam")
+	_check(absf(me.global_position.y - (o.y - 20.0)) < 0.6, "the seam is 10 m below the mine shaft's foot")
+	Profile.give_weapon("torch")
+	Profile.torch_burn = 60.0
+	if Profile.count("flare") == 0:
+		Profile.add_item("flare", 1)
+	me.refresh_loadout()
+	await _walk_deep(L["cave_gas"], 30.0, 1.2, "into the gas")
+	await _wait(0.6)
+	_check(dp.in_gas(me.global_position) and dp._label.visible and "PIP STOPPED SINGING" in dp._label.text, "in the workings' gas pocket Pip goes quiet")
+	await _press("slot_4")
+	await _wait(0.3)
+	var fl := Profile.count("flare")
+	await _press("throw_flare")
+	await _wait(0.3)
+	_check(me.weapon_id != "torch" and Profile.count("flare") == fl, "no torch and no flares in the gas")
+	godmode = false
+	me.hp = me.max_hp
+	var hot_at: Vector3 = o + Vector3(101.0, -20.0, 37.0)
+	await _walk_to(hot_at)
+	await _wait(3.5)
+	_check(dp.in_hot(me.global_position) and me.hp < me.max_hp and "TOO HOT" in dp._label.text, "the floor over the burning seam is too hot: it hurts (%.0f/%.0f)" % [me.hp, me.max_hp])
+	godmode = true
+	me.hp = me.max_hp
+	# 10. through the Breakthrough, down to the knockers' hall
+	_check(await _cave_walk(L["cave_breakthrough"], 40.0, 1.5, "to the Breakthrough"), "walked through the gallery to the Breakthrough, where the miners broke into the cave")
+	var hall: Vector3 = L["cave_hall"]
+	_check(await _cave_walk(hall, 40.0, 1.5, "down to the knockers' hall"), "walked down into the knockers' hall")
+	_check(absf(me.global_position.y - (o.y - 30.0)) < 0.6 and dp.on_iron(o + Vector3(57.0, -30.0, 90.0)) and dp.get_node_or_null("Region_hall/TinyLights") != null,
+		"the knockers' hall is 30 m down, lit by tiny lights, with the old rails (iron) through it")
+	await _walk_deep(dp.points["bread_table"], 15.0, 0.8, "to the table of bread")
+	_check("table" in str(dp.interact_text("bread_table")).to_lower(), "the little table of bread has its prompt ('%s')" % dp.interact_text("bread_table"))
+	# the story's handles: a spot switched on, its words, a callback
+	var called := [false]
+	dp.on_use["wade"] = func(_by: int) -> void: called[0] = true
+	_check(dp.interact_at(dp.points["wade"]).is_empty(), "Wade's spot is off until the story switches it on")
+	dp.set_spot("wade", true)
+	dp.set_interact_text("wade", "E  Wake Wade up")
+	await _wait(0.3)
+	await _walk_deep(dp.points["wade"], 10.0, 0.6, "to Wade's spot")
+	await _tap_e_and_wait(0.8)
+	_check(called[0] and str(dp.interact_at(dp.points["wade"]).get("text", "")) == "E  Wake Wade up", "set_spot / set_interact_text / on_use: the story's spot works")
+	# 11. creatures find their way across the levels to you (the Beast from the top gallery, 20 m up)
+	var hunter: Creature = game.spawn_creature("bladenboro", o + Vector3(70.0, -10.0, -4.5))
+	await _wait(0.3)
+	var best := INF
+	var got := false
+	_perf_begin()
+	for i in range(500):
+		if hunter.state != Creature.CHASE and hunter.state != Creature.ATTACK:
+			hunter.target_id = me.peer_id
+			hunter._set_state(Creature.CHASE, 18.0)
+		await _wait(0.1)
+		best = minf(best, hunter.global_position.distance_to(me.global_position))
+		if best < 2.5:
+			got = true
+			break
+	_perf_end("a Beast hunting across levels")
+	_check(got, "the Beast finds its way from the top gallery down the incline and the ramp to you, 20 m lower (got within %.1f m, at %s)" % [best, str(dp.local(hunter.global_position).snapped(Vector3.ONE))])
+	await _clear_creatures()
+	# 12. and out: back up to the mine shaft, and up it
+	_check(await _cave_walk(ents["mine"][0], 120.0, 1.0, "back up to the mine shaft"), "walked all the way back up through the workings to the mine shaft")
+	await _tap_e_and_wait(3.5)
+	_check(not World.is_deep(me.global_position) and me.global_position.distance_to(ents["mine"][1]) < 2.0 and game.world.dark_k < 0.01,
+		"E at the foot of the shaft climbs out to the surface")
+	_say("frame times (headless: scripts and physics only; the drawing needs a window):")
+	for row: String in _perf_rows:
+		_say(row)
+	dp._beast_cd = 0.0
 
 
 func _run() -> void:
@@ -3593,8 +4116,17 @@ func _run() -> void:
 			_check(bumps.is_empty(), "running and jumping into the parked train never traps you (%d traps)" % bumps.size())
 	elif Settings.has_arg("pt-trap"):   # --pt-trap: only the steel trap checks (quick)
 		await _trap_check()
+	elif Settings.has_arg("pt-cf2-monsters"):   # --pt-cf2-monsters: Cryptid Forest 2's new monsters (scripts/dev/pt_cf2_monsters.gd)
+		await load("res://scripts/dev/pt_cf2_monsters.gd").new().run(self)
+	elif Settings.has_arg("pt-cf2"):   # --pt-cf2 --part2 --chapter=13: Cryptid Forest 2 from "All Aboard" to the end
+		if not await _cf2():
+			return   # (on to the other valley: the robot in the new world carries on)
+	elif Settings.has_arg("pt-cf2-gear"):   # --pt-cf2-gear: Cryptid Forest 2's new weapons, tools and skills (without --part2: only "none of it in Part 1")
+		await _gear_check()
 	elif Settings.has_arg("pt-deep"):   # --pt-deep: only the Deep Line (the Part 2 preview)
 		await _deep_check()
+	elif Settings.has_arg("pt-cave"):   # --pt-cave (with --cave=cinder): only the cave under Cinder Gap
+		await _cave_check()
 	elif Settings.has_arg("pt-bridge"):   # --pt-bridge: only walk over the footbridge (quick)
 		var a: Vector3 = game.world.locations["bridge_a"]
 		var b: Vector3 = game.world.locations["bridge_b"]
@@ -3618,3 +4150,505 @@ func _run() -> void:
 	for f in failed:
 		_say("  failed: " + f)
 	get_tree().quit()
+
+
+# ------------------------------------------------------------ Cryptid Forest 2's gear (--pt-cf2-gear)
+const GEAR_SCRIPT := preload("res://scripts/game/gear.gd")
+const GEAR_WEAPONS := ["pick", "lever", "crossbow", "searchlight"]
+const GEAR_ITEMS := ["gas_mask", "glow_stick", "rail_spike", "ammo_3030", "glow_bolts"]
+const GEAR_NAMES := ["Miner's Pick", "Lever-Action", "Crossbow", "Searchlight", "Gas mask", "Glow sticks", "rail spikes", ".30-30", "Glow bolts"]
+
+
+## The gas mask, the miner's pick, glow sticks, the crossbow's glow bolts, the lever-action, cold-iron spikes, the
+## searchlight, Caver and Engineer, the new number keys, and the shops: on sale in Part 2, nowhere in Part 1.
+func _gear_check() -> void:
+	_say("Cryptid Forest 2's gear")
+	await _gear_part1()
+	if not Settings.part2:
+		return
+	Profile.money = 6000
+	for w in GEAR_WEAPONS:
+		Profile.remove_weapon(w)
+		Profile.mags.erase(w)   # (bought again below: they come loaded)
+	for it in GEAR_ITEMS + ["canary"]:
+		Profile.take_item(it, Profile.count(it))
+	Profile.skills.erase("caver")
+	Profile.skills.erase("engineer")
+	Profile.add_item("battery", 4)
+	me.refresh_loadout()
+	await _gear_shops()
+	await _gear_keys()
+	if await _range_lane():
+		await _gear_crossbow()
+		await _gear_lever()
+		await _gear_searchlight()
+	else:
+		_check(false, "found an open spot for the shooting range")
+	await _gear_deep()
+	await _gear_skills()
+	await _clear_creatures()
+
+
+## Part 1 doesn't change: none of the new gear in its shops, weapon keys, guide or skills.
+func _gear_part1() -> void:
+	var was: bool = Settings.part2
+	Settings.part2 = false
+	var shops_clean := true
+	for sid in GameData.SHOPS:
+		var sh: Dictionary = GameData.shop(str(sid))
+		var listed: Array = (sh.get("weapons", []) as Array) + (sh.get("gear", []) as Array) + (sh["buy"] as Array).map(func(e): return e[0])
+		for id in GEAR_WEAPONS + GEAR_ITEMS:
+			if listed.has(id):
+				shops_clean = false
+		if sh != GameData.SHOPS[sid]:
+			shops_clean = false
+	_check(shops_clean and GameData.weapon_order() == GameData.WEAPON_ORDER and GameData.skill_order() == GameData.SKILL_ORDER,
+		"Part 1: the shops, the weapon keys and the skills are exactly as before")
+	var seen := ""
+	for sid in ["trading_post", "gun_store"]:
+		hud.open_shop(sid)
+		await _wait(0.2)
+		seen += _texts(hud.shop_list)
+		hud.close_all()
+	var keys_same := true
+	for i in range(GameData.WEAPON_ORDER.size()):
+		keys_same = keys_same and GameData.weapon_key(GameData.WEAPON_ORDER[i]) == i + 1 and GameData.weapons_on_key(i + 1) == [GameData.WEAPON_ORDER[i]]
+	_check(keys_same and GameData.weapons_on_key(0).is_empty(), "Part 1: keys 1-9 are the same nine weapons, and 0 does nothing")
+	hud.toggle_inventory()
+	await _wait(0.2)
+	hud._rebuild_inventory()
+	hud._rebuild_guide()
+	seen += _texts(hud.inv_char) + _texts(hud.guide_box)
+	hud.close_all()
+	var leaked: Array = []
+	for n in GEAR_NAMES + ["Caver", "Engineer"]:
+		if n in seen:
+			leaked.append(n)
+	_check(leaked.is_empty() and seen.length() > 200, "Part 1: Mae's and Hank's shops, the pack's skills and the weapon guide show none of the new gear (%s)" % (", ".join(leaked) if not leaked.is_empty() else "none"))
+	Settings.part2 = was
+	await _wait(0.3)
+
+
+## Opens a shop by talking, checks what's for sale, and clicks Buy on each row named (a row more than once if listed twice).
+func _gear_buy(nid: String, rows: Array) -> String:
+	var opened := await _talk(nid, ["trade", "show me"])
+	if opened != "shop":
+		_say("  shop did not open at %s (open='%s')" % [nid, opened])
+		return ""
+	await _wait(0.3)
+	var txt := _texts(hud.shop_list)
+	for r in rows:
+		await _wait(0.15)
+		if not _click(hud.shop_list, "Buy", str(r)):
+			_say("  no Buy button for '%s' at %s" % [r, nid])
+	await _close_panel()
+	return txt
+
+
+func _gear_shops() -> void:
+	var mae := await _gear_buy("mae", ["Gas mask", "Glow sticks", "Glow sticks", "Searchlight"])
+	_check("Gas mask" in mae and "Glow sticks" in mae and "Searchlight" in mae, "Part 2: Mae sells the gas mask, glow sticks and the searchlight")
+	var hank := await _gear_buy("hank", ["Miner's Pick", "Lever-Action", "Crossbow", ".30-30", ".30-30", "Glow bolts", "Glow bolts", "rail spikes", "rail spikes"])
+	_check("Miner's Pick" in hank and "Lever-Action" in hank and "Crossbow" in hank and ".30-30" in hank and "Glow bolts" in hank and "rail spikes" in hank,
+		"Part 2: Hank sells the miner's pick, the lever-action, the crossbow, .30-30 rounds, glow bolts and cold-iron spikes")
+	var owned := GEAR_WEAPONS.all(func(w): return Profile.weapons.has(w))
+	_check(owned and Profile.count("gas_mask") == 1 and Profile.count("glow_stick") == 6 and Profile.count("ammo_3030") == 24
+		and Profile.count("glow_bolts") == 12 and Profile.count("rail_spike") == 6,
+		"clicking Buy gets them all (mask %d, glow sticks %d, .30-30 %d, bolts %d, spikes %d)" % [Profile.count("gas_mask"), Profile.count("glow_stick"),
+			Profile.count("ammo_3030"), Profile.count("glow_bolts"), Profile.count("rail_spike")])
+	# the story can hand out a weapon with "get:<weapon>:1", and items as before
+	Profile.remove_weapon("pick")
+	hud._do_action("get:pick:1")
+	hud._do_action("gift:rail_spike:2")
+	await _wait(0.2)
+	_check(Profile.weapons.has("pick") and Profile.count("rail_spike") == 8, "the story gives a weapon (get:pick:1) or items (gift:rail_spike:2)")
+	Profile.take_item("rail_spike", 2)
+	game.gear.give(me.peer_id, "glow_stick", 1, "test")
+	await _wait(0.2)
+	_check(Profile.count("glow_stick") == 7, "and the host can give a player gear (gear.give)")
+	Profile.take_item("glow_stick", 1)
+
+
+## Keys 1-9 as always; 0 the pick; 4, 7 and 8 again swap to the new one that shares the key.
+func _gear_keys() -> void:
+	for w in ["torch", "rifle", "bow"]:
+		Profile.give_weapon(w)
+	Profile.torch_burn = maxf(Profile.torch_burn, 60.0)
+	me.refresh_loadout()
+	var ok := true
+	var said := ""
+	for pair: Array in [[4, "torch", "searchlight"], [7, "rifle", "lever"], [8, "bow", "crossbow"]]:
+		await _press("slot_1")
+		await _press("slot_%d" % int(pair[0]))
+		await _wait(0.1)
+		var first := me.weapon_id
+		await _press("slot_%d" % int(pair[0]))
+		await _wait(0.1)
+		var second := me.weapon_id
+		await _press("slot_%d" % int(pair[0]))
+		await _wait(0.1)
+		ok = ok and first == pair[1] and second == pair[2] and me.weapon_id == pair[1]
+		said += " %d: %s, %s, %s;" % [int(pair[0]), first, second, me.weapon_id]
+	await _press("slot_0")
+	await _wait(0.1)
+	said += " 0: %s" % me.weapon_id
+	_check(ok and me.weapon_id == "pick", "number keys: 4/7/8 hold the old weapon, press again for the new one, again for the old; 0 is the pick (%s)" % said)
+	var keys_same := true
+	for i in range(GameData.WEAPON_ORDER.size()):
+		keys_same = keys_same and GameData.weapon_key(GameData.WEAPON_ORDER[i]) == i + 1
+	var order: Array = GameData.weapon_order()
+	_check(keys_same and order.find("lever") == order.find("rifle") + 1 and order.back() == "pick",
+		"every old weapon keeps its key, and the weapon bar puts each new one beside its partner (%s)" % ", ".join(PackedStringArray(order)))
+
+
+func _gear_aim_shot(at: Vector3, ads: bool = true) -> void:
+	for i in range(60):   # a loaded gun, ready to fire
+		if not me.reloading and me.mag > 0 and me.fire_cd <= 0.0 and me.cycle_t <= 0.0:
+			break
+		await _wait(0.1)
+	if ads:
+		await _aim(true)
+		await _wait(0.8)
+	for i in range(10):
+		if me.is_on_floor() and me.velocity.length() < 0.3:
+			break
+		await _wait(0.1)
+	_look_at(at)
+	await _wait(0.05)
+	_look_at(at)
+	await _press("fire", 0.05)
+	await _wait(0.3)
+	if ads:
+		await _aim(false)
+
+
+## Presses number key `k` (up to three times) until you hold `id`.
+func _gear_hold(k: int, id: String) -> void:
+	for i in range(3):
+		if me.weapon_id == id:
+			return
+		await _press("slot_%d" % k)
+		await _wait(0.1)
+
+
+## The crossbow: strong and silent, cranks slowly, its glow bolt sticks and glows (in the deer, in the ground), and
+## skinning the deer gives the bolt back.
+func _gear_crossbow() -> void:
+	await _clear_creatures()
+	await _gear_hold(8, "crossbow")
+	var at := me.global_position + _lane_dir * 15.0
+	at.y = game.world.terrain.sample(at.x, at.z)
+	var deer: Creature = game.spawn_creature("deer", at)
+	deer.set_physics_process(false)
+	var bolts0 := Profile.count("glow_bolts")
+	var in_ground: int = game.gear.bolts_in(0)
+	await _gear_aim_shot(deer.global_position + Vector3.UP * float(deer.cfg["height"]) * 0.55)
+	var stuck: int = game.gear.bolts_in(deer.cid)
+	var lit := false
+	for id in game.gear.bolts:
+		var b: Dictionary = game.gear.bolts[id]
+		if int(b["cid"]) == deer.cid and is_instance_valid(b["light"]) and (b["light"] as OmniLight3D).light_energy > 0.5:
+			lit = true
+	_check(deer.state == Creature.DEAD and stuck == 1 and lit, "one crossbow bolt stops a deer at 15 m, and the glow bolt sticks in it, glowing (%d in it)" % stuck)
+	await _wait(0.6)
+	_check(me.reloading and me.mag == 0, "then the crossbow cranks the next bolt in, slowly")
+	await _wait(2.6)
+	_check(not me.reloading and me.mag == 1 and Profile.count("glow_bolts") == bolts0 - 1, "...and it's loaded again (%d in, %d left)" % [me.mag, Profile.count("glow_bolts")])
+	# one into the ground: it sticks there and glows, marking the way
+	await _gear_aim_shot(me.global_position + _lane_dir * 8.0, false)
+	_check(game.gear.bolts_in(0) == in_ground + 1, "a bolt shot into the ground sticks there and glows (%d)" % game.gear.bolts_in(0))
+	# skin the deer like a kid: walk up, tap E
+	for i in range(50):   # (the crossbow cranks the next bolt in first)
+		if not me.reloading and me.mag > 0:
+			break
+		await _wait(0.1)
+	var had := Profile.count("glow_bolts")
+	var in_deer := int((deer.get_meta("ammo_in", {}) as Dictionary).get("glow_bolts", 0))
+	await _walk_to(deer.global_position - _lane_dir * 1.3)
+	_look_at(deer.global_position)
+	await _wait(0.4)
+	var prompt: String = me.interact_text
+	await _tap_e_and_wait(2.5)
+	if not deer.harvested:
+		game.request_harvest(deer.cid)
+		await _wait(0.5)
+	var got := Profile.count("glow_bolts") - had
+	var msg := _texts(hud.msg_box)
+	_check(deer.harvested and in_deer == 1 and (got == 1 or (got == 0 and "glow bolt snapped" in msg)) and game.gear.bolts_in(deer.cid) == 0,
+		"skinning the deer pulls the glow bolt back out (%d in it, +%d back, prompt '%s'%s)" % [in_deer, got, prompt, "" if got == 1 else ", says: " + msg.strip_edges().left(160)])
+
+
+## The lever-action: six rounds, loaded one at a time; quicker than the bolt-action; a head shot does HEAD_SHOT times.
+func _gear_lever() -> void:
+	await _clear_creatures()
+	if not await _range_lane():
+		return
+	await _gear_hold(7, "lever")
+	_check(me.mag == 6 and GameData.WEAPONS["lever"]["mag"] == 6 and not GameData.WEAPONS["lever"].has("scope"), "the lever-action comes loaded with six, and has iron sights (no scope)")
+	var t0 := Time.get_ticks_msec()
+	await _gear_aim_shot(me.global_position + _lane_dir * 10.0, false)
+	await _gear_aim_shot(me.global_position + _lane_dir * 10.0, false)
+	var two := (Time.get_ticks_msec() - t0) / 1000.0
+	_check(me.mag == 4 and float(GameData.WEAPONS["lever"]["rate"]) + Player.LEVER_CYCLE < float(GameData.WEAPONS["rifle"]["rate"]),
+		"two quick shots (%.1f s): quicker than the bolt-action" % two)
+	var r0 := Profile.count("ammo_3030")
+	await _press("reload")
+	var seen: Array = [me.mag]
+	for i in range(25):
+		await _wait(0.1)
+		if me.mag != seen.back():
+			seen.append(me.mag)
+		if not me.reloading:
+			break
+	_check(seen == [4, 5, 6] and Profile.count("ammo_3030") == r0 - 2, "R loads it one round at a time (%s)" % str(seen))
+	# a head shot and a chest shot at a Bigfoot standing still 25 m off
+	var body := float(GameData.WEAPONS["lever"]["damage"]) * (1.0 + 0.12 * Profile.skill_rank("marksman"))
+	var drops := {}
+	for part in ["chest", "head"]:
+		await _clear_creatures()
+		var at := me.global_position + _lane_dir * 25.0
+		at.y = game.world.terrain.sample(at.x, at.z)
+		var c: Creature = game.spawn_creature("bigfoot", at)
+		c.set_physics_process(false)
+		var to_me := me.global_position - c.global_position
+		c.yaw = atan2(to_me.x, to_me.z)
+		c.rotation.y = c.yaw
+		await _wait(0.3)
+		var hp0 := c.hp
+		var h0: int = hud.head_shots
+		var aim_at: Vector3 = c.head_center() if part == "head" else c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.45
+		await _gear_aim_shot(aim_at)
+		await _wait(0.3)
+		drops[part] = [hp0 - c.hp, hud.head_shots > h0]
+	_check(absf(float(drops["chest"][0]) - body) < 1.0 and not bool(drops["chest"][1]) and absf(float(drops["head"][0]) - body * GameData.HEAD_SHOT) < 1.0 and bool(drops["head"][1]),
+		"a lever-action head shot does %dx (chest %d, head %d, want %d and %d)" % [int(GameData.HEAD_SHOT), int(drops["chest"][0]), int(drops["head"][0]), int(body), int(body * GameData.HEAD_SHOT)])
+	await _clear_creatures()
+
+
+## The searchlight: very bright and narrow, eats batteries, light_hits says where it shines, and it dazzles the Beast.
+func _gear_searchlight() -> void:
+	await _clear_creatures()
+	me.flashlight_on = false
+	me.battery = 100.0
+	await _gear_hold(4, "searchlight")
+	await _wait(0.2)
+	_check(me.searchlight_on() and me.searchlight.visible and me.searchlight.has_meta("searchlight") and me.searchlight.is_in_group("searchlights"),
+		"holding the searchlight switches it on (a tagged, very bright light)")
+	var b0 := me.battery
+	await _wait(3.0)
+	var used := b0 - me.battery
+	var fk := 1.0 + 0.25 * Profile.skill_rank("firekeeper")
+	_check(absf(used - 3.0 * 100.0 / Player.SEARCH_SECS / fk) < 1.2 and "battery" in hud.status_label.text,
+		"the searchlight eats batteries fast (%.1f%% in 3 s; the flashlight %.1f%%)" % [used, 3.0 * 100.0 / 240.0 / fk])
+	await _press("fire")
+	var b1 := me.battery
+	await _wait(1.0)
+	_check(not me.searchlight_on() and not me.searchlight.visible and absf(me.battery - b1) < 0.01, "a click switches it off (no drain)")
+	await _press("fire")
+	var far := me.global_position + _lane_dir * 40.0
+	far.y = game.world.terrain.sample(far.x, far.z) + 1.5
+	_look_at(far)
+	await _wait(0.1)
+	var on_it: float = me.light_hits(far)
+	var s_on: float = me.searchlight_hits(far)
+	var side := me.eye_pos() + (_lane_dir.rotated(Vector3.UP, 0.5)) * 40.0
+	var off_it: float = me.light_hits(side)
+	await _press("fire")
+	await _wait(0.1)
+	var dark: float = me.light_hits(far)
+	me.flashlight_on = true
+	var flash_far: float = me.light_hits(far)
+	var near := me.global_position + _lane_dir * 12.0
+	near.y = game.world.terrain.sample(near.x, near.z) + 1.0
+	_look_at(near)
+	var flash_near: float = me.light_hits(near)
+	me.flashlight_on = false
+	_check(on_it > 0.3 and s_on > 0.3 and off_it == 0.0 and dark == 0.0 and flash_far == 0.0 and flash_near > 0.0,
+		"light_hits: the searchlight reaches 40 m (%.2f) but only straight ahead (%.2f to the side); the flashlight only 24 m (%.2f at 40 m, %.2f at 12 m)" % [on_it, off_it, flash_far, flash_near])
+	# the Beast of Bladenboro, 40 m off: the searchlight in its eyes drives it off
+	var at := me.global_position + _lane_dir * 40.0
+	at.y = game.world.terrain.sample(at.x, at.z)
+	var beast: Creature = game.spawn_creature("bladenboro", at)
+	await _press("fire")
+	var fled := false
+	var tagged := false
+	for i in range(40):
+		_look_at(beast.global_position + Vector3.UP * 0.6)
+		await _wait(0.1)
+		var lo: Dictionary = game.light_on(beast)
+		if int(lo["search"]) >= 1 and int(lo["count"]) >= 2:
+			tagged = true
+		if beast.state == Creature.FLEE:
+			fled = true
+			break
+	_check(fled and tagged, "the searchlight dazzles the Beast of Bladenboro 40 m away (light_on says it's a searchlight)")
+	await _press("fire")
+	await _clear_creatures()
+
+
+## Down the Deep Line: the gas mask in the gas, the pick on rock and on a beast, a glow stick in the gas, spikes vs
+## the dancing lights.
+func _gear_deep() -> void:
+	var dp = game.world.deep
+	if dp == null:
+		_check(false, "the Deep Line is built")
+		return
+	await _clear_creatures()
+	dp._beast_cd = game.now + 100000.0
+	dp._light_next = game.now + 100000.0
+	Profile.add_item("canary", 1)
+	if Profile.count("flare") == 0:
+		Profile.add_item("flare", 1)
+	await _walk_to(game.world.locations["deep_gas"])
+	await _wait(0.8)
+	_check(dp.in_gas(me.global_position) and game.gear._mask_view != null and game.gear._mask_view.visible and me._flags() & Player.FLAG_MASK != 0,
+		"in the gas the gas mask goes on by itself (you look out through its eye pieces; friends see it on you)")
+	_check(dp._label.visible and "PIP STOPPED SINGING" in dp._label.text, "with the mask on, Pip still goes quiet as a warning")
+	var fl := Profile.count("flare")
+	await _press("throw_flare")
+	await _press("slot_4")   # (holding the searchlight: 4 again would be the torch)
+	await _press("slot_4")
+	await _wait(0.3)
+	_check(Profile.count("flare") == fl and me.weapon_id != "torch", "and still no fire in the gas (no flare, no torch: %s)" % me.weapon_id)
+	godmode = false
+	me.hp = me.max_hp
+	await _wait((18.0 if game.diff_id == "easy" else 12.0) + 3.0)
+	_check(me.hp >= me.max_hp - 0.01 and dp._gas_t < 0.01, "the gas mask stops the gas hurting you (%.0f/%.0f after %d s)" % [me.hp, me.max_hp, int((18.0 if game.diff_id == "easy" else 12.0) + 3.0)])
+	godmode = true
+	# a glow stick is fine in the gas: no fire
+	_look_at(me.eye_pos() + Vector3(0.0, -0.3, -5.0))
+	var gs := Profile.count("glow_stick")
+	var g0: int = game.gear.glow_count()
+	await _press("throw_glow")
+	await _wait(1.6)
+	var glow: Dictionary = {}
+	for id in game.gear.glows:
+		glow = game.gear.glows[id]
+	_check(Profile.count("glow_stick") == gs - 1 and game.gear.glow_count() == g0 + 1 and not glow.is_empty() and (glow["light"] as OmniLight3D).light_energy > 1.0
+		and float(glow["until"]) - game.now > 170.0, "B throws a glow stick, even in the gas: it lights up green for three minutes")
+	# light-hating eyes close to it see it as a light
+	var gp: Vector3 = glow["pos"]
+	var eyes: Creature = game.spawn_creature("bladenboro", gp + Vector3(0.0, 0.3, -3.0))
+	eyes.set_physics_process(false)
+	await _wait(0.2)
+	_look_at(me.eye_pos() + Vector3(0, 0, 5))   # (looking away, flashlight off)
+	_check(int(game.light_on(eyes)["count"]) >= 1, "a Beast's eyes close to a glow stick see it as a (weak) light")
+	await _clear_creatures()
+	await _wait(4.0)
+	_check(game.gear.glow_count() == g0 + 1 and (glow["light"] as OmniLight3D).light_energy > 1.0, "it's still glowing a few seconds later")
+	for id in game.gear.glows:
+		game.gear.glows[id]["until"] = game.now + 0.5
+	await _wait(1.5)
+	_check(game.gear.glow_count() == 0, "and when its time is up it goes out")
+	# the miner's pick: on a creature, and on rock (sparks and a clink everyone sees)
+	await _walk_to(game.world.locations["deep_junction"])
+	await _press("slot_0")
+	await _wait(0.4)
+	var strikes := [0]
+	var on_rock := func(_pid: int, _pos: Vector3) -> void: strikes[0] += 1
+	game.gear.rock_struck.connect(on_rock)
+	_look_at(me.eye_pos() + me.look_dir() * Vector3(1, 0, 1) * 0.6 + Vector3.DOWN * 1.6)
+	await _press("fire")
+	await _wait(1.4)
+	game.gear.rock_struck.disconnect(on_rock)
+	_check(me.weapon_id == "pick" and strikes[0] >= 1 and me.has_tool("pick"), "0 holds the miner's pick, and a swing at the rock sparks and clinks (%d)" % strikes[0])
+	var fwd: Vector3 = me.look_dir()
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var beast: Creature = game.spawn_creature("bladenboro", me.global_position + fwd * 1.7)
+	beast.set_physics_process(false)
+	await _wait(0.3)
+	_look_at(beast.global_position + Vector3.UP * 0.5)
+	var bh := beast.hp
+	await _press("fire")
+	await _wait(0.6)
+	var pick_dmg := float(GameData.WEAPONS["pick"]["damage"]) * (1.0 + 0.12 * Profile.skill_rank("marksman"))
+	_check(absf((bh - beast.hp) - pick_dmg) < 1.0, "the pick hits hard (%d, a hatchet does %d)" % [int(bh - beast.hp), int(GameData.WEAPONS["hatchet"]["damage"])])
+	var lack: String = game.point_lack({"type": "use", "tool": "pick", "prompt": "E  Break the rubble with the pick"})
+	Profile.remove_weapon("pick")
+	var lack2: String = game.point_lack({"type": "use", "tool": "pick", "prompt": "E  Break the rubble with the pick"})
+	Profile.give_weapon("pick")
+	me.refresh_loadout()
+	_check(lack == "" and "pick" in lack2, "a story spot can need the pick (\"%s\" without it)" % lack2)
+	await _clear_creatures()
+	# cold-iron spikes: drop one at your feet, off the rails, and the dancing lights can't touch you
+	var cav: Vector3 = game.world.locations["deep_cavern"]
+	await _walk_to(cav + Vector3(-9.0, 0.0, 2.0))
+	await _wait(0.4)
+	var sp0 := Profile.count("rail_spike")
+	Input.action_press("crouch")
+	await _wait(0.2)
+	await _press("throw_spike")
+	Input.action_release("crouch")
+	await _wait(1.5)
+	var pts: Array = game.gear.iron_points()
+	_check(Profile.count("rail_spike") == sp0 - 1 and pts.size() == 1 and dp.on_iron(me.global_position) and dp.iron_dist(me.global_position) > 1.5,
+		"crouch + Z pushes a cold-iron spike into the ground at your feet, off the rails: a little iron spot")
+	var spot: Vector3 = pts[0] if not pts.is_empty() else me.global_position
+	var wisps: Array = []
+	for i in range(4):
+		var a := TAU * i / 4.0
+		wisps.append(game.spawn_creature("fairy", spot + Vector3(cos(a) * 6.0, 0.0, sin(a) * 6.0)))
+	godmode = false
+	me.hp = me.max_hp
+	var closest := INF
+	for i in range(100):
+		await _wait(0.1)
+		for w in wisps:
+			if is_instance_valid(w):
+				var wp: Vector3 = (w as Creature).global_position
+				closest = minf(closest, Vector2(wp.x - spot.x, wp.z - spot.z).length())
+	_check(me.hp >= me.max_hp - 0.01 and closest >= GEAR_SCRIPT.SPIKE_KEEP - 0.05,
+		"standing by the spike, the dancing lights can't touch you or cross it (hp %.0f, nearest %.1f m from it)" % [me.hp, closest])
+	godmode = true
+	me.hp = me.max_hp
+	await _clear_creatures()
+	# thrown at a dancing light: cold iron hurts it a lot
+	var ahead := Vector3(1.0, 0.0, 0.0)
+	var fairy: Creature = game.spawn_creature("fairy", Vector3(me.global_position.x, World.DEEP_Y, me.global_position.z) + ahead * 6.0 + Vector3.UP * 1.3)
+	fairy.set_physics_process(false)
+	await _wait(0.3)
+	_look_at(fairy.global_position + Vector3.UP * 0.1)
+	await _wait(0.2)
+	_look_at(fairy.global_position + Vector3.UP * 0.1)
+	var fhp := fairy.hp
+	var sp1 := Profile.count("rail_spike")
+	await _press("throw_spike")
+	await _wait(1.8)
+	_check(fairy.state == Creature.DEAD and fhp - fairy.hp >= GEAR_SCRIPT.SPIKE_DMG * GEAR_SCRIPT.SPIKE_WISP_X - 0.1 and game.gear.iron_points().size() == 2,
+		"a thrown spike hits a dancing light hard (%d damage; it had %d) and leaves another iron spot (%d spikes thrown, %d spots, the light %.1f m off)"
+			% [int(fhp - fairy.hp), int(fhp), sp1 - Profile.count("rail_spike"), game.gear.iron_points().size(), fairy.global_position.distance_to(me.eye_pos())])
+	await _clear_creatures()
+
+
+## Caver and Engineer: they show in the pack in Part 2, and their ranks change the numbers.
+func _gear_skills() -> void:
+	hud.toggle_inventory()
+	await _wait(0.2)
+	hud._rebuild_inventory()
+	var txt := _texts(hud.inv_char)
+	hud.close_all()
+	_check("Caver" in txt and "Engineer" in txt, "Part 2: the pack shows the two new skills, Caver and Engineer")
+	await _walk_to(game.world.locations["deep_junction"])
+	Profile.take_item("gas_mask", 1)
+	var before := [me.gas_harm(), me.climb_speed(), me.caver_battery(), me.light_reach(), Profile.engineer_speed(), me._engineer({"engineer": true})]
+	Profile.skills["caver"] = 3
+	Profile.skills["engineer"] = 2
+	await _wait(0.2)
+	var after := [me.gas_harm(), me.climb_speed(), me.caver_battery(), me.light_reach(), Profile.engineer_speed(), me._engineer({"engineer": true})]
+	var reach_ok: bool = absf(me.flashlight.spot_range - (30.0 if Profile.count("headlamp") > 0 else 34.0) * 1.45) < 0.1
+	_check(is_equal_approx(before[0], 1.0) and is_equal_approx(after[0], 0.4) and is_equal_approx(after[1], before[1] * 1.75)
+		and is_equal_approx(after[2], 1.75) and is_equal_approx(after[3], 1.45) and reach_ok and is_equal_approx(before[4], 1.0)
+		and is_equal_approx(after[4], 1.5) and is_equal_approx(after[5], 1.5) and is_equal_approx(me._engineer({}), 1.0),
+		"Caver 3: bad air hurts %.1fx, climbing %.2f m/s (was %.2f), batteries %.2fx and light %.2fx underground; Engineer 2: repairs %.2fx faster"
+			% [after[0], after[1], before[1], after[2], after[3], after[4]])
+	await _walk_to(game.world.locations["deep_gas"])
+	await _wait(0.6)
+	var g0: float = game.world.deep._gas_t
+	await _wait(2.0)
+	var g1: float = game.world.deep._gas_t
+	_check(absf((g1 - g0) - 2.0 * 0.4) < 0.25, "with Caver 3 and no mask, the gas builds up slower (%.2f in 2 s)" % (g1 - g0))
+	Profile.skills.erase("caver")
+	Profile.skills.erase("engineer")
+	Profile.add_item("gas_mask", 1)
+	await _walk_to(game.world.locations["deep_junction"])

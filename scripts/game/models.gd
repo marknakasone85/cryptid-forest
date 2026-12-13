@@ -73,6 +73,7 @@ static func animate_human(rig: Dictionary, phase: float, speed: float, crouch: f
 
 # ---------------------------------------------------------------- creatures (face +Z)
 const BEASTS := preload("res://scripts/game/beasts.gd")
+const CF2_BEASTS := preload("res://scripts/game/cf2_beasts.gd")   # Cryptid Forest 2's new monsters
 
 
 ## `variant` (the creature's id) picks things like antlers, the same on every computer.
@@ -83,6 +84,7 @@ static func creature(type: String, variant: int = 0) -> Dictionary:
 	match type:
 		"fairy": return _fairy()
 		"mothman": return _mothman()
+		"sheepsquatch", "snallygaster", "knocker": return CF2_BEASTS.build(type, variant)
 	return BEASTS.deer()
 
 
@@ -297,6 +299,9 @@ static func animate_creature(rig: Dictionary, phase: float, speed: float, t: flo
 
 
 # ---------------------------------------------------------------- weapons (first person, -Z forward)
+const GEAR_MODELS := preload("res://scripts/game/gear_models.gd")
+
+
 ## Returns {root, muzzle (Node3D), sight_y, hands}
 static func weapon_view(id: String) -> Dictionary:
 	var root := Node3D.new()
@@ -308,6 +313,8 @@ static func weapon_view(id: String) -> Dictionary:
 	var muzzle := Node3D.new()
 	root.add_child(muzzle)
 	var sight_y := 0.06
+	if GEAR_MODELS.has(id):   # Cryptid Forest 2's pick, lever-action, crossbow and searchlight (gear_models.gd)
+		return GEAR_MODELS.weapon_view(id, root, muzzle)
 	match id:
 		"revolver":
 			Mats.box(root, Vector3(0.032, 0.11, 0.05), Vector3(0, -0.06, 0.04), walnut, Vector3(-0.3, 0, 0))

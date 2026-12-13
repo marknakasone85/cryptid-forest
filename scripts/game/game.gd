@@ -64,6 +64,10 @@ const WEATHER := preload("res://scripts/game/weather.gd")   # preloaded: exporte
 var weather                   # stormy nights: rain, lightning and thunder (scripts/game/weather.gd)
 const TRAPS := preload("res://scripts/game/traps.gd")
 var traps                     # steel traps the players set (scripts/game/traps.gd)
+const CF2 := preload("res://scripts/game/cf2_monsters.gd")   # Cryptid Forest 2's new monsters
+var cf2                       # their node (scripts/game/cf2_monsters.gd): see the API at the end of this file
+const GEAR := preload("res://scripts/game/gear.gd")
+var gear                      # Cryptid Forest 2's glow sticks, spikes and glow bolts everyone sees (scripts/game/gear.gd)
 var _whisper_cd := {}         # peer id -> seconds until the trees may call their name again
 var _t_whisper := 5.0
 var _fog_warned := false
@@ -85,6 +89,10 @@ var _ride_end_sent := false
 var _t_ride_sync := 0.0
 var _boss_cid := 0
 const RIDE_SPEED := 4.4
+var ride_s0 := 0.0            # where along the track this ride starts (Hollow Creek's last ride: the station)
+var ride_fade := true         # the screen fades out as the ride ends (into a tunnel)
+const SAGA := preload("res://scripts/game/saga.gd")   # Cryptid Forest 2's story events (preloaded: exports)
+var saga                      # (Cryptid Forest 2 only)
 const RIDE_ACCEL := 0.6
 var _players_node: Node3D
 var _creatures_node: Node3D
@@ -111,15 +119,17 @@ func _ready() -> void:
 	start_at = str(c.get("start_at", ""))   # (only ever in a throwaway copy: the main save never has it)
 	if Settings.has_arg("start-at"):
 		start_at = Settings.arg("start-at")
-	if Settings.has_arg("hour"):
+	if Settings.has_arg("hour") and not Engine.has_meta("p2_reload"):
 		hour = float(Settings.arg("hour"))
-	if Settings.has_arg("chapter"):
+	if Settings.has_arg("chapter") and not Engine.has_meta("p2_reload"):   # (not again when CF2 moves valley)
 		chapter = int(Settings.arg("chapter"))
 	assert(Story.CHAPTERS.size() == Story.P2)   # Part 2's chapter numbers start right after Part 1's
 	if Settings.part2 and chapter < Story.P2:
 		# Cryptid Forest 2 before it had chapters of its own (v0.12): Part 1's last chapter, with the Deep Line's
 		# flags. Earl already told: on to the second chapter.
 		chapter = Story.P2 + (1 if flags.has("earl_told") else 0)
+	if Settings.part2 and chapter > Story.P2 + 1 and not Settings.has_arg("start-at"):
+		start_at = ""   # (only Cryptid Forest 2's first two chapters start by the cage lift)
 	if Settings.has_arg("day"):
 		day = int(Settings.arg("day"))
 	if Settings.has_arg("witch-wound"):   # screenshots: Granny Nell already wearing a bandage there (a WITCH_PARTS key)
@@ -135,7 +145,7 @@ func _ready() -> void:
 	world = World.new()
 	world.name = "World"
 	add_child(world)
-	world.build(campaign_seed)
+	world.build(campaign_seed, Story.map_of(chapter) if Settings.part2 else "hollow")
 	fire = FireSystem.new()
 	add_child(fire)
 	fire.setup(self)
@@ -148,6 +158,14 @@ func _ready() -> void:
 	traps.setup(self)
 	if multiplayer.is_server():
 		traps.restore(c.get("traps", []))
+	cf2 = CF2.new()
+	cf2.name = "CF2Monsters"   # (the same name on every computer: its RPCs need it)
+	add_child(cf2)
+	cf2.setup(self)
+	gear = GEAR.new()
+	gear.name = "Gear"
+	add_child(gear)
+	gear.setup(self)
 	var lit: Array = c.get("beacons", [])
 	for i in range(mini(lit.size(), world.beacons.size())):
 		if bool(lit[i]):
@@ -163,6 +181,10 @@ func _ready() -> void:
 	hud.setup(self)
 	if world.deep:
 		world.deep.setup(self)
+	if Settings.part2:
+		saga = SAGA.new()
+		add_child(saga)
+		saga.setup(self)
 	Net.roster_changed.connect(_sync_players)
 	Net.player_left.connect(_on_player_left)
 	Profile.leveled_up.connect(func(_l: int, _u: Array) -> void:
@@ -177,6 +199,8 @@ func _ready() -> void:
 	# test helpers use timers that keep running while a solo game is paused
 	if Settings.has_arg("screenshot"):
 		get_tree().create_timer(float(Settings.arg("shot-delay", "10")), true).timeout.connect(_take_shot)
+	if Settings.has_arg("map-png"):   # dev: the valley from above, with every named place, as a picture
+		_map_png(Settings.arg("map-png"))
 	if Settings.has_arg("exit-after"):
 		get_tree().create_timer(float(Settings.arg("exit-after")), true).timeout.connect(get_tree().quit)
 	if Settings.has_arg("test-return"):
@@ -313,6 +337,7 @@ func _mark_loaded(id: int) -> void:
 	if world.deep:
 		world.deep.send_chalk(id)   # a friend who joins late sees the chalk arrows too
 	traps.send_to(id)
+	gear.send_state(id)   # and the glow sticks, spikes and glow bolts
 	for cid in creatures:
 		var cr: Creature = creatures[cid]
 		_spawn_c.rpc_id(id, cid, cr.type, cr.global_position, cr.max_hp / float(cr.cfg["hp"]))
@@ -384,6 +409,38 @@ func _begin() -> void:
 		_debug_spawns()
 	if Settings.has_arg("search-test") and local_player:
 		_search_test()  # runs on joiners too
+	if saga:
+		saga.begin()
+
+
+## Dev (--map-png=PATH): the map tab's picture of the ground, 3x, with the track, buildings and named places.
+func _map_png(path: String) -> void:
+	var mv = load("res://scripts/game/map_view.gd").new()
+	mv.game = self
+	mv._build()
+	var img: Image = mv._tex.get_image()
+	mv.free()
+	var k := 3
+	img.resize(img.get_width() * k, img.get_height() * k, Image.INTERPOLATE_NEAREST)
+	var half := Terrain.SIZE * 0.5
+	var px := func(p: Vector3) -> Vector2i: return Vector2i(int((p.x + half) / Terrain.RES * k), int((p.z + half) / Terrain.RES * k))
+	var dot := func(p: Vector3, c: Color, r: int) -> void:
+		var q: Vector2i = px.call(p)
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if q.x + dx >= 0 and q.y + dy >= 0 and q.x + dx < img.get_width() and q.y + dy < img.get_height():
+					img.set_pixel(q.x + dx, q.y + dy, c)
+	for tp in world.track_pts:
+		dot.call(tp, Color(0.1, 0.1, 0.1), 1)
+	for b in world.buildings:
+		dot.call((b as Building).global_position, Color(0.8, 0.5, 0.2), 4)
+	for key in world.locations:
+		var p: Vector3 = world.locations[key]
+		if not World.is_deep(p):
+			dot.call(p, Color(1, 0.1, 0.6), 2)
+			print("MAP %s %s h=%.1f" % [key, str(px.call(p)), p.y])
+	img.save_png(path)
+	print("MAP saved ", path)
 
 
 ## Runs cb after t seconds of game time; dropped if you leave the game first.
@@ -401,7 +458,7 @@ func _later(t: float, cb: Callable) -> void:
 func snapshot() -> Dictionary:
 	return {"seed": campaign_seed, "day": day, "hour": hour, "chapter": chapter, "progress": progress,
 		"flags": flags, "beacons": _beacon_states(), "difficulty": diff_id,
-		"best": maxi(best_chapter, chapter), "replay": replay, "traps": traps.states()}.merged({"start_at": start_at, "part": 2} if start_at != "" and (replay or Settings.part2) else {})
+		"best": maxi(best_chapter, chapter), "replay": replay, "traps": traps.states()}.merged({"start_at": start_at, "part": 2} if start_at != "" and (replay or Settings.part2) and (not Settings.part2 or chapter <= Story.P2 + 1) else {})
 
 
 func save_campaign() -> void:
@@ -517,6 +574,8 @@ func _process(delta: float) -> void:
 			if l:
 				l.light_energy = 3.0 + sin(now * 23.0) * 0.6 + sin(now * 7.0) * 0.4
 	world.animate(now)
+	if saga:
+		saga.tick(delta)
 	if world.town_fire:
 		Mats.flicker(world.town_fire, now)
 	for b in world.beacons:
@@ -559,6 +618,8 @@ func _physics_process(delta: float) -> void:
 		_ride_host(delta)
 	if world.deep:
 		world.deep.host_tick(delta)
+	if saga:
+		saga.host_tick(delta)
 	for id in flares.keys():
 		if now > float(flares[id]["until"]):
 			_flare_out.rpc(id)
@@ -1017,6 +1078,12 @@ func _new_chapter(ch: int) -> void:
 	chapter = ch
 	var c: Dictionary = _chapter()
 	_story_world()
+	if saga and Story.map_of(ch) != world.map:
+		# Cryptid Forest 2: this chapter happens in the other valley. The host saves, and everyone loads it.
+		hud.big_title("Chapter %d" % Story.chapter_number(ch), str(c["title"]))
+		if multiplayer.is_server():
+			saga.new_chapter(ch)
+		return
 	if bool(c.get("soon", false)):
 		# "to be continued": let everyone see what just happened first (the blast, the open tunnel)
 		_later(8.0, func() -> void: hud.show_ending(ending_text(), "To be continued..."))
@@ -1108,9 +1175,12 @@ func _next_step() -> Dictionary:
 				if Profile.count(item) > 0:
 					pos = world.locations.get(str(o["at"]), Vector3.INF)
 					hint = "You have %d %s. Bring it to the coal car (yellow light) and press E. (%d more needed)" % [Profile.count(item), str(GameData.ITEMS[item]["name"]).to_lower(), left]
+					if item == "plank":
+						hint = "You have %d planks. %s (%d more needed)" % [Profile.count(item), str(o["hint"]), left]
 				else:
-					pos = _nearest_spot(item, lp)
+					pos = _nearest_spot("planks" if item == "plank" else item, lp)
 					hint = ("Gather wood: walk to a woodpile (yellow light) and press E. (%d more needed)" if item == "wood"
+						else "Take planks from the woodpile by Opal's lodge (yellow light): press E. (%d more needed)" if item == "plank"
 						else "Dig coal: walk to a black coal heap (yellow light) and press E. (%d more needed)") % left
 			"siege":
 				var house: Vector3 = world.locations[o["location"]]
@@ -1126,6 +1196,8 @@ func _next_step() -> Dictionary:
 			"ride":
 				var left_m := maxf(0.0, ride_len - _ride_dist(ride_t))
 				hint = "Shoot the monsters! Throw molotovs (V) at the wendigo. Tunnel in %d m." % int(left_m) if ride_on else "All aboard!"
+				if saga and ride_on:
+					hint = "%s  (%d m to go)" % [str(o["hint"]), int(left_m)]
 				pos = Vector3.INF
 			"talk", "give":
 				var n: Npc = world.npcs.get(o["npc"])
@@ -1172,7 +1244,12 @@ func _next_step() -> Dictionary:
 					hint += "Go into a cabin (yellow light), press E at the bed and pick Wait until dark. You can sleep from 10 at night." if can_wait_dark() else "You can sleep in a cabin bed from 10 at night. Stay near a fire or indoors until then."
 				pos = _nearest_bed(lp)
 		# up top and it's down the Deep Line, or the other way round: the yellow light goes to the cage lift first
-		if pos != Vector3.INF and world.deep and World.is_deep(pos) != World.is_deep(lp):
+		if pos != Vector3.INF and world.deep and World.is_deep(pos) != World.is_deep(lp) and saga and world.map == "cinder":
+			# the cave under Cinder Gap has three ways in, and its parts don't join on foot: the right one
+			var deep_end: Vector3 = lp if World.is_deep(lp) else pos
+			pos = saga.cave_door(deep_end, World.is_deep(lp))
+			hint = ("Go back up to daylight (yellow light). Then: " if World.is_deep(lp) else "Go down into the cave (yellow light). Then: ") + hint
+		elif pos != Vector3.INF and world.deep and World.is_deep(pos) != World.is_deep(lp):
 			if World.is_deep(lp):
 				pos = world.deep.bottom_cage
 				if not "cage lift" in hint:
@@ -1315,7 +1392,10 @@ func _missing_parts(o: Dictionary) -> Array:
 
 
 ## Why you can't do this yet ("" = you can).
+## Cryptid Forest 2: a goal with "tool" (e.g. "pick") needs you to carry that tool (Player.has_tool); "lack_tool" says so.
 func point_lack(o: Dictionary) -> String:
+	if o.has("tool") and local_player and not local_player.has_tool(str(o["tool"])):
+		return str(o.get("lack_tool", "You need the %s for this." % str(GameData.WEAPONS.get(str(o["tool"]), GameData.ITEMS.get(str(o["tool"]), {"name": o["tool"]}))["name"]).to_lower()))
 	match str(o["type"]):
 		"use":
 			var missing := _missing_parts(o)
@@ -1462,6 +1542,8 @@ func _nearest_spot(kind: String, from: Vector3) -> Vector3:
 
 ## Host: something happens when a goal is done.
 func _after_goal(o: Dictionary) -> void:
+	if saga and saga.after_goal(o):
+		return
 	match str(o.get("then", "")):
 		"mothman":
 			_later(2.0, _mothman_sighting)
@@ -1511,6 +1593,8 @@ func _story_world() -> void:
 		nell.set_bandage(str(flags.get("witch_wound", "")) if flags.has("nell_hurt") and not flags.has("witch_free") else "")
 	if world.story_props.has("nell_skin"):
 		(world.story_props["nell_skin"] as Node3D).visible = not flags.has("witch_skin") and not flags.has("witch_free")
+	if saga:
+		saga.story_world()
 	_place_tail()
 	if not flags.has("tailypo_tail") and Profile.count("tailypo_tail") > 0:
 		Profile.take_item("tailypo_tail", Profile.count("tailypo_tail"))   # given back: out of everyone's pack
@@ -1524,8 +1608,17 @@ func _story_world() -> void:
 			if str(o["type"]) == "pickup" and world.story_props.has(str(o["at"])):
 				(world.story_props[str(o["at"])] as Node3D).visible = ci == chapter and progress.get(str(o["id"]), false) != true
 	# the tender fills up as everyone loads wood and coal (and stays full once she's fuelled)
+	if Settings.part2:
+		# Cryptid Forest 2: Number 9 came down full; the coal goals before each ride top her up
+		var cg: Dictionary = {}
+		for o in _chapter()["objectives"]:
+			if str(o["type"]) == "deliver" and str(o["item"]) == "coal":
+				cg = o
+		var c2 := 1.0 if cg.is_empty() or progress.get(cg["id"], false) == true else 0.3 + 0.7 * float(progress.get(str(cg["id"]) + "_n", 0)) / maxf(1.0, float(goal_count(cg)))
+		world.set_tender_fill(1.0, c2)
+		return
 	var fuel := 0
-	for ci in range(all.size()):
+	for ci in range(Story.CHAPTERS.size()):   # (Part 1's chapters only)
 		for o in all[ci]["objectives"]:
 			if str(o["type"]) == "deliver":
 				fuel = ci
@@ -1654,10 +1747,20 @@ func _ride_begin(t: float) -> void:
 	_ride_fx = 0
 	# the ride ends as the engine disappears into the tunnel (the screen fades while you watch it go in)
 	ride_len = world.tunnel_s + 5.0 - world.park_s
+	ride_s0 = world.park_s
+	ride_fade = true
+	var plan: Dictionary = saga.ride_plan() if saga else {}
+	if not plan.is_empty():   # (Cryptid Forest 2's rides start and end elsewhere)
+		ride_s0 = float(plan["s0"])
+		ride_len = float(plan["len"])
+		ride_fade = bool(plan["fade"])
 	world.set_train_solid(false)
 	world.flat_berth = 0.6 if diff_id == "easy" else 0.3   # on Normal and Hard the middle of the flatcar isn't safe
 	_story_world()
-	hud.big_title("ALL ABOARD!", "Keep the monsters off the train!")
+	if plan.is_empty():
+		hud.big_title("ALL ABOARD!", "Keep the monsters off the train!")
+	else:
+		hud.big_title(str(plan["title"]), str(plan["sub"]))
 	Sfx.play("whistle", 4.0)
 	if local_player:
 		local_player.board_train()
@@ -1674,14 +1777,21 @@ func _ride_begin(t: float) -> void:
 				Profile.add_item(str(it), int(top[it]) - Profile.count(str(it)))
 		Profile.save_profile()
 		local_player.refresh_loadout()
-		hud.message("The Sheriff hands out molotovs (V) and Hank hands out bullets. Fire melts the wendigo's heart!", Color(1.0, 0.75, 0.4), 8.0)
+		if plan.is_empty():
+			hud.message("The Sheriff hands out molotovs (V) and Hank hands out bullets. Fire melts the wendigo's heart!", Color(1.0, 0.75, 0.4), 8.0)
+		else:
+			hud.message("Hank hands out bullets for the ride. Stay on the flatcar!", Color(1.0, 0.75, 0.4), 6.0)
 
 
 ## Every computer moves the train the same way from the shared ride clock.
 func _ride_step(delta: float) -> void:
 	ride_t += delta
 	var d := minf(_ride_dist(ride_t), ride_len)
-	world.place_train(world.park_s + d)
+	var hold: float = saga.ride_hold() if saga else -1.0
+	if hold >= 0.0 and d > hold:   # (Cryptid Forest 2: the train waits here till something's done)
+		ride_t -= delta
+		d = minf(_ride_dist(ride_t), hold)
+	world.place_train(ride_s0 + d)
 	if world.train_cars.size() > 0:
 		var info: Dictionary = world.train_cars[0]["info"]
 		if world._P and info.has("smoke"):
@@ -1693,7 +1803,8 @@ func _ride_step(delta: float) -> void:
 	var left := ride_len - d
 	if _ride_fx == 1 and left < 14.0:
 		_ride_fx = 2
-		hud.fade_out(3.0)
+		if ride_fade:
+			hud.fade_out(3.0)
 
 
 ## Host: monsters come at the train, then it reaches the tunnel.
@@ -1707,15 +1818,18 @@ func _ride_host(delta: float) -> void:
 	_ride_spawn -= delta
 	if _ride_spawn <= 0.0 and frac < 0.9:
 		_ride_spawn = randf_range(4.5, 6.5) if diff_id != "easy" else randf_range(6.0, 8.0)
-		_ride_wave(frac)
+		if not (saga and saga.ride_wave(frac)):
+			_ride_wave(frac)
 	# drop whatever the train left far behind
 	var tail := world.flat_to_world(Vector3.ZERO)
 	for cid in creatures.keys():
 		var c: Creature = creatures.get(cid)
-		if c and c.global_position.distance_to(tail) > 85.0 and cid != _boss_cid:
+		if c and c.global_position.distance_to(tail) > 85.0 and cid != _boss_cid and not bool(c.cfg.get("keep_far", false)):
 			remove_creature(cid)
 	if d >= ride_len and not _ride_end_sent:
 		_ride_end_sent = true
+		if saga and saga.ride_end():
+			return
 		_later(2.0, _ride_finish)
 
 
@@ -1790,7 +1904,8 @@ func _ride_finish() -> void:
 	_boss_cid = 0
 	flags.erase("aboard")   # afterwards everyone stands on the platform again (Mae and Hank keep trading)
 	# "By morning you were in the city": the world you keep exploring wakes up to a new day
-	hour = DAWN - 0.02
+	if not saga or world.map == "cinder":
+		hour = DAWN - 0.02
 	_clock.rpc(day, hour)
 	for o in _chapter()["objectives"]:
 		if str(o["type"]) == "ride" and progress.get(o["id"], false) != true:
@@ -1813,6 +1928,8 @@ func _ride_stop() -> void:
 
 
 func ending_text() -> String:
+	if saga and chapter >= Story.last_chapter(true):
+		return saga.ending_text()
 	if Settings.part2:
 		return "The rockfall is gone, and the Deep Line is open all the way to the main line.\n\nWade is alive, deep under Cinder Gap with the little ones, and he knows Earl is coming. You have Ruth's key to the iron gate. Old Number 9 is ready to go down.\n\nTo be continued in the next chapter of Cryptid Forest 2: Down the Deep Line."
 	var t := "Old Number 9 roared into the tunnel and out the other side. By morning you rolled into the city, safe.\n\n"
@@ -1852,29 +1969,32 @@ func line_of_sight(a: Vector3, b: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
-## How many flashlight beams are on this creature's face right now, and from where.
+## How many flashlight beams are on this creature's face right now, and from where (Player.light_hits).
+## A searchlight counts as two beams, and "search" says how many searchlights are on it (the Snallygaster is
+## dazzled by them). A glow stick close by counts as one weak light (light-hating eyes back off it).
 func light_on(c: Creature) -> Dictionary:
 	var count := 0
+	var search := 0
 	var who := 0
 	var from := Vector3.ZERO
 	var chest := c.global_position + Vector3(0, float(c.cfg["height"]) * 0.65, 0)
 	for id in players:
 		var p: Player = players[id]
-		if not p.light_on():
+		if p.light_hits(chest) <= 0.0:
 			continue
-		var eye := p.eye_pos()
-		var to := chest - eye
-		var d := to.length()
-		if d > 24.0 or d < 0.1:
-			continue
-		if p.look_dir().dot(to / d) < 0.92:
-			continue
-		if not line_of_sight(eye, chest):
-			continue
-		count += 1
-		from = eye
+		if p.searchlight_hits(chest) > 0.0:
+			count += 2
+			search += 1
+		else:
+			count += 1
+		from = p.eye_pos()
 		who = int(id)
-	return {"count": count, "from": from, "pid": who}
+	if count == 0 and gear:
+		var gp: Vector3 = gear.glow_near(chest)
+		if gp != Vector3.INF:
+			count = 1
+			from = gp
+	return {"count": count, "from": from, "pid": who, "search": search}
 
 
 ## Fires that monsters won't come near: the town barrel, lit signal fires, flares and torches.
@@ -1911,9 +2031,10 @@ func fire_zone_at(pos: Vector3, margin: float) -> Dictionary:
 ## Down in the Deep Line: the lamp room's lamp, flares, torches and fires down there (never the ones up top).
 func _deep_fire_zone(pos: Vector3, margin: float) -> Dictionary:
 	var dp = world.deep
-	if dp and dp.in_safe(pos, margin + 1.5):
-		var lp: Vector3 = dp.lamp_pos()
-		return {"pos": Vector3(lp.x, World.DEEP_Y, lp.z), "r": World.DEEP.SAFE_R}
+	if dp:
+		var sz: Dictionary = dp.safe_zone(pos, margin + 1.5)   # (the lamp room, or a cave's lit rooms)
+		if not sz.is_empty():
+			return sz
 	for id in flares:
 		var f: Dictionary = flares[id]
 		if f.has("pos"):
@@ -2003,7 +2124,7 @@ func _spawn_tick() -> void:
 			bodies.append([c.dead_t, cid])
 			continue   # a body waits for you however far you go (until too many pile up)
 		var np := nearest_player(c.global_position, false)
-		if c.group != "stalker" and np and np.global_position.distance_to(c.global_position) > 190.0:
+		if c.group != "stalker" and not bool(c.cfg.get("keep_far", false)) and np and np.global_position.distance_to(c.global_position) > 190.0:
 			far.append(cid)
 	# too many bodies lying about: the oldest go first
 	if bodies.size() > MAX_BODIES:
@@ -2204,7 +2325,7 @@ func spawn_creature(kind: String, pos: Vector3) -> Creature:
 func _spawn_c(cid: int, kind: String, pos: Vector3, hp_mult: float) -> void:
 	if creatures.has(cid):
 		return
-	var c := Creature.new()
+	var c: Creature = CF2.new_creature(kind)   # (Cryptid Forest 2's new monsters have their own script)
 	c.setup(cid, kind, self, hp_mult)
 	_creatures_node.add_child(c)
 	c.global_position = pos
@@ -2264,7 +2385,7 @@ func _cev(cid: int, ev: String, data: Variant) -> void:
 
 
 func on_creature_died(c: Creature, attacker: int) -> void:
-	if c.cid == _boss_cid and ride_on and c.burning:
+	if c.cid == _boss_cid and ride_on and c.burning and c.type == "wendigo":
 		flags["wendigo_burned"] = true
 		announce("The wendigo burns! Its heart of ice is melting!", Color(1.0, 0.6, 0.3))
 	if c.type == "witch":
@@ -2579,21 +2700,36 @@ func blood_toggled(on: bool) -> void:
 
 
 ## `silver`: a silver bullet (the only thing that hurts the Hollow Witch).
-## `arrow`: it was an arrow, which stays stuck in the creature until someone skins the body.
+## `arrow`: it was an arrow (true, or "arrows"), or other arrow-like ammo (its item id, e.g. "glow_bolts"), which
+## stays stuck in the creature until someone skins the body and pulls it back out (_harvest).
 func request_hit(cid: int, dmg: float, is_fire: bool, dir: Vector3 = Vector3.ZERO, shots: Array = [], silver: bool = false,
-		arrow: bool = false) -> void:
+		arrow: Variant = false) -> void:
 	_hit.rpc_id(1, cid, dmg, is_fire, dir, shots, silver, arrow)
 
 
 @rpc("any_peer", "call_local", "reliable")
-func _hit(cid: int, dmg: float, is_fire: bool, dir: Vector3, shots: Array, silver: bool, arrow: bool = false) -> void:
+func _hit(cid: int, dmg: float, is_fire: bool, dir: Vector3, shots: Array, silver: bool, arrow: Variant = false) -> void:
 	if not multiplayer.is_server():
 		return
 	var c: Creature = creatures.get(cid)
 	if c and c.state != Creature.DEAD:
-		if arrow:
+		var stuck := stuck_ammo_id(arrow)
+		if stuck == "arrows":
 			c.arrows_in += 1
+		elif stuck != "":   # other arrow-like ammo (glow bolts): counted on the creature until it's skinned
+			var more: Dictionary = c.get_meta("ammo_in", {})
+			more[stuck] = int(more.get(stuck, 0)) + 1
+			c.set_meta("ammo_in", more)
 		c.take_hit(dmg, _sender(), is_fire, dir, shots.slice(0, 4), silver)
+
+
+## request_hit's `arrow`: true -> "arrows", an ammo id -> itself, false or "" -> "" (nothing stays in it).
+static func stuck_ammo_id(arrow: Variant) -> String:
+	if arrow is bool:
+		return "arrows" if arrow else ""
+	if arrow is String or arrow is StringName:
+		return str(arrow) if GameData.ITEMS.has(str(arrow)) else ""
+	return ""
 
 
 func damage_player(pid: int, dmg: float, from: Vector3, knockback: float) -> void:
@@ -2652,6 +2788,21 @@ func _harvest(cid: int) -> void:
 		loot["arrows"] = int(loot.get("arrows", 0)) + back
 	if c.arrows_in > back:
 		why += ", %d arrow%s snapped" % [c.arrows_in - back, "" if c.arrows_in - back == 1 else "s"]
+	# and so does other arrow-like ammo (Cryptid Forest 2's glow bolts)
+	var more: Dictionary = c.get_meta("ammo_in", {})
+	for item in more:
+		var n := int(more[item])
+		var kept := 0
+		for i in range(n):
+			if randf() < ARROW_KEEP:
+				kept += 1
+		if kept > 0:
+			loot[item] = int(loot.get(item, 0)) + kept
+		if n > kept:
+			var iname := str(GameData.ITEMS[item]["name"]).to_lower()
+			why += ", %d %s snapped" % [n - kept, iname.trim_suffix("s") if n - kept == 1 else iname]
+	if not more.is_empty():
+		gear.pull_bolts(cid)
 	_harvested.rpc(cid)
 	_give.rpc_id(who, loot, why)
 
@@ -2714,6 +2865,8 @@ func _spot_req(id: int) -> void:
 				loot["silver_coin"] = 1   # melt it at a workbench into silver bullets
 		"coal":
 			loot = {"coal": 2}
+		"planks":
+			loot = {"plank": 3}
 		"crate":
 			var table := [["ammo_357", 6], ["ammo_12ga", 4], ["battery", 1], ["bandage", 1], ["beans", 1],
 				["cloth", 2], ["scrap", 1], ["lamp_oil", 1], ["water_bottle", 1], ["arrows", 3], ["jerky", 1], ["molotov", 1],
@@ -3223,3 +3376,51 @@ func _debug_tick(delta: float) -> void:
 	if Settings.has_arg("bot") and local_player and started:
 		local_player.yaw += delta * 0.3
 		local_player.move_vel = local_player.global_basis * Vector3(0, 0, -2.5)
+
+
+# ------------------------------------------------------------ Cryptid Forest 2's new monsters (the story's API)
+# The work is in cf2 (scripts/game/cf2_monsters.gd); these are the short names the story, the boat and the
+# train call. All host-authoritative: call them on the host (a client's call is passed to the host).
+
+## Host: one of the new monsters at `pos`: "sheepsquatch", "snallygaster" (opts "mode": "hunt" | "roost" |
+## "train", "yaw" and "then" for a roost), "rawhead" (opts "rock_boat") or "knocker" (opts "toward").
+## Returns the Creature (or the Rawhead scare's id).
+func spawn_story_creature(kind: String, pos: Vector3, opts: Dictionary = {}) -> Variant:
+	return cf2.spawn_story_creature(kind, pos, opts)
+
+
+## The Rawhead's eyes at `pos` on still water, then a huge splash and it's gone. Returns its id;
+## cf2.rawhead_done(id) fires everywhere when it's over, cf2.boat_rock(strength, at) at the splash.
+func rawhead_scare(pos: Vector3, rock_boat: bool) -> int:
+	return cf2.rawhead_scare(pos, rock_boat)
+
+
+## Number 9's steam blast from `from` along `dir`: knocks the Snallygaster out of the sky. Returns how many
+## monsters it caught.
+func steam_blast(from: Vector3, dir: Vector3) -> int:
+	return cf2.steam_blast(from, dir)
+
+
+## A searchlight shone from `from` along `dir` for `secs` (or put a Node3D in the "searchlight" group).
+func shine_searchlight(from: Vector3, dir: Vector3, secs: float = 0.3) -> void:
+	cf2.shine_searchlight(from, dir, secs)
+
+
+## Number 9's whistle at `pos`: wakes a Snallygaster asleep on its nest (and one already up answers).
+func blow_whistle(pos: Vector3) -> void:
+	cf2.blow_whistle(pos)
+
+
+## The knockers: three knocks from `pos` (and a glimpse of one pointing toward `toward`).
+func knockers_show_way(pos: Vector3, toward: Vector3, glimpse: bool = true) -> void:
+	cf2.knockers_show_way(pos, toward, glimpse)
+
+
+## The knockers: fast knocking from `pos`, before a cave-in.
+func knockers_warn(pos: Vector3) -> void:
+	cf2.knockers_warn(pos)
+
+
+## Host: the Sheepsquatch's wool on a barbed-wire post at `pos`, for everyone. Returns its id.
+func place_wool_clue(pos: Vector3, yaw: float = 0.0) -> int:
+	return cf2.place_wool_clue(pos, yaw)

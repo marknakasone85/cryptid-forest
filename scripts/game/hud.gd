@@ -845,6 +845,7 @@ func _build() -> void:
 	root.add_child(tags)
 	tags.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	tags.draw.connect(_draw_tags)
+	tags.draw.connect(_draw_boss_bar)
 
 	# compass
 	compass = Control.new()
@@ -1361,7 +1362,7 @@ func _draw_tags() -> void:
 			continue
 		var sp := camera.unproject_position(head)
 		var a := clampf(1.0 - (dist - 14.0) / 20.0, 0.25, 1.0)
-		var lv: int = int(DANGER.get(cr.type, 3))
+		var lv: int = int(cr.cfg.get("danger", DANGER.get(cr.type, 3)))
 		var col := Color(0.55, 0.9, 0.5)          # easy for you
 		if cr.group == "prey":
 			pass
@@ -1380,6 +1381,48 @@ func _draw_tags() -> void:
 		tags.draw_rect(Rect2(sp + Vector2(-bw * 0.5 - 1, -5), Vector2(bw + 2, 8)), Color(0, 0, 0, 0.7 * a))
 		var hc := Color(0.85, 0.15, 0.12, a) if frac < 0.35 else Color(0.85, 0.75, 0.2, a) if frac < 0.7 else Color(0.35, 0.85, 0.35, a)
 		tags.draw_rect(Rect2(sp + Vector2(-bw * 0.5, -4), Vector2(bw * frac, 6)), hc)
+
+
+## Cryptid Forest 2: a boss's name and health across the top of the screen (the Snallygaster), while it's
+## awake and anywhere near. boss_cid is the one showing (0: none).
+var boss_cid := 0
+
+
+func boss_now() -> Creature:
+	var crs = _gget("creatures", {})
+	var lp = _gget("local_player", null)
+	if typeof(crs) != TYPE_DICTIONARY or lp == null or not is_instance_valid(lp):
+		return null
+	for cid in crs:
+		var c = crs[cid]
+		if not is_instance_valid(c) or c.state == Creature.DEAD or not bool(c.cfg.get("boss", false)):
+			continue
+		if c.has_method("boss_awake") and not c.call("boss_awake"):
+			continue
+		if (c as Creature).global_position.distance_to((lp as Node3D).global_position) < 220.0:
+			return c
+	return null
+
+
+func _draw_boss_bar() -> void:
+	var boss := boss_now()
+	boss_cid = boss.cid if boss else 0
+	if boss == null:
+		return
+	var font := ThemeDB.fallback_font
+	var w := tags.size.x
+	var bw := minf(560.0, w * 0.5)
+	var x := (w - bw) * 0.5
+	var y := 92.0
+	var title := str(boss.cfg.get("name", boss.type)).to_upper()
+	var fs := 20
+	var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	tags.draw_string_outline(font, Vector2((w - tw) * 0.5, y), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.85))
+	tags.draw_string(font, Vector2((w - tw) * 0.5, y), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.82, 0.5))
+	var frac := clampf(boss.hp / maxf(boss.max_hp, 1.0), 0.0, 1.0)
+	tags.draw_rect(Rect2(x - 2, y + 8, bw + 4, 16), Color(0, 0, 0, 0.75))
+	tags.draw_rect(Rect2(x, y + 10, bw * frac, 12), Color(0.9, 0.3, 0.15))
+	tags.draw_rect(Rect2(x, y + 10, bw * frac, 4), Color(1.0, 0.55, 0.3))
 
 
 func _slider_row(title: String, lo: float, hi: float, value: float, cb: Callable) -> Control:
@@ -1665,6 +1708,8 @@ func _update_slow(p) -> void:
 		elif kind == "torch":
 			var burn: int = int(_pf(p, "torch_burn", 0.0))
 			status_label.text = "Torch burns %d:%02d" % [burn / 60, burn % 60]
+		elif kind == "lamp":   # (Cryptid Forest 2's searchlight)
+			status_label.text = ("ON" if bool(_pf(p, "search_lit", false)) else "OFF (click)") + "   battery %d%%" % int(_pf(p, "battery", 0.0))
 		elif (kind == "gun" or kind == "bow") and int(_pf(p, "mag", 0)) == 0:
 			status_label.text = "EMPTY - press R" if int(_pf(p, "reserve", 0)) > 0 else "OUT OF AMMO"
 		else:
@@ -1673,9 +1718,12 @@ func _update_slow(p) -> void:
 		weapon_label.text = "Bare hands"
 		ammo_label.text = ""
 		status_label.text = ""
-	flare_label.text = "Flares: %d   Molotovs: %d" % [Profile.count("flare"), Profile.count("molotov")]
+	flare_label.text = "Flares: %d   Molotovs: %d" % [Profile.count("flare"), Profile.count("molotov")] \
+		+ ("   Glow sticks: %d" % Profile.count("glow_stick") if Profile.count("glow_stick") > 0 else "") \
+		+ ("   Iron spikes: %d" % Profile.count("rail_spike") if Profile.count("rail_spike") > 0 else "")
 	var sp := Profile.skill_points()
-	hint_label.text = "F light   " + ("N goggles   " if Profile.count("goggles") > 0 else "") + "G flare   V molotov   T rock   H heal   " + ("X chalk   " if Profile.count("chalk") > 0 else "") + ("Y trap   " if Profile.count("trap") > 0 else "") + "TAB pack" + ("   (TAB: you have a skill point!)" if sp > 0 else "")
+	hint_label.text = "F light   " + ("N goggles   " if Profile.count("goggles") > 0 else "") + "G flare   V molotov   T rock   H heal   " + ("X chalk   " if Profile.count("chalk") > 0 else "") \
+		+ ("B glow stick   " if Profile.count("glow_stick") > 0 else "") + ("Z iron spike   " if Profile.count("rail_spike") > 0 else "") + ("Y trap   " if Profile.count("trap") > 0 else "") + "TAB pack" + ("   (TAB: you have a skill point!)" if sp > 0 else "")
 	hint_label.add_theme_color_override("font_color", ACCENT if sp > 0 else DIM)
 
 
@@ -1988,6 +2036,11 @@ func _do_action(a: String) -> bool:
 	var parts := a.split(":")
 	if parts.is_empty():
 		return false
+	if (parts[0] == "get" or parts[0] == "gift") and parts.size() >= 2 and GameData.WEAPONS.has(parts[1]):
+		# a weapon (Cryptid Forest 2's pick, crossbow...): "get:pick:1"
+		if not Profile.weapons.has(parts[1]) and game and game.get("gear") != null:
+			game.gear.give_local(parts[1])
+		return false
 	match parts[0]:
 		"obj":
 			if parts.size() > 1 and game and game.has_method("request_objective"):
@@ -2038,7 +2091,7 @@ func _do_action(a: String) -> bool:
 func _rebuild_shop() -> void:
 	if not GameData.SHOPS.has(shop_id):
 		return
-	var shop: Dictionary = GameData.SHOPS[shop_id]
+	var shop: Dictionary = GameData.shop(shop_id)
 	shop_title.text = str(shop["name"])
 	shop_money.text = "$%d" % Profile.money
 	shop_buy_btn.disabled = shop_tab == "buy"
@@ -2157,7 +2210,7 @@ func _buy_word(price: int) -> String:
 
 ## ".357 rounds" -> "revolver": which of your guns a box of ammo is for.
 func _ammo_for(item: String) -> String:
-	for wid in GameData.WEAPON_ORDER:
+	for wid in GameData.weapon_order():
 		var w: Dictionary = GameData.WEAPONS[wid]
 		if str(w.get("ammo", "")) == item:
 			var n := str(w["name"]).to_lower()
@@ -2371,7 +2424,7 @@ func _rebuild_inventory() -> void:
 	# --- gear
 	_header(inv_gear, "WEAPONS   (press the number to hold one)")
 	var held := str(_gget("local_player", null).weapon_id) if _gget("local_player", null) != null else ""
-	for wid in GameData.WEAPON_ORDER:
+	for wid in GameData.weapon_order():
 		if not Profile.weapons.has(wid):
 			continue
 		_row(inv_gear, "%d    %s" % [GameData.weapon_key(wid), str(GameData.WEAPONS[wid]["name"])], "",
@@ -2396,7 +2449,7 @@ func _rebuild_inventory() -> void:
 	inv_char.add_child(xb)
 	var pts := Profile.skill_points()
 	inv_char.add_child(_label("Skill points to spend: %d" % pts, 17, ACCENT if pts > 0 else DIM, false))
-	for sid in GameData.SKILL_ORDER:
+	for sid in GameData.skill_order():
 		var s: Dictionary = GameData.SKILLS[sid]
 		var rank := Profile.skill_rank(str(sid))
 		var mx: int = int(s["max"])
@@ -2449,6 +2502,11 @@ const BEST_FOR := {
 	"rifle": "Sniping the big ones from far away: Bigfoot, the wendigo, bears and the Mothman. Aim for the head. Slow and very loud.",
 	"bow": "Quiet hunting: deer don't hear you coming and it won't wake the night. Hold to draw.",
 	"derringer": "The Hollow Witch: silver is the only thing that hurts her. Just two shots, so get close and make them count.",
+	# Cryptid Forest 2
+	"pick": "Hard hits up close, and it never needs ammo. Also a tool: rubble, coal and boarded doors.",
+	"lever": "Tunnel fights and anything coming at you: six quick shots, good sights. Aim for the head.",
+	"crossbow": "Quiet, strong shots. Its glow bolts light up where they stick, so they mark the way in the dark.",
+	"searchlight": "Lighting up a whole cavern, and dazzling light-hating eyes far away.",
 }
 const GUIDE_CREATURES := {"squirrel": "Squirrel", "deer": "Deer", "coyote": "Coyote", "bobcat": "Bobcat", "bear": "Bear",
 	"fairy": "Wisp fairy", "dwarf": "Dwarf", "grey": "Grey visitor", "chupacabra": "Chupacabra", "witch": "Hollow Witch", "tailypo": "Tailypo", "hidebehind": "Hidebehind", "wendigo": "Wendigo",
@@ -2518,10 +2576,10 @@ func _rebuild_guide() -> void:
 	guide_box.add_child(intro)
 	var top_dmg := 0.0
 	var top_speed := 0.0
-	for wid in GameData.WEAPON_ORDER:
+	for wid in _guide_weapons():
 		top_dmg = maxf(top_dmg, _hit_damage(str(wid)))
 		top_speed = maxf(top_speed, 1.0 / float(GameData.WEAPONS[wid]["rate"]))
-	for wid in GameData.WEAPON_ORDER:
+	for wid in _guide_weapons():
 		var w: Dictionary = GameData.WEAPONS[wid]
 		var gun := str(w["kind"]) in ["gun", "bow"]
 		var heads := _shows_heads(str(wid))
@@ -2566,9 +2624,14 @@ func _rebuild_guide() -> void:
 		guide_box.add_child(sep)
 
 
+## The weapons the guide shows: every weapon in this game, but not a lamp (Cryptid Forest 2's searchlight).
+func _guide_weapons() -> Array:
+	return GameData.weapon_order().filter(func(w): return str(GameData.WEAPONS[w]["kind"]) != "lamp")
+
+
 func _where_to_get(wid: String) -> String:
 	for sid in GameData.SHOPS:
-		if (GameData.SHOPS[sid].get("weapons", []) as Array).has(wid):
+		if (GameData.shop(sid).get("weapons", []) as Array).has(wid):
 			return "%s, $%d" % ["Hank's" if sid == "gun_store" else "Mae's", int(GameData.WEAPONS[wid]["price"])] + (", or make one at a workbench" if wid == "bow" else "")
 	return "Make one at a workbench"
 

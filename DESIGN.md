@@ -832,6 +832,84 @@ rifle (7), cold-iron rail spikes (8), the searchlight and steam blast (9-10). Tw
 becomes "the company's mine caught fire in '79, clear over at Cinder Gap"; CF2's Sheriff and Earl lines for the
 search party.
 
+#### Building: the whole of Cryptid Forest 2 (2026-12-13, the user: "build everything ... so it's a full part 2")
+After v0.13 the user asked for all of Part 2 at once, not a chapter a week. Built in one go: three helpers in
+parallel (the new monsters; the new weapons, tools and skills; the big cave engine) while the valley, the story and
+the rides were built here. Where the user hadn't decided yet, these defaults (easy to change):
+- **Danny** comes back still nine (the little ones' bread: time goes funny), found by following the dancing lights.
+- **Opal's animal** is a mule, Clementine (she hauls planks to the trestle).
+- **The Rawhead** is only glowing eyes and a big splash; on Easy it just rocks the boat.
+
+**Cinder Gap** (scripts/game/cinder.gd; Terrain profile "cinder"; World.map; Story.map_of):
+- The same ground, trees, water, sky, weather and fire as Hollow Creek. The whole valley sits 22 m higher, so
+  Sinking Creek runs at the bottom of a deep gorge that ends where the creek runs into the hill (a dark mouth by
+  the boat landing). A path goes down into the gorge's end; anyone who falls in gets "E: Climb up the rocks".
+- The railway runs the other way: out of the Deep Line's tunnel (north), down the west side past the station
+  yard (the safe place: Number 9's lamps, a fire barrel, the station house with a bed), over the gorge on the old
+  timber trestle (broken in the middle until fixed: barriers, "DANGER: TRESTLE OUT"), and on to the far tunnel.
+  The heat-bent rails by the station need a pick. A short spur by the Deep Line's tunnel holds the false lamp.
+- Up the west hill: the dead company town (eight company houses, the COAL CO. STORE, the school, the church, all
+  dark, smoke from glowing cracks). Up the ridge: the mine office, the coal tipple (the Snallygaster's nest) and
+  No. 3 mine. By the gorge's end: Opal's Cavern Tours lodge (lit), the stair house over the big stairs, her mule's
+  pen, plank piles, and the path down to the boat landing with the old tour boat. A rope-and-plank footbridge
+  over the gorge, five sinkholes in the woods (Wade's has a painted W and an arrow), a barbed wire fence with wool.
+- **Its own look** (the user: "we definitely want new areas to play that are different than part 1"): later in
+  the fall (rust and brown leaves, a third of the hardwoods bare), burn scars of grey ash and black char round the
+  dead town and the mine with charred snags and burnt pines, pale limestone on every steep face (the gorge walls,
+  the ridges, the sinkholes) and white limestone ledges along the rims, black slag heaps by the tipple, and smoke
+  haze over the whole valley (browner, thicker fog). A split-rail fence runs along both rims of the gorge.
+- Moving between valleys: the map comes from the chapter. When the next chapter is in the other valley, the host
+  saves and everyone reloads (with "Loading Cinder Gap..."). Late joiners load the right valley from the chapter.
+
+**The chapters as built** (Story.CHAPTERS_2; Cryptid Forest 2 numbering; draft 2's chapter 2 became chapters 3-4):
+1. The Long Dark (the Deep Line). 2. A Knock on the Line (the phone, the key, the dynamite).
+3. **All Aboard**: coal and water for Number 9, the whistle, and the ride from Big Laurel into the mountain, with
+   the dancing lights darting at the iron train (`route: deep_out`).
+4. **Down the Deep Line**: the train comes down the last of the Deep Line into Cinder Gap at dusk and stops: a
+   lamp is waving on a spur. Shine your light on it and it bursts into the dancing lights; stay on the iron train
+   till they give up; roll into the yard; light the three yard lamps; survive the first night.
+5. **Cinder Gap**: search the dead town, Wade's knife in the company store (Earl: it was left at the tunnel
+   mouth; something carried it to town), Wade's W by the sinkhole, wool on the wire (the Sheepsquatch), and Opal.
+   She gives the stair house key and planks.
+6. **The Lantern Tour** (the cave): the big stairs, the generator (lit rooms are safe), planks across the pit,
+   Wade's notebook page ("gone round by the river"), back to Opal.
+7. **Sinking Creek**: down to the landing (the Grafton Monster in the creek), oars from Opal's porch, a lantern
+   from Mae, tar from Hank, fix the boat, haul planks to the trestle, and the screech in the night ("That's the
+   whistle from the Deep Line!").
+8. **The River Below** (the cave): push off, the boat ride (the Rawhead, the knockers), the 1979 newspaper, follow
+   the knocking, up through a sinkhole, tell Earl: the way on is the coal workings.
+9. **The Mine Map**: the mine office, four torn pieces of the map round the valley (red eyes on the ridge), Hank
+   follows a little light across the gorge calling for Danny (bring him back), put the map together with Earl.
+10. **The Burning Seam** (the cave): down No. 3 mine, the Breakthrough, Wade at the little table of bread in the
+   knockers' hall ("three days?"), the dancing lights' attack (stand on the iron rails), bring Wade up, Earl.
+11. **The Nest**: the last planks on the trestle, the bent rails, Hank's searchlight bolted on Number 9, the nest
+   on the tipple (the Snallygaster wakes and screams like a whistle), rest.
+12. **Over the Gorge**: coal, the whistle, and the ride over the trestle with the Snallygaster after the train
+   (searchlight in its eye, E on the flatcar for the steam). 13. **The End** (Danny too, if you found him).
+- New people: Opal Fenwick, Wade Combs, Danny Pruitt. Earl, Hank, Mae, Ruth, Dell, the Sheriff, Silas and Jo all
+  have lines for each chapter. Chapter select works in Cryptid Forest 2 (Net.part2_chapter sets up the flags).
+- Story events live in scripts/game/saga.gd (the rides' routes and waits, the false lamp, the yard lamps, the
+  gorge, the cave doors, the boat, "then" hooks, the ending).
+- Robot: `--part2 --chapter=13 --playthrough --pt-cf2` plays the whole story from "All Aboard" to the end, across
+  both valleys (the robot hands over through each reload).
+- **The new monsters** (scripts/game/cf2_monsters.gd, cf2_creature.gd, cf2_beasts.gd; robot `--pt-cf2-monsters`):
+  the Sheepsquatch (roams Cinder Gap at night, wool on the wire first; the story's fence sends one), the Rawhead
+  (eyes and a splash at the boat's "rawhead" point), the Snallygaster (wakes on the tipple in "The Nest", chases the
+  train in the finale with a boss bar; the train's searchlight swings onto it and dazzles it, E on the flatcar
+  blasts steam), and the knockers (friends: they knock to show the way on the river and after it).
+- **The new gear** (scripts/game/gear.gd, gear_models.gd; robot `--pt-cf2-gear`), handed out by the story and also
+  for sale in Part 2 only: glow sticks (Opal, ch 5), the lever-action (Hank, ch 7), the crossbow and glow bolts
+  (Hank, when you bring him back, ch 9), the gas mask, the miner's pick and cold-iron rail spikes (Hank, ch 10;
+  the bent rails need the pick), the searchlight (Mae's shop). New skills: Caver and Engineer. Keys 1-9 as before,
+  0 the pick; press 7, 8 or 4 again for the lever-action, the crossbow or the searchlight.
+- **The cave under Cinder Gap** (deep.gd now builds from a layout in scripts/data/caves.gd; robot `--pt-cave` with
+  `--cave=cinder`): mounted at (0, -48, -40) under the valley. Ways in: Opal's stair house (locked till her key),
+  a sinkhole west of the gorge (the way up from the river's far beach), and No. 3 mine (boarded till chapter 10).
+  The tour level (generator, the Ballroom, the Long Hall, the squeeze, the Pit and its rope bridge of 4 planks, a
+  ladder down), the Whispering River (the boat from the landing to the beach; pushing off at the surface landing
+  puts everyone in it), the beach (the 1979 newspaper, Danny's crack: cold iron lets you through), and the burning
+  workings, the Breakthrough and the knockers' hall (Wade at the table of bread, iron rails for the lights' attack).
+
 #### Built: v0.13, the groundwork and chapter 2 (2026-12-13, the user: "Yes, start building")
 - Cryptid Forest 2 has its own chapter list, `Story.CHAPTERS_2`, numbered after Part 1's (`Story.P2` = 11, so
   Part 1's "ch>=9" world state holds and its "ch=N" lines never fire). `Story.chapter_at`, `all_chapters`,
@@ -856,6 +934,24 @@ how many snapped. Misses are lost. Robot check: `_arrows_back` after the bow on 
 Also from the user (playing CF2 on the M5): "where is part 2 and all of the stuff? this is like a hybrid of a
 mine from part 1?" Cryptid Forest 2 is only the Deep Line chapter so far, under Part 1's mountain. The next
 chapters (where the train goes, new places and monsters) are the obvious next build.
+
+#### Built: the cave engine (2026-12-13, build order step 0's "throwaway test of the bigger cave", kept)
+deep.gd is data-driven now: a map has one deep level, built from a layout in `scripts/data/caves.gd`. Hollow Creek's
+is the Deep Line ("deep_line", every number as before); Cinder Gap's will be the cave under the town ("cinder"),
+mounted by the map with `deep.build_cave(world, "cinder", origin, {"tour": [lodge_door, face], ...})`.
+- Pieces have their own floor heights, ramps and carved stairs, a ladder shaft (players climb it like the water
+  tower's), ledges with invisible barriers (nobody falls into the Pit, the shaft or the river), a grid to find the
+  piece under a point, and creature routes across levels (big monsters can't use the tight squeeze).
+- The cave: the entrance hall (the "tour" door, the generator), the big stairs, the Ballroom, the Long Hall, the
+  squeeze, the Pit and its rope bridge (8 planks, item "plank"), the shaft down to the boat landing, the Whispering
+  River (blind fish, the tour boat "Lady Opal" riding a fixed path, named points for the story), the far beach (the
+  "sinkhole" up, Danny's sealed passage), the burning coal workings ("mine" from the mine office, the incline, gas,
+  the hot seam), the Breakthrough and the knockers' hall (tiny lights, the table of bread, Wade's spot).
+- Tour lights on poles come on room by room from the generator; lit rooms keep monsters out like the lamp room.
+- Lumpy rock (flat colliders), columns, flowstone, stalactites and stalagmites, mud and puddles; one merged mesh per
+  region, and far regions aren't drawn.
+- Not real Mammoth Cave names: the river is the "Whispering River" (not Echo River).
+- Robot: `--part2 --cave=cinder --playthrough --pt-cave` (in Hollow Creek, entered by the cage lift).
 
 #### The shape of Cryptid Forest 2 (the user, 2026-12-13)
 "so its basically a cave exploration, that is good. it can be like going into mamouth cave system and through a

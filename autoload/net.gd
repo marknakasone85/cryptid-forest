@@ -348,6 +348,9 @@ func start_chapter(i: int, extra: Dictionary = {}) -> void:
 	if not multiplayer.is_server():
 		return
 	var base := load_campaign()
+	if Settings.part2:
+		_load_game.rpc(part2_chapter(int(base.get("seed", 1)), i, extra))
+		return
 	var days := [1, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]
 	# everything before this chapter counts as done (people rescued, the knockers befriended...)
 	var done := {}
@@ -362,6 +365,42 @@ func start_chapter(i: int, extra: Dictionary = {}) -> void:
 		"difficulty": difficulty_id(), "best": best_chapter(), "replay": true}
 	c.merge(extra, true)
 	_load_game.rpc(c)
+
+
+## Cryptid Forest 2: a throwaway copy of the campaign at the start of chapter i (Story.P2 and on): everything
+## before it done, with the flags those goals leave behind (the trestle fixed, the lamps lit...).
+func part2_chapter(seed_value: int, i: int, extra: Dictionary = {}) -> Dictionary:
+	var c := part2_campaign(seed_value)
+	var done: Dictionary = c["progress"]
+	var fl: Dictionary = c["flags"]
+	var then_flags := {"pit_bridge": "bridge_built", "trestle": "trestle_fixed", "rails": "rails_fixed",
+		"light_fitted": "searchlight_fitted", "snally_wake": "nest_seen", "hank_wander": "hank_wander"}
+	for ci in range(Story.P2, i):
+		for o in Story.chapter_at(ci)["objectives"]:
+			done[str(o["id"])] = true
+			if str(o["type"]) == "flag":
+				fl[str(o["flag"])] = true
+			var th := str(o.get("then", ""))
+			if then_flags.has(th):
+				fl[then_flags[th]] = true
+	if i > Story.P2 + 4:
+		fl["tour_open"] = true
+	if i > Story.P2 + 6:
+		fl["screech_heard"] = true
+	var days := {Story.P2: 5, Story.P2 + 1: 5, Story.P2 + 2: 6, Story.P2 + 3: 6, Story.P2 + 4: 7, Story.P2 + 5: 7,
+		Story.P2 + 6: 8, Story.P2 + 7: 9, Story.P2 + 8: 9, Story.P2 + 9: 10, Story.P2 + 10: 10, Story.P2 + 11: 11}
+	c["progress"] = done
+	c["flags"] = fl
+	c["chapter"] = i
+	c["day"] = int(days.get(i, 11))
+	c["hour"] = 9.0
+	c["difficulty"] = difficulty_id()
+	c["best"] = best_chapter()
+	c["replay"] = true
+	if i > Story.P2 + 1:
+		c.erase("start_at")   # (only the first two chapters start by the cage lift)
+	c.merge(extra, true)
+	return c
 
 
 ## Furthest chapter reached in the main campaign (chapter select unlocks up to here).
@@ -397,9 +436,14 @@ func show_loading() -> void:
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.add_theme_font_size_override("font_size", 40)
 		l.add_theme_color_override("font_color", Color(0.95, 0.75, 0.4))
-		l.text = ("Loading the Deep Line..." if Settings.part2 else "Loading Hollow Creek...") + "\n\nBuilding the woods. The first time can take a minute."
+		l.text = "Loading..."
 		_loading.add_child(l)
 		add_child(_loading)
+	var lt: Label = _loading.get_node("Text")
+	var where := "Hollow Creek"
+	if Settings.part2:
+		where = "Cinder Gap" if Story.map_of(int(campaign.get("chapter", Story.P2))) == "cinder" else "Big Laurel and the Deep Line"
+	lt.text = "Loading %s...\n\nBuilding the woods. The first time can take a minute." % where
 	_loading.visible = true
 
 

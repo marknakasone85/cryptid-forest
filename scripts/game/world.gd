@@ -51,11 +51,21 @@ var deep                                # the Deep Line under the mountain (scri
 var dark_k := 0.0                       # 0..1: how far the camera is down in the dark (the game sets it)
 var dark_floor := 0.01                  # the faint light left down there (Easy: a little more, the game sets it)
 var _pad_list: Array = []        # [Vector3, radius] keep-clear areas
+## Which valley this is: "hollow" (Hollow Creek) or "cinder" (Cinder Gap, Cryptid Forest 2 from its third chapter).
+## It comes from the chapter (Story.map_of), never stored on its own, so every computer builds the same one.
+var map := "hollow"
+const CINDER := preload("res://scripts/game/cinder.gd")   # Cinder Gap's places (preloaded: exports miss class names)
+var cinder                       # its builder, while that's the map
+var side_sign := 1.0             # which side of the track the station is on (Cinder Gap's track runs the other way)
 
 
-func build(seed_value: int) -> void:
+func build(seed_value: int, map_name: String = "hollow") -> void:
+	map = map_name
 	rng.seed = seed_value
 	terrain = Terrain.new(seed_value)
+	if map == "cinder":
+		_build_cinder()
+		return
 	_plan_layout()
 	terrain.compute()
 	_ground()
@@ -77,6 +87,24 @@ func build(seed_value: int) -> void:
 		deep = DEEP.new()
 		add_child(deep)
 		deep.build(self, tunnel_node)
+
+
+## Cinder Gap: the same ground, water, sky, trees and spots as Hollow Creek; its own places (scripts/game/cinder.gd).
+func _build_cinder() -> void:
+	terrain.set_profile("cinder")
+	side_sign = -1.0
+	cinder = CINDER.new()
+	cinder.plan(self)
+	terrain.compute()
+	_ground()
+	_water()
+	_grass()
+	_environment()
+	cinder.build(self)
+	_forest()
+	_scatter_spots()
+	_river_sounds()
+	cinder.build_deep(self)
 
 
 # ------------------------------------------------------------ layout
@@ -198,17 +226,38 @@ func _act2() -> void:
 
 
 func _build_track() -> void:
-	var v := Terrain.RAIL_V0 + 2.0
+	# Hollow Creek's line runs up the valley from the station to the big tunnel. Cinder Gap's runs the other way:
+	# from the Deep Line's tunnel (where Number 9 came in) down past the station, over the gorge, to the far tunnel.
+	var dv := 2.0 * side_sign
+	var v := (terrain.rv0 + 2.0) if side_sign > 0.0 else (terrain.rv1 - 2.0)
+	var v_end := (terrain.rv1 - 6.0) if side_sign > 0.0 else (terrain.rv0 + 6.0)
 	var s := 0.0
 	var prev := Vector3.INF
-	while v <= Terrain.RAIL_V1 - 6.0:
+	while (v <= v_end) if side_sign > 0.0 else (v >= v_end):
 		var p := terrain.rail_point(v)
 		if prev != Vector3.INF:
 			s += prev.distance_to(p)
 		track_pts.append(p)
 		track_s.append(s)
 		prev = p
-		v += 2.0
+		v += dv
+	if side_sign < 0.0:
+		# Cinder Gap: the line runs on back into the Deep Line's tunnel (where Number 9 comes from), straight,
+		# so the train can start its last stretch down the Deep Line in the dark
+		var back := track_pts[0] - track_pts[1]
+		back.y = 0.0
+		back = back.normalized()
+		var pre := PackedVector3Array()
+		for k in range(TRACK_BACK, 0, -1):
+			pre.append(track_pts[0] + back * 2.0 * k)
+		var all_pts := pre + track_pts
+		track_pts = all_pts
+		var ss := PackedFloat32Array()
+		for k in range(track_pts.size()):
+			ss.append(0.0 if k == 0 else ss[k - 1] + track_pts[k - 1].distance_to(track_pts[k]))
+		track_s = ss
+		s = track_s[track_s.size() - 1]
+		prev = track_pts[track_pts.size() - 1]
 	tunnel_s = s
 	var dir := track_pts[track_pts.size() - 1] - track_pts[track_pts.size() - 2]
 	dir.y = 0.0
@@ -216,15 +265,20 @@ func _build_track() -> void:
 	for k in range(1, 31):
 		track_pts.append(prev + dir * 2.0 * k)
 		track_s.append(s + 2.0 * k)
-	park_s = _s_at_v(96.0)
+	park_s = _s_at_v(96.0 if side_sign > 0.0 else terrain.station_v - 34.0)
 	if _P:
 		var rails := Node3D.new()
 		add_child(rails)
 		_P.rails(rails, track_pts)
 
 
+const TRACK_BACK := 40   # Cinder Gap: this many 2 m steps of track on back into the Deep Line's tunnel
+
+
 func _s_at_v(v: float) -> float:
-	return clampf((v - Terrain.RAIL_V0 - 2.0) / 2.0, 0.0, track_s.size() - 1.0) * (track_s[1] - track_s[0])
+	if side_sign > 0.0:
+		return clampf((v - terrain.rv0 - 2.0) / 2.0, 0.0, track_s.size() - 1.0) * (track_s[1] - track_s[0])
+	return track_s[clampi(int(roundf((terrain.rv1 - 2.0 - v) / 2.0)) + TRACK_BACK, 0, track_s.size() - 1)]
 
 
 ## Rail-top centre point at distance s along the track.
@@ -248,7 +302,7 @@ func track_dir(s: float) -> Vector3:
 ## (It used to point at the river, so the station house sat in the riverbank and in about one world
 ## in three its door was half buried: nobody could get in to talk to Earl.)
 func track_side(s: float) -> Vector3:
-	return track_dir(s).cross(Vector3.UP).normalized()
+	return track_dir(s).cross(Vector3.UP).normalized() * side_sign
 
 
 ## A node at p whose local -Z (front) points along dir.
@@ -384,13 +438,13 @@ func _build_station() -> void:
 	pp.y = ground
 	var plat := _prop_node(pp, -track_dir(mid_s))   # the prop puts the track at its local +X
 	if _P:
-		_P.station_platform(plat, 26.0)
+		_P.station_platform(plat, 26.0, "CINDER GAP" if map == "cinder" else "BIG LAUREL")
 	else:
 		_placeholder(plat, Vector3(4, 0.9, 26), Vector3(0, 0.45, 0), Color(0.3, 0.22, 0.15))
 	# the station house: a safe room with a bed, facing the tracks
 	var hp := mid + side * 12.5
 	var st := _add_building("house", hp, -side, 9.0, 6.5, 3.0,
-		{"sign": "BIG LAUREL", "door_x": 0.0, "front_windows": [-2.8, 2.8], "back_windows": [0.0], "porch": true,
+		{"sign": "CINDER GAP" if map == "cinder" else "BIG LAUREL", "door_x": 0.0, "front_windows": [-2.8, 2.8], "back_windows": [0.0], "porch": true,
 		"wall": Color(0.38, 0.3, 0.22), "roof": Color(0.22, 0.12, 0.1)})
 	var inside := st.to_global(Vector3(1.6, 0, -1.3))
 	_npc_place("station", inside, st.door_world())
@@ -571,13 +625,13 @@ func set_tender_fill(wood: float, coal: float) -> void:
 
 func _plan_act2() -> void:
 	terrain.plan_rail()
-	var sv := Terrain.RAIL_STATION_V
+	var sv := terrain.station_v
 	var yard_h := terrain.rail_bed_at(sv)
 	var yard := _uv(terrain.rail_u(sv) - 6.0, sv)
 	terrain.add_pad(yard, 24.0, 12.0, yard_h)
 	_pad_list.append([yard, 25.0])
 	locations["station"] = terrain.rail_point(sv)
-	locations["tunnel"] = terrain.rail_point(Terrain.RAIL_V1 - 6.0)
+	locations["tunnel"] = terrain.rail_point(terrain.rv1 - 6.0)
 	# the helicopter came down in a hollow on the east ridge
 	var wreck := _uv(125.0, 15.0)
 	wreck.y = terrain.add_pad(wreck, 9.0, 8.0)
@@ -601,6 +655,16 @@ func _plan_act2() -> void:
 	tipple.y = terrain.add_pad(tipple, 7.0, 7.0, mh)
 	locations["tipple"] = tipple
 	_pad_list.append([tipple, 8.0])
+
+
+## Cinder Gap: how burnt the woods are here, 0..1 (round the dead town and the mine, where the fire came up).
+func _cinder_burn(x: float, z: float) -> float:
+	var b := 0.0
+	for k: Array in [["company_town", 95.0], ["mine", 75.0]]:
+		if locations.has(k[0]):
+			var c: Vector3 = locations[k[0]]
+			b = maxf(b, 1.0 - smoothstep(float(k[1]) * 0.5, float(k[1]), Vector2(x - c.x, z - c.z).length()))
+	return b
 
 
 ## Gentle enough ground that you can walk up and stand there (no woodpiles on cliffs).
@@ -642,6 +706,17 @@ func _ground() -> void:
 	fn.fractal_octaves = 4
 	nt.noise = fn
 	mat.set_shader_parameter("detail", nt)
+	if map == "cinder":
+		# Cinder Gap's own ground: dry grey-gold grass, brown litter, pale limestone on every steep face (the
+		# gorge's walls, the sinkholes, the ridges), and burn scars round the dead town and the mine
+		mat.set_shader_parameter("grass_a", Color(0.17, 0.16, 0.09))
+		mat.set_shader_parameter("grass_b", Color(0.25, 0.21, 0.12))
+		mat.set_shader_parameter("litter", Color(0.24, 0.16, 0.09))
+		mat.set_shader_parameter("rock", Color(0.6, 0.58, 0.52))
+		var ct: Vector3 = locations.get("company_town", Vector3.ZERO)
+		var mn: Vector3 = locations.get("mine", Vector3.ZERO)
+		mat.set_shader_parameter("ash1", Vector4(ct.x, ct.z, 95.0, 0.0))
+		mat.set_shader_parameter("ash2", Vector4(mn.x, mn.z, 70.0, 0.0))
 	mi.material_override = mat
 	ground_mat = mat
 	add_child(mi)
@@ -935,6 +1010,12 @@ func set_time(hour: float, fog_amount: float) -> void:
 		_stormy(day, fog_amount, fog_c, zen, hor, lit)
 	if ground_mat:
 		ground_mat.set_shader_parameter("wet", wet)
+	if map == "cinder":
+		# Cinder Gap: smoke from the burning seam hangs over the valley, brown-grey by day
+		env.fog_light_color = env.fog_light_color.lerp(Color(0.44, 0.39, 0.33).lerp(Color(0.05, 0.045, 0.04), 1.0 - day), 0.5)
+		env.fog_density *= 1.4
+		env.volumetric_fog_density *= 1.3
+		env.adjustment_saturation *= 0.86
 	if night_vision:
 		# the goggles amplify what little light there is: the green screen tint comes from the HUD
 		env.ambient_light_color = Color(0.8, 0.85, 0.8)
@@ -944,7 +1025,7 @@ func set_time(hour: float, fog_amount: float) -> void:
 		env.fog_light_color = Color(0.06, 0.08, 0.06)
 	# down in the Deep Line: no sun, no moon, no sky, nearly no light at all but your own (the goggles help
 	# a little: there's hardly any light down there for them to amplify)
-	env.fog_height = 7.0 if dark_k < 0.5 else DEEP_Y - 30.0   # (the valley's low-lying fog would fill the tunnels)
+	env.fog_height = (7.0 + (Terrain.CINDER_LIFT if map == "cinder" else 0.0)) if dark_k < 0.5 else DEEP_Y - 30.0   # (the valley's low-lying fog would fill the tunnels)
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG if dark_k < 0.5 else Environment.REFLECTION_SOURCE_DISABLED
 	if dark_k > 0.0:
 		var k := dark_k
@@ -1501,14 +1582,17 @@ func _forest() -> void:
 				chunks[key] = {"trunk": [], "cone": [], "blob": [], "bush": [], "rock": [], "fern": []}
 			var ch: Dictionary = chunks[key]
 			var r := rng.randf_range(0.2, 0.4)
+			var burnt := map == "cinder" and rng.randf() < _cinder_burn(x, z)   # (Cinder Gap: the fire's scars)
 			if rng.randf() < 0.5:
 				# conifer: hemlock / pine
 				var h := rng.randf_range(9.0, 17.0)
 				ch["trunk"].append([Transform3D(Basis().scaled(Vector3(r, h * 0.85, r)), Vector3(x, y + h * 0.42, z)),
-					Color(0.2, 0.14, 0.1).lightened(rng.randf() * 0.1)])
+					Color(0.05, 0.045, 0.04) if burnt else Color(0.2, 0.14, 0.1).lightened(rng.randf() * 0.1)])
 				var g := Color(rng.randf_range(0.04, 0.07), rng.randf_range(0.11, 0.17), rng.randf_range(0.07, 0.1))
-				var size := rng.randf_range(0.8, 1.15)
-				for k in range(4):
+				if burnt:
+					g = Color(0.06, 0.055, 0.05)   # a burnt pine: a black spike with a few charred tufts
+				var size := rng.randf_range(0.8, 1.15) * (0.45 if burnt else 1.0)
+				for k in range(2 if burnt else 4):
 					var lh := h * 0.34
 					var rad := (2.5 - k * 0.5) * size
 					var by := y + h * (0.24 + k * 0.18)
@@ -1518,8 +1602,27 @@ func _forest() -> void:
 				var th := rng.randf_range(5.0, 8.5)
 				r *= 1.2
 				ch["trunk"].append([Transform3D(Basis().scaled(Vector3(r, th, r)), Vector3(x, y + th * 0.5, z)),
-					Color(0.24, 0.19, 0.15).lightened(rng.randf() * 0.1)])
+					Color(0.06, 0.05, 0.045) if burnt else Color(0.24, 0.19, 0.15).lightened(rng.randf() * 0.1)])
+				if map == "cinder" and (burnt or rng.randf() < 0.35):
+					# Cinder Gap is later in the fall: many trees already bare (and the burnt ones black): a few
+					# crooked limbs reaching up instead of a crown of leaves
+					var bark := Color(0.06, 0.05, 0.045) if burnt else Color(0.27, 0.24, 0.21)
+					for k in range(4):
+						var lean := Vector3(rng.randf_range(-0.7, 0.7), 1.0, rng.randf_range(-0.7, 0.7)).normalized()
+						var ll := rng.randf_range(2.2, 3.6)
+						var lb := Basis(Quaternion(Vector3.UP, lean)) * Basis.from_scale(Vector3(r * 0.4, ll, r * 0.4))
+						ch["trunk"].append([Transform3D(lb, Vector3(x, y + th * rng.randf_range(0.75, 1.0), z) + lean * ll * 0.5), bark])
+					var cs0 := CollisionShape3D.new()
+					var cy0 := CylinderShape3D.new()
+					cy0.radius = r
+					cy0.height = 6.0
+					cs0.shape = cy0
+					cs0.position = Vector3(x, y + 3.0, z)
+					tree_body.add_child(cs0)
+					continue
 				var leaf: Color = autumn[_pick(autumn_w)]
+				if map == "cinder":
+					leaf = leaf.lerp(Color(0.42, 0.26, 0.1), 0.55)   # (late fall: rust and brown, the green gone)
 				leaf = leaf.lightened(rng.randf_range(-0.05, 0.08))
 				var cr := rng.randf_range(2.3, 3.6)
 				for k in range(3):
@@ -1740,6 +1843,8 @@ func _scatter_spots() -> void:
 		var z := rng.randf_range(-half, half)
 		if not _clear(x, z, 1.0) or in_town(Vector3(x, 0, z), 10.0) or not _standable(x, z):
 			continue
+		if map == "cinder" and terrain.sample(x, z) < Terrain.CINDER_LIFT - 4.0:
+			continue   # (not down in the gorge or a sinkhole)
 		_add_spot("wood", Vector3(x, terrain.sample(x, z), z))
 		n += 1
 	for b in buildings:
@@ -1759,8 +1864,9 @@ func _scatter_spots() -> void:
 				break
 		if p != Vector3.INF:
 			_add_spot("scrap", p)
-	var c: Vector3 = locations["hiker_camp"]
-	_add_spot("journal", Vector3(c.x - 0.5, terrain.sample(c.x - 0.5, c.z + 1.6), c.z + 1.6))
+	if locations.has("hiker_camp"):
+		var c: Vector3 = locations["hiker_camp"]
+		_add_spot("journal", Vector3(c.x - 0.5, terrain.sample(c.x - 0.5, c.z + 1.6), c.z + 1.6))
 
 
 func _river_sounds() -> void:
@@ -1781,9 +1887,11 @@ static func is_deep(p: Vector3) -> bool:
 	return p.y < DEEP_TOP
 
 
-## The floor under `p`: the ground, or the Deep Line's floor down there.
+## The floor under `p`: the ground, or the floor down there (a cave's floors are at different heights).
 func ground_y(p: Vector3) -> float:
-	return DEEP_Y if is_deep(p) else terrain.sample(p.x, p.z)
+	if is_deep(p):
+		return deep.ground_y(p) if deep else DEEP_Y
+	return terrain.sample(p.x, p.z)
 
 
 func in_town(p: Vector3, margin: float = 0.0) -> bool:

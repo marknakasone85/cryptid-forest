@@ -553,7 +553,11 @@ func _in_lamp_room(p: Player) -> bool:
 
 ## A dancing light's target standing on the iron rails down in the Deep Line: it can't touch them.
 func _iron_safe(p: Player) -> bool:
-	return group == "swarm" and p != null and game.world.deep != null and game.world.deep.on_iron(p.global_position)
+	if group != "swarm" or p == null:
+		return false
+	if Settings.part2 and game.ride_on and (p.riding or p.net_ride):
+		return true   # (Cryptid Forest 2: the dancing lights can't touch anyone on the iron train)
+	return game.world.deep != null and game.world.deep.on_iron(p.global_position)
 
 
 ## Night prowlers walk to the edge of town toward the player they were sent after. Once that player
@@ -1033,7 +1037,8 @@ func _move(delta: float) -> void:
 		unstick_t -= delta
 		dest = unstick
 	else:
-		dest = game.world.route_around(global_position, goal)
+		dest = game.world.route_around(global_position, goal) if not (deep_born and game.world.deep) \
+			else game.world.deep.route(global_position, goal, float(cfg["radius"]) >= game.world.deep.BIG_R or float(cfg["height"]) > game.world.deep.BIG_H)
 	var to := dest - global_position
 	to.y = 0.0
 	var dir := Vector3.ZERO
@@ -1087,7 +1092,9 @@ func _move(delta: float) -> void:
 ## The floor under this creature: the Deep Line's for one born down there, the ground for everyone else (so
 ## one that somehow fell through the valley floor is put back on top, never into the tunnels).
 func _floor_y() -> float:
-	return World.DEEP_Y if deep_born else game.world.terrain.sample(global_position.x, global_position.z)
+	if deep_born:
+		return game.world.deep.ground_y(global_position) if game.world.deep else World.DEEP_Y   # (a cave's floors are at different heights)
+	return game.world.terrain.sample(global_position.x, global_position.z)
 
 
 func _avoid(dir: Vector3) -> Vector3:

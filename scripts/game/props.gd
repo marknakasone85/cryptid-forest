@@ -1398,7 +1398,7 @@ static func water_tower(parent: Node3D) -> Dictionary:
 ## A raised wooden platform `length` (along Z) x 4 m, 0.9 m high, centred on the origin. The track edge is
 ## local +X (x = 2.0): put the track centre line about 3.55 m out along +X. Steps lead down off the +Z end.
 ## Returns {top_y, edge_x, steps (foot of the steps), sign, lamp}.
-static func station_platform(parent: Node3D, length: float) -> Dictionary:
+static func station_platform(parent: Node3D, length: float, station: String = "BIG LAUREL") -> Dictionary:
 	var ln := maxf(length, 8.0)
 	var h := 0.9
 	var deck := Mats.wood(Color(0.31, 0.25, 0.18))
@@ -1446,8 +1446,8 @@ static func station_platform(parent: Node3D, length: float) -> Dictionary:
 	b.box(green, Vector3(0.07, 0.62, 3.7), Vector3(sgx, h + 2.15, 0))
 	b.box(edge, Vector3(0.09, 0.05, 3.8), Vector3(sgx, h + 2.48, 0))
 	b.box(edge, Vector3(0.09, 0.05, 3.8), Vector3(sgx, h + 1.82, 0))
-	var sign := _label(parent, "BIG LAUREL", Vector3(sgx + 0.04, h + 2.15, 0), 0.36, cream, Vector3(0, PI * 0.5, 0))
-	_label(parent, "BIG LAUREL", Vector3(sgx - 0.04, h + 2.15, 0), 0.36, cream, Vector3(0, -PI * 0.5, 0))
+	var sign := _label(parent, station, Vector3(sgx + 0.04, h + 2.15, 0), 0.36, cream, Vector3(0, PI * 0.5, 0))
+	_label(parent, station, Vector3(sgx - 0.04, h + 2.15, 0), 0.36, cream, Vector3(0, -PI * 0.5, 0))
 	# bench facing the track
 	var bz := -ln * 0.25
 	b.box(deck, Vector3(0.42, 0.05, 1.8), Vector3(-1.35, h + 0.45, bz))
@@ -1683,7 +1683,7 @@ static func heli_wreck(parent: Node3D) -> Dictionary:
 ## a dim lantern at the back, mine rails, an ore cart and a "BIG LAUREL COAL No.2" sign. The entrance faces
 ## +Z, the tunnel runs to z = -8 with its floor at y = 0. Rock wing walls angle out in front of the mouth.
 ## Returns {inside (floor near the back), stone (ground just outside for an offering stone), mouth, lantern}.
-static func mine_portal(parent: Node3D) -> Dictionary:
+static func mine_portal(parent: Node3D, sign_text: String = "BIG LAUREL COAL No.2") -> Dictionary:
 	var timber := Mats.wood(Color(0.27, 0.2, 0.13))
 	var old := Mats.wood(Color(0.19, 0.14, 0.1))
 	var sooty := Mats.wood(Color(0.085, 0.065, 0.05))   # inside: dark enough to read as unlit
@@ -1742,7 +1742,7 @@ static func mine_portal(parent: Node3D) -> Dictionary:
 	for s: float in [-1.0, 1.0]:
 		b.box(timber, Vector3(0.1, 0.6, 0.08), Vector3(s * 1.2, 3.25, 0.2))
 	b.box(sign_m, Vector3(3.3, 0.48, 0.06), Vector3(0, 3.3, 0.26), Vector3(-0.05, 0, 0.02))
-	_label(parent, "BIG LAUREL COAL No.2", Vector3(0, 3.3, 0.295), 0.21, Color(0.86, 0.82, 0.72), Vector3(-0.05, 0, 0.02))
+	_label(parent, sign_text, Vector3(0, 3.3, 0.295), 0.21, Color(0.86, 0.82, 0.72), Vector3(-0.05, 0, 0.02))
 	# rocky hood over the mouth and wing walls angled out in front of it
 	b.box(rock, Vector3(5.4, 1.4, 3.0), Vector3(0, 3.85, -1.55))
 	var wing := _extrude(PackedVector2Array([Vector2(0, 0), Vector2(3.8, 0), Vector2(3.8, 1.0), Vector2(0, 4.3)]), 0.35, -0.35)

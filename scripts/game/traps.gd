@@ -16,7 +16,7 @@ extends Node3D
 
 const MAX_EACH := 6            # traps one player can have set at once
 const CATCH_R := 0.5           # how close to the trap's middle a foot has to come (plus the creature's size)
-const NEVER := ["mothman", "fairy", "witch", "tailypo", "hidebehind"]
+const NEVER := ["mothman", "fairy", "witch", "tailypo", "hidebehind", "snallygaster"]   # (+ Cryptid Forest 2's flying boss)
 const LIGHT := 20.0            # anything lighter than this (hp in GameData.CREATURES) doesn't press the pan down
 ## How long a catch holds, by difficulty (the big ones, 300 hp and up, tear free sooner: x0.6)
 const HOLD := {"easy": 8.0, "normal": 6.0, "hard": 4.5}
