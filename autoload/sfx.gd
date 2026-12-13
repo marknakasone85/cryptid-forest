@@ -37,6 +37,7 @@ func _ready() -> void:
 		"whistle": [_whistle, false], "knock": [_knock, false],
 		"rain": [_rain, true], "rain_roof": [_rain_roof, true], "thunder": [_thunder.bind(5.5, 0.0), false], "thunder_near": [_thunder.bind(4.5, 1.0), false],
 	}
+	gens.merge(_trap_gens())   # steel traps (the section at the end)
 	for key in gens:
 		var path := "%s/%s.res" % [dir, key]
 		var s: AudioStreamWAV = null
@@ -891,4 +892,68 @@ func _thunder(dur: float, crack: float) -> PackedFloat32Array:
 			var ce := exp(-t * 6.0) * smoothstep(0.0, 0.005, t)
 			v += crack * (c * 0.9 + a * 6.0) * ce
 		o[i] = tanh(v * 1.5)
+	return o
+
+
+# ------------------------------------------------------------ steel traps (scripts/game/traps.gd)
+func _trap_gens() -> Dictionary:
+	return {"trap_snap": [_trap_snap, false], "trap_set": [_trap_set, false], "chain": [_chain, false]}
+
+
+## The jaws slamming shut: a hard double strike (one jaw a hair after the other), the ring of the steel
+## (out-of-tune partials, like a struck bar), and a thud through the ground.
+func _trap_snap() -> PackedFloat32Array:
+	var o := _buf(0.9)
+	var parts := [[1270.0, 9.0, 0.5], [2110.0, 12.0, 0.4], [3330.0, 16.0, 0.3], [4890.0, 22.0, 0.22], [690.0, 7.0, 0.3]]
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := 0.0
+		for t0 in [0.0, 0.013]:
+			var d: float = t - float(t0)
+			if d < 0.0:
+				continue
+			v += _nz() * exp(-d * 260.0) * 1.2   # the hit
+			for pr in parts:
+				v += sin(TAU * float(pr[0]) * d) * exp(-d * float(pr[1])) * float(pr[2])
+		v += sin(TAU * 85.0 * t) * exp(-t * 22.0) * 0.9   # the thud
+		o[i] = tanh(v * 1.4)
+	return o
+
+
+## Setting it: the springs creak down under a boot, then the pan's latch clicks.
+func _trap_set() -> PackedFloat32Array:
+	var o := _buf(0.75)
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := 0.0
+		if t < 0.45:
+			a += (_nz() - a) * 0.3
+			var grain := 0.5 + 0.5 * absf(sin(TAU * 38.0 * t + sin(t * 25.0)))
+			v += a * sin(PI * t / 0.45) * grain * 0.7
+			v += sin(TAU * (420.0 + 160.0 * t) * t) * sin(PI * t / 0.45) * 0.12
+		var d := t - 0.52
+		if d >= 0.0:
+			v += (sin(TAU * 2600.0 * d) + 0.6 * sin(TAU * 4100.0 * d)) * exp(-d * 70.0) + _nz() * exp(-d * 160.0) * 0.6
+		o[i] = v
+	return o
+
+
+## A caught leg pulling: the chain clinks and drags.
+func _chain() -> PackedFloat32Array:
+	var o := _buf(0.6)
+	var hits: Array = []
+	for k in range(7):
+		hits.append([randf() * 0.42, randf_range(2900.0, 5200.0), randf_range(0.4, 1.0)])
+	var a := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		a += (_nz() - a) * 0.5
+		var v := a * 0.12 * sin(PI * minf(t / 0.5, 1.0))   # the drag
+		for h in hits:
+			var d: float = t - float(h[0])
+			if d >= 0.0 and d < 0.1:
+				var f: float = h[1]
+				v += (sin(TAU * f * d) + 0.5 * sin(TAU * f * 1.47 * d)) * exp(-d * 60.0) * float(h[2])
+		o[i] = v
 	return o

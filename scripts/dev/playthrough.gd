@@ -2724,6 +2724,7 @@ func _features() -> void:
 	await _witch_quest()
 	await _tailypo_check()
 	await _grafton_check()
+	await _trap_check()
 	await _bodies_stay()
 	await _climb_tower()
 	await _rest_by_fire()
@@ -2826,6 +2827,7 @@ func _follow() -> void:
 	var dark_ok := false
 	var chalk_seen := false
 	var deep_told := false
+	var trap_told := false
 	while true:
 		await _wait(1.0)
 		# the Deep Line (the host's --pt-deep): dark for us too, and the host's chalk arrow shows here
@@ -2849,6 +2851,13 @@ func _follow() -> void:
 			_check(saw_bandage, "follower saw Granny Nell's bandage where the host's silver bullet hit the witch")
 			_check(nell.visible and nell.bandage_region == "", "follower sees Granny Nell free and well in town")
 			_say("RESULT %d/%d passed" % [passed, passed + failed.size()])
+		# the host's robot tests a steel trap on a bear: the trap shows here too, and snaps shut here too
+		if not trap_told:
+			for tid in game.traps.traps:
+				if int(game.traps.traps[tid]["held"]) >= 0:
+					trap_told = true
+					_check(not bool(game.traps.traps[tid]["armed"]), "follower sees the host's steel trap snap shut on a bear")
+					_say("RESULT %d/%d passed" % [passed, passed + failed.size()])
 		if hud._open == "dialogue":
 			hud.close_all()
 		rode = rode or me.riding
@@ -2866,6 +2875,125 @@ func _follow() -> void:
 		var host: Player = game.players.get(1)
 		if host and not me.riding and not host.riding and host.global_position.distance_to(me.global_position) > 4.0:
 			await _walk_to(host.global_position + Vector3(1.2, 0, 0.8))
+
+
+## Steel traps: buy one at Hank's, press Y and it's set on the ground in front of you, walking over it
+## yourself does nothing, it's kept in the save, a bear that steps on it is caught (SNAP: hurt, and can't
+## walk for a few seconds, then it tears free), a squirrel is killed outright, and looking at it and tapping
+## E puts it back in your pack.
+func _trap_check() -> void:
+	await _park_friends(true)
+	for c0 in game.creatures.keys():
+		game.remove_creature(c0)
+	game._t_spawn = 99999.0   # no other monsters during the check
+	var back := me.global_position
+	Profile.money += 60
+	var n0 := Profile.count("trap")
+	var bought := await _buy_at("hank", "Steel trap", 1)
+	_check(bought == 1 and Profile.count("trap") == n0 + 1, "bought a steel trap at Hank's")
+	var recipe := false
+	for r in GameData.RECIPES:
+		recipe = recipe or (str(r["id"]) == "trap" and (r["needs"] as Dictionary).has("scrap"))
+	_check(recipe, "the workbench can make a steel trap from scrap metal")
+	var wild := _woods_spot()
+	if wild != Vector3.INF:
+		await _walk_to(wild)
+	await _wait(0.6)
+	_check(str(hud.hint_label.text).contains("Y trap"), "the key hints show Y for the trap while you have one")
+	# set it: face some open ground and press Y
+	var tid := await _set_a_trap()
+	_check(tid >= 0 and Profile.count("trap") == n0, "press Y and a trap is set in front of you (one fewer in your pack)")
+	if tid < 0:
+		game._t_spawn = 2.5
+		await _walk_to(back)
+		await _park_friends(false)
+		return
+	var tr: Dictionary = game.traps.traps[tid]
+	var tp: Vector3 = tr["pos"]
+	var gap := Vector2(tp.x - me.global_position.x, tp.z - me.global_position.z).length()
+	_check(bool(tr["armed"]) and gap > 0.4 and gap < 1.7 and absf(tp.y - game.world.ground_y(tp)) < 0.35,
+		"it lies open on the ground a step in front of you (%.1f m)" % gap)
+	# people never set it off
+	await _walk_to(tp)
+	await _wait(1.0)
+	_check(bool(tr["armed"]), "walking right over the trap doesn't set it off (people are never caught)")
+	_check((game.snapshot()["traps"] as Array).size() == game.traps.traps.size(), "set traps are kept in the save")
+	# a bear steps on it
+	var away := _clear_spot(10.0)
+	await _walk_to(away)
+	var bear: Creature = game.spawn_creature("bear", tp + Vector3(3.0, 0.0, 0.0))
+	await _wait(0.3)
+	if bear == null:
+		_check(false, "spawned a bear for the trap")
+	else:
+		bear.global_position = tp + Vector3.UP * 0.1
+		bear.prev_pos = bear.global_position
+		var hp0 := bear.hp
+		await _wait(0.5)
+		_check(not bool(tr["armed"]) and int(tr["held"]) == bear.cid and bear.trapped_t > 0.0 and bear.hp < hp0,
+			"a bear that steps on it is caught: SNAP, it's hurt (%.0f of %.0f)" % [bear.hp, hp0])
+		var p0 := bear.global_position
+		await _wait(1.5)
+		var moved := Vector2(bear.global_position.x - p0.x, bear.global_position.z - p0.z).length()
+		_check(moved < 0.3, "caught, it can't walk (moved %.2f m)" % moved)
+		var on_map := false
+		for mp in game.traps.map_points():
+			on_map = on_map or bool(mp[1])
+		_check(on_map, "the map shows the trap, red while something is caught in it")
+		var waited := 2.0
+		while bear.trapped_t > 0.0 and waited < 14.0:
+			await _wait(0.2)
+			waited += 0.2
+		await _wait(0.4)
+		var hold: float = float(game.traps.HOLD[game.diff_id]) * 0.6
+		_check(int(tr["held"]) == -1 and waited < hold + 1.5, "after a few seconds it tears free (%.1f s, %.1f s on this difficulty)" % [waited, hold])
+		game.remove_creature(bear.cid)
+	# pick it up: look at it and tap E
+	await _walk_to(tp + (away - tp).normalized() * 1.6)
+	_look_at(tp)
+	await _wait(0.4)
+	_check(str(me.interact_text).contains("Pick up the steel trap"), "look at the trap and E offers to pick it up ('%s')" % me.interact_text)
+	await _press("interact")
+	await _wait(0.6)
+	_check(not game.traps.traps.has(tid) and Profile.count("trap") == n0 + 1, "tap E and it's back in your pack")
+	# set it again: a squirrel that runs onto it is dinner
+	var tid2 := await _set_a_trap()
+	if tid2 >= 0:
+		var tp2: Vector3 = game.traps.traps[tid2]["pos"]
+		await _walk_to(_clear_spot(8.0))
+		var sq: Creature = game.spawn_creature("squirrel", tp2 + Vector3(2.0, 0.0, 0.0))
+		await _wait(0.3)
+		if sq:
+			sq.global_position = tp2 + Vector3.UP * 0.1
+			await _wait(0.6)
+			_check(sq.state == Creature.DEAD, "a squirrel that steps on it is killed (a body to skin)")
+			game.remove_creature(sq.cid)
+		await _walk_to(tp2 + Vector3(1.2, 0.0, 0.0))
+		game.traps.request_take(tid2)
+		await _wait(0.5)
+	_check(Profile.count("trap") == n0 + 1 and game.traps.traps.is_empty(), "all the traps are picked up again")
+	Profile.take_item("trap", Profile.count("trap") - n0)
+	for c3 in game.creatures.keys():
+		game.remove_creature(c3)
+	game._t_spawn = 2.5
+	await _walk_to(back)
+	await _park_friends(false)
+
+
+## Turns to face open ground and presses Y. Returns the new trap's id (-1 if none was set).
+func _set_a_trap() -> int:
+	for k in range(8):
+		me.yaw = float(k) / 8.0 * TAU
+		if game.traps.spot_ahead(me) != Vector3.INF:
+			break
+	me.pitch = -0.35
+	var had: Array = game.traps.traps.keys()
+	await _press("set_trap")
+	await _wait(0.6)
+	for id in game.traps.traps:
+		if not had.has(id):
+			return int(id)
+	return -1
 
 
 ## Drops the player on spot after spot round the parked train and checks they can walk away from each one
@@ -3442,6 +3570,8 @@ func _run() -> void:
 		if Settings.arg("stuck-bump", "1") != "0":
 			var bumps := await _bump_scan("running into the train")
 			_check(bumps.is_empty(), "running and jumping into the parked train never traps you (%d traps)" % bumps.size())
+	elif Settings.has_arg("pt-trap"):   # --pt-trap: only the steel trap checks (quick)
+		await _trap_check()
 	elif Settings.has_arg("pt-deep"):   # --pt-deep: only the Deep Line (the Part 2 preview)
 		await _deep_check()
 	elif Settings.has_arg("pt-bridge"):   # --pt-bridge: only walk over the footbridge (quick)

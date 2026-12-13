@@ -143,6 +143,7 @@ var _rear_a := 0.0    # how far the white doe has risen on her back legs (radian
 var river_v := INF    # the Grafton Monster: the stretch of river it keeps to (its distance along the valley)
 var heard_t := -100.0 # the Grafton Monster: game.now when it last heard someone (it can't see)
 var _gf_charged := -100.0   # when it last started a charge
+var trapped_t := 0.0        # host: caught in a steel trap for this long (scripts/game/traps.gd): it can't walk
 var deep_born := false      # spawned down in the Deep Line (set by Game._spawn_c): only these use its floor and rules
 
 
@@ -720,7 +721,7 @@ func _roam() -> void:
 		return
 	var d := p.global_position.distance_to(global_position)
 	# The wendigo relocates unseen to somewhere behind whoever it is hunting.
-	if type == "wendigo" and d > 70.0 and relocate_cd <= 0.0:
+	if type == "wendigo" and d > 70.0 and relocate_cd <= 0.0 and trapped_t <= 0.0:
 		relocate_cd = 40.0
 		var behind := p.global_position - p.look_dir() * 38.0
 		var rp := game.world.random_point(behind, 0.0, 8.0)
@@ -885,6 +886,8 @@ func _harass_tick(delta: float) -> void:
 	if harass.is_empty():
 		_set_state(WANDER, 4.0)
 		return
+	if trapped_t > 0.0:   # caught in a steel trap on the way to the cabin: no peeking, scratching or roof
+		return
 	var b: Building = harass["b"]
 	var spot: Dictionary = harass["spot"]
 	harass["t"] = float(harass["t"]) + delta
@@ -1006,6 +1009,12 @@ func _reach_dist(p: Vector3) -> float:
 
 
 func _move(delta: float) -> void:
+	if trapped_t > 0.0:   # a leg in a steel trap: it can turn and swing at you, but not walk
+		trapped_t -= delta
+		velocity = Vector3(0.0, 0.0 if is_on_floor() else velocity.y - GRAVITY * delta, 0.0)
+		move_and_slide()
+		_face(delta, Vector3.ZERO)
+		return
 	if _hb_frozen:   # the Hidebehind can't move (or turn) while anyone is looking at it (it still drops to the ground)
 		velocity = Vector3(0.0, 0.0 if is_on_floor() else velocity.y - GRAVITY * delta, 0.0)
 		move_and_slide()

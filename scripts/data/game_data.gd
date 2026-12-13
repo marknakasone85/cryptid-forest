@@ -128,6 +128,8 @@ const ITEMS := {
 	"witch_skin": {"name": "The witch's white doe skin", "sell": 0, "quest": true},
 	"tailypo_tail": {"name": "The Tailypo's long tail", "sell": 0, "quest": true},
 	"claw_hidebehind": {"name": "Hidebehind's twig finger", "sell": 55, "trophy": true},
+	"trap": {"name": "Steel trap", "sell": 8, "use": "trap",
+		"desc": "Press Y to set it on the ground in front of you. A monster that steps on it is stuck for a few seconds. Look at it and tap E to pick it up."},
 	# the Deep Line (Part 2 preview)
 	"pelt_bladenboro": {"name": "Black cat pelt (the Beast of Bladenboro)", "sell": 90, "trophy": true},
 	"headlamp": {"name": "Miner's headlamp", "sell": 0,
@@ -151,7 +153,7 @@ const SHOPS := {
 			["medkit", 1, 40], ["flare", 2, 18], ["cloth", 2, 6], ["lamp_oil", 1, 14], ["wood", 3, 6], ["arrows", 6, 12]],
 		"weapons": ["hatchet", "bow"], "armor": []},
 	"gun_store": {"name": "Pruitt Guns & Tackle", "buys_all": false,
-		"buy": [["ammo_357", 12, 18], ["ammo_12ga", 8, 22], ["ammo_3006", 10, 32], ["ammo_silver", 4, 30], ["arrows", 6, 12], ["molotov", 2, 30], ["scrap", 2, 8]],
+		"buy": [["ammo_357", 12, 18], ["ammo_12ga", 8, 22], ["ammo_3006", 10, 32], ["ammo_silver", 4, 30], ["arrows", 6, 12], ["molotov", 2, 30], ["scrap", 2, 8], ["trap", 1, 25]],
 		"weapons": ["revolver", "shotgun", "rifle", "derringer"], "gear": ["goggles"], "armor": ["duster", "kevlar"]},
 }
 
@@ -166,6 +168,7 @@ const RECIPES := [
 	{"id": "flare", "name": "Flare", "needs": {"lamp_oil": 1, "cloth": 1}, "gives": {"flare": 2}},
 	{"id": "molotov", "name": "Molotov cocktail", "needs": {"lamp_oil": 1, "cloth": 1}, "gives": {"molotov": 1}},
 	{"id": "silver", "name": "Melt a silver dollar into bullets", "needs": {"silver_coin": 1}, "gives": {"ammo_silver": 3}},
+	{"id": "trap", "name": "Steel trap", "needs": {"scrap": 2}, "gives": {"trap": 1}},
 ]
 
 # ---------------------------------------------------------------- skills

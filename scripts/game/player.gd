@@ -388,6 +388,8 @@ func use_item(id: String) -> void:
 				thirst = minf(100.0, thirst + float(info.get("water", 0.0)))
 				Sfx.play("drink")
 				game.hud.message("Ahh, water.")
+		"trap":
+			game.traps.try_set(self)   # (Set in the pack: in front of you, like Y)
 	_send_status()
 	Profile.save_profile()
 
@@ -581,6 +583,8 @@ func _local_physics(delta: float) -> void:
 			_quick_heal()
 		if Input.is_action_just_pressed("chalk") and game.world.deep:
 			game.world.deep.draw_chalk(self)
+		if not climbing and Input.is_action_just_pressed("set_trap"):
+			game.traps.try_set(self)
 		for i in range(GameData.WEAPON_ORDER.size()):
 			if Input.is_action_just_pressed("slot_%d" % (i + 1)):
 				equip_slot(i)
@@ -1228,6 +1232,11 @@ func _scan() -> void:
 		if c.state == Creature.DEAD and not c.harvested and c.global_position.distance_to(pos) < 2.8:
 			_set_target({"key": "c%d" % cid, "kind": "harvest", "id": cid, "hold": _hold(1.5)}, "Press E  Skin and butcher the %s ($%d at Mae's)" % [str(c.cfg["name"]).to_lower(), c.loot_worth()])
 			return
+	# a steel trap you're looking at (it wins over the cabin door it guards)
+	var tt: Dictionary = game.traps.interact_at(pos, eye_pos(), look, true)
+	if not tt.is_empty():
+		_set_target(tt, str(tt["text"]))
+		return
 	# the water tower's ladder: E at the foot climbs up, E on the deck by the opening climbs down
 	if not climbing:
 		for lad in game.world.ladders:
@@ -1309,6 +1318,11 @@ func _scan() -> void:
 		if bl.near_door(pos + Vector3.UP, 2.0):
 			_set_target({"key": "d%d" % bl.bid, "kind": "door", "id": bl.bid}, "E  %s the door" % ("Close" if bl.door_open else "Open"))
 			return
+	# a steel trap right at your feet, even if you aren't looking at it
+	var tf: Dictionary = game.traps.interact_at(pos, eye_pos(), look, false)
+	if not tf.is_empty():
+		_set_target(tf, str(tf["text"]))
+		return
 	if game.survival_on and game.world.near_water(pos):
 		_set_target({"key": "water", "kind": "drink", "hold": _hold(0.6)}, "Press E  Drink from the creek")
 
@@ -1323,6 +1337,7 @@ func _do_interact() -> void:
 		"spot": game.request_spot(int(target["id"]))
 		"story": game.use_point(str(target["id"]))
 		"tailypo": game.request_give_tail(int(target["id"]))
+		"trap": game.traps.request_take(int(target["id"]))
 		"deep": game.world.deep.use(str(target["what"]))
 		"beacon":
 			if game.diff_id == "easy" or Profile.take_item("lamp_oil", 1):

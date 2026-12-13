@@ -1129,7 +1129,7 @@ func _build_inventory() -> void:
 	key.add_child(_label("KEY", 20, ACCENT, false))
 	for line: Array in [["You (the arrow points the way you face)", Color(1, 1, 1), "arrow"], ["Your friends", Color(0.45, 0.75, 1.0), "dot"],
 			["NEXT: where to go, and how far", Color(1.0, 0.82, 0.25), "dot"], ["A body to skin (money at Mae's)", Color(1.0, 0.82, 0.25), "dot"],
-			["Signal fire (orange once it's lit)", Color(1.0, 0.55, 0.15), "dot"], ["Cabin with a bed (rest here)", Color(0.62, 0.4, 0.24), "box"],
+			["Signal fire (orange once it's lit)", Color(1.0, 0.55, 0.15), "dot"], ["Your steel traps (red: something's caught)", Color(0.8, 0.84, 0.9), "dot"], ["Cabin with a bed (rest here)", Color(0.62, 0.4, 0.24), "box"],
 			["Other building", Color(0.45, 0.3, 0.2), "box"], ["Railway", Color(0.55, 0.5, 0.45), "line"], ["Road", Color(0.78, 0.68, 0.48), "line"],
 			["River", Color(0.22, 0.42, 0.6), "line"]]:
 		var row := _hbox(10)
@@ -1187,7 +1187,7 @@ func _build_pause() -> void:
 	for line in [["W A S D", "Move"], ["Mouse", "Look"], ["Shift", "Sprint"], ["C", "Crouch / sneak (hide in bushes)"],
 			["Space", "Jump"], ["Left click", "Shoot / swing (hold for bow)"], ["Right click / Q", "Aim (the rifle: its scope). Click again to stop"],
 			["R", "Reload"], ["1-9, wheel", "Switch weapon (its number is under its picture, top right)"], ["F", "Flashlight"], ["N", "Night-vision goggles"], ["E", "Talk, open, search, skin, drink, revive"],
-			["G", "Throw flare"], ["V", "Throw molotov"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["X", "Chalk arrow (in the Deep Line)"], ["Tab", "Pack, gear, skills, weapon guide"], ["M", "Map"], ["Esc", "This menu"]]:
+			["G", "Throw flare"], ["V", "Throw molotov"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["X", "Chalk arrow (in the Deep Line)"], ["Y", "Set a steel trap (E picks it up)"], ["Tab", "Pack, gear, skills, weapon guide"], ["M", "Map"], ["Esc", "This menu"]]:
 		var row := _hbox(10)
 		var k := _label(str(line[0]), 15, ACCENT, false)
 		k.custom_minimum_size = Vector2(110, 0)
@@ -1675,7 +1675,7 @@ func _update_slow(p) -> void:
 		status_label.text = ""
 	flare_label.text = "Flares: %d   Molotovs: %d" % [Profile.count("flare"), Profile.count("molotov")]
 	var sp := Profile.skill_points()
-	hint_label.text = "F light   " + ("N goggles   " if Profile.count("goggles") > 0 else "") + "G flare   V molotov   T rock   H heal   " + ("X chalk   " if Profile.count("chalk") > 0 else "") + "TAB pack" + ("   (TAB: you have a skill point!)" if sp > 0 else "")
+	hint_label.text = "F light   " + ("N goggles   " if Profile.count("goggles") > 0 else "") + "G flare   V molotov   T rock   H heal   " + ("X chalk   " if Profile.count("chalk") > 0 else "") + ("Y trap   " if Profile.count("trap") > 0 else "") + "TAB pack" + ("   (TAB: you have a skill point!)" if sp > 0 else "")
 	hint_label.add_theme_color_override("font_color", ACCENT if sp > 0 else DIM)
 
 
@@ -2362,6 +2362,8 @@ func _rebuild_inventory() -> void:
 					verb = "Drink"
 				"heal":
 					verb = "Heal"
+				"trap":
+					verb = "Set"
 			row.add_child(_button(verb, _use_item.bind(id), true, 80))
 		inv_items.add_child(row)
 	if not any:

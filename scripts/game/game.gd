@@ -62,6 +62,8 @@ var _scare_cd := 0.0
 var fire: FireSystem
 const WEATHER := preload("res://scripts/game/weather.gd")   # preloaded: exported builds can miss class names
 var weather                   # stormy nights: rain, lightning and thunder (scripts/game/weather.gd)
+const TRAPS := preload("res://scripts/game/traps.gd")
+var traps                     # steel traps the players set (scripts/game/traps.gd)
 var _whisper_cd := {}         # peer id -> seconds until the trees may call their name again
 var _t_whisper := 5.0
 var _fog_warned := false
@@ -140,6 +142,12 @@ func _ready() -> void:
 	weather = WEATHER.new()
 	add_child(weather)
 	weather.setup(self)
+	traps = TRAPS.new()
+	traps.name = "Traps"
+	add_child(traps)
+	traps.setup(self)
+	if multiplayer.is_server():
+		traps.restore(c.get("traps", []))
 	var lit: Array = c.get("beacons", [])
 	for i in range(mini(lit.size(), world.beacons.size())):
 		if bool(lit[i]):
@@ -304,6 +312,7 @@ func _mark_loaded(id: int) -> void:
 	_world_state.rpc_id(id, state)
 	if world.deep:
 		world.deep.send_chalk(id)   # a friend who joins late sees the chalk arrows too
+	traps.send_to(id)
 	for cid in creatures:
 		var cr: Creature = creatures[cid]
 		_spawn_c.rpc_id(id, cid, cr.type, cr.global_position, cr.max_hp / float(cr.cfg["hp"]))
@@ -392,7 +401,7 @@ func _later(t: float, cb: Callable) -> void:
 func snapshot() -> Dictionary:
 	return {"seed": campaign_seed, "day": day, "hour": hour, "chapter": chapter, "progress": progress,
 		"flags": flags, "beacons": _beacon_states(), "difficulty": diff_id,
-		"best": maxi(best_chapter, chapter), "replay": replay}.merged({"start_at": start_at, "part": 2} if start_at != "" and (replay or Settings.part2) else {})
+		"best": maxi(best_chapter, chapter), "replay": replay, "traps": traps.states()}.merged({"start_at": start_at, "part": 2} if start_at != "" and (replay or Settings.part2) else {})
 
 
 func save_campaign() -> void:

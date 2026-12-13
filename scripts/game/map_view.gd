@@ -142,6 +142,11 @@ func _draw() -> void:
 			var cp := _px(c.global_position)
 			draw_circle(cp, 4.0, Color(0, 0, 0, 0.7))
 			draw_circle(cp, 3.0, GOLD)
+	# steel traps: a small steel ring (red while something is caught in it)
+	for tp in game.traps.map_points():
+		var trp := _px(tp[0])
+		draw_circle(trp, 4.0, Color(0, 0, 0, 0.7))
+		draw_arc(trp, 3.0, 0.0, TAU, 12, Color(0.95, 0.3, 0.25) if tp[1] else Color(0.8, 0.84, 0.9), 1.6)
 	var t := Time.get_ticks_msec() / 1000.0
 	# Granny Nell's cabin, once you know where she lives, and the side quest's purple dot
 	if game.flags.has("nell_clue") and w.locations.has("nell_cabin"):

@@ -131,6 +131,7 @@ func _setup_inputs() -> void:
 	_add_key("slot_9", [KEY_9])
 	_add_key("quick_heal", [KEY_H])
 	_add_key("chalk", [KEY_X])
+	_add_key("set_trap", [KEY_Y])
 	_add_key("pause", [KEY_ESCAPE])
 	_add_mouse("fire", MOUSE_BUTTON_LEFT)
 	_add_mouse("aim", MOUSE_BUTTON_RIGHT)
