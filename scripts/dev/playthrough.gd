@@ -1497,7 +1497,7 @@ func _tailypo_check() -> void:
 		await _wait(0.1)
 	_check(game._chant_at > 0.0 and float(c2.cfg["damage"]) == 0.0, "it cries \"Tailypo, tailypo, all I want's my tailypo\", and never bites")
 	# out in the open, 9 m from the door: it creeps right up, and a flashlight doesn't scare it off
-	await _walk_to(dw + out_dir * 9.0 + out_dir.cross(Vector3.UP) * 3.0)
+	await _walk_to(_gnd(dw + out_dir * 9.0 + out_dir.cross(Vector3.UP) * 3.0))   # (on the ground: the door is lower than the hillside here)
 	if not me.flashlight_on:
 		await _press("flashlight")
 	var close := false
@@ -1513,7 +1513,12 @@ func _tailypo_check() -> void:
 		if gap < 2.8:
 			close = true
 			break
+		if Settings.has_arg("pt-trace") and i % 10 == 0:
+			_say("  tailypo t=%.0f %s state %d floor %s harass %s" % [i * 0.1, str(c2.global_position.snapped(Vector3.ONE * 0.1)), c2.state, c2.is_on_floor(), str(c2.harass.get("phase", "-"))])
 	_check(close and not fled and me.flashlight_on, "outside it creeps right up to you, and your flashlight doesn't scare it off (%.1f m from the nearest of you)" % gap)
+	if not close:   # (where it went: a robot run once lost a Tailypo 7 km down)
+		_say("  (the Tailypo is at %s, state %d, on the floor %s, ground %.1f; you at %s)" % [str(c2.global_position.snapped(Vector3.ONE * 0.1)),
+			c2.state, c2.is_on_floor(), game.world.ground_y(c2.global_position), str(me.global_position.snapped(Vector3.ONE * 0.1))])
 	# walk up to it, the way a kid would
 	var up := c2.global_position + (me.global_position - c2.global_position).normalized() * 1.6
 	up.y = game.world.terrain.sample(up.x, up.z)
