@@ -3717,13 +3717,17 @@ func _deep_check() -> void:
 		wisps.append(game.spawn_creature("fairy", cav + Vector3(cos(a) * 6.0, 0.0, sin(a) * 6.0)))
 	godmode = false
 	me.hp = me.max_hp
+	me.last_hurt = ""
 	var closest := INF
+	var hit_by := ""   # a blow from something (not hunger, cold or a stumble) while the lights circled
 	for i in range(100):
 		await _wait(0.1)
 		for w in wisps:
 			if is_instance_valid(w):
 				closest = minf(closest, dp.iron_dist((w as Creature).global_position))
-	_check(me.hp >= me.max_hp - 0.01 and closest >= 1.5, "standing on the iron rails, the dancing lights can't touch you (hp %.0f, nearest %.1f m from the iron)" % [me.hp, closest])
+		if me.last_hurt.begins_with("hit") and hit_by == "":
+			hit_by = me.last_hurt
+	_check(hit_by == "" and closest >= 1.5, "standing on the iron rails, the dancing lights can't touch you (hp %.0f, nearest %.1f m from the iron%s)" % [me.hp, closest, ", last hurt: " + me.last_hurt if me.last_hurt != "" else ""])
 	await _walk_to(cav + Vector3(-9.0, 0.0, 2.0))
 	var hurt := false
 	for i in range(250):

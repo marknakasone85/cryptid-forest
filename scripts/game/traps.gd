@@ -216,7 +216,7 @@ func interact_at(pos: Vector3, eye: Vector3, look: Vector3, looking: bool) -> Di
 	if int(tr["held"]) >= 0:
 		return {"key": "trapheld", "kind": "none", "text": "Something is caught in this trap! Stand back."}
 	return {"key": "trap%d" % best, "kind": "trap", "id": best,
-		"text": "E  Pick up the steel trap" + ("" if tr["armed"] else " (it's sprung: press Y to set it again)")}
+		"text": "E  Pick up the steel trap" + ("" if tr["armed"] else " (it snapped shut: pick it up, then press Y to set it again)")}
 
 
 func _in_sight(eye: Vector3, tp: Vector3) -> bool:

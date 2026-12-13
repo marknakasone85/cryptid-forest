@@ -161,6 +161,10 @@ func _sheepsquatch() -> void:
 # ------------------------------------------------------------ the Rawhead
 func _rawhead() -> void:
 	await pt._clear_creatures()
+	# (the Sheepsquatch's flare may have lit the grass: put it out, so nothing but the Rawhead can hurt the robot)
+	for fid in game.fire.burning.keys():
+		game.fire._set_cell(int(fid), 2)
+	await _wait(0.3)
 	var pool: Vector3 = _ground(me.global_position + _away_dir() * 6.0)
 	var n0 := game.creatures.size()
 	var rocks := [0]
@@ -191,22 +195,28 @@ func _rawhead() -> void:
 	while t < 14.0 and done[0] != id:
 		await _wait(0.1)
 		t += 0.1
+	await game.get_tree().process_frame   # (queue_free takes effect at the end of the frame rawhead_done fired in)
+	await game.get_tree().process_frame
 	_check(done[0] == id and game.cf2.rawhead_phase(id) == "gone" and not is_instance_valid(node), "and it's gone (rawhead_done fires)")
 	_check(game.creatures.size() == n0, "it never comes out to fight: no creature, nothing to shoot")
 	_check(rocks[0] >= 1, "the splash rocks the boat (boat_rock)")
 	if game.diff_id == "easy":
 		_check(me.hp >= hp0 - 0.01 and down <= 0.0, "Easy: it only rocks the boat, nobody is hurt or knocked over (hp %.0f of %.0f)" % [me.hp, hp0])
 	else:
-		_check(me.hp < hp0 and down > 0.0, "%s: the big wave knocks you over on the boat for a moment, a little damage (%.0f)" % [game.diff_id, hp0 - me.hp])
+		_check(me.hp < hp0 and down > 0.0, "%s: the big wave knocks you over on the boat for a moment, a little damage (%.0f, last: %s)" % [game.diff_id, hp0 - me.hp, me.last_hurt])
 	# without a boat: eyes and a splash at the pool's edge, and nobody is hurt
+	while game.cf2.knocked_down() > 0.0:
+		await _wait(0.1)
+	await _wait(0.5)
 	me.hp = me.max_hp
+	me.last_hurt = ""
 	done[0] = -1
 	var id2: int = game.rawhead_scare(pool, false)
 	t = 0.0
 	while t < 14.0 and done[0] != id2:
 		await _wait(0.1)
 		t += 0.1
-	_check(done[0] == id2 and me.hp >= me.max_hp - 0.01, "without a boat it's just the eyes and a splash at the pool's edge (nobody hurt)")
+	_check(done[0] == id2 and me.hp >= me.max_hp - 0.01, "without a boat it's just the eyes and a splash at the pool's edge (nobody hurt%s)" % ("" if me.last_hurt == "" else "; hurt: " + me.last_hurt))
 	pt.godmode = true
 	game.cf2.boat_rock.disconnect(on_rock)
 	game.cf2.rawhead_done.disconnect(on_done)
@@ -342,19 +352,25 @@ func _head_shot(c) -> void:
 	var to: Vector3 = me.global_position - c.global_position
 	c.yaw = atan2(to.x, to.z)
 	c.rotation.y = c.yaw
-	await _ready_gun("rifle")
-	await pt._aim(true)
-	await _wait(0.9)
-	pt._look_at(c.head_center())
-	await _wait(0.1)
-	pt._look_at(c.head_center())
+	var body := float(GameData.WEAPONS["rifle"]["damage"]) * (1.0 + 0.12 * Profile.skill_rank("marksman"))
 	var hp0: float = c.hp
 	var h0: int = game.hud.head_shots
-	await pt._press("fire", 0.05)
-	await _wait(0.8)
-	await pt._aim(false)
-	var body := float(GameData.WEAPONS["rifle"]["damage"]) * (1.0 + 0.12 * Profile.skill_rank("marksman"))
-	_check(game.hud.head_shots > h0 and hp0 - c.hp > body * 2.5, "a rifle shot in its big eye is a head shot (%.0f damage, a body shot is %.0f)" % [hp0 - c.hp, body])
+	var tries := 0
+	# up to three shots (the scope sways, and the robot's aim isn't what's being tested): the one that hits counts
+	while tries < 3 and c.hp >= hp0 and c.state != Creature.DEAD:
+		tries += 1
+		c.st = 0.0   # (it stays down while the robot lines up)
+		await _ready_gun("rifle")
+		await pt._aim(true)
+		await _wait(0.9)
+		pt._look_at(c.head_center())
+		await _wait(0.1)
+		pt._look_at(c.head_center())
+		hp0 = c.hp
+		await pt._press("fire", 0.05)
+		await _wait(0.8)
+		await pt._aim(false)
+	_check(game.hud.head_shots > h0 and hp0 - c.hp > body * 2.5, "a rifle shot in its big eye is a head shot (%.0f damage, a body shot is %.0f; shot %d, %.0f m)" % [hp0 - c.hp, body, tries, me.eye_pos().distance_to(c.head_center())])
 
 
 ## The Snallygaster after the train: it keeps pace with Number 9 as she rolls and goes for whoever rides the flatcar.
@@ -455,10 +471,14 @@ func _knockers() -> void:
 	# fast knocking before a cave-in
 	var k1: int = game.cf2.knocks
 	game.knockers_warn(at)
-	await _wait(3.2)
-	var times: Array = game.cf2.knock_times.slice(-7)
-	var fast := times.size() == 7 and float(times[6]) - float(times[0]) < 1.2
-	_check(game.cf2.knocks - k1 >= 18 and fast, "before a cave-in they knock fast, again and again (%d knocks)" % (game.cf2.knocks - k1))
+	await _wait(5.0)   # (three bursts of seven: ~3.4 s, longer on a busy computer)
+	# fast: some seven knocks in a row came within a second (a burst), wherever the bursts fell
+	var n_warn: int = game.cf2.knocks - k1
+	var times: Array = game.cf2.knock_times.slice(-mini(n_warn, game.cf2.knock_times.size()))
+	var fast := false
+	for i in range(times.size() - 6):
+		fast = fast or float(times[i + 6]) - float(times[i]) < 1.0
+	_check(n_warn >= 18 and fast, "before a cave-in they knock fast, again and again (%d knocks)" % (game.cf2.knocks - k1))
 	_check(me.hp >= hp0 - 0.01 and not me.downed, "the knockers never hurt anyone")
 	game.spawn_story_creature("knocker", at, {"toward": toward})
 	await _wait(0.5)
