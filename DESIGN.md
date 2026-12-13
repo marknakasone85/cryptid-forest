@@ -500,6 +500,26 @@ rifle head shot drops most things and Bigfoot can take two: "it can take 2 head 
     when the ride starts), it whispered kids' names in friends' voices (it has no mouth: left out of the
     whispers), every missed shot started a fresh charge, and its walk came to the footbridge.
 
+### Steel traps (built 2026-12-13, Milestone 2's "traps")
+The user: "Just keep going" (Cryptid Forest 2 was being built in another session, so this Part 1 feature was
+built on its own branch, part1-traps, and joins the next release). New tools are "always cool".
+- **A steel leg-hold trap:** $25 at Hank's, or made at a workbench from 2 scrap metal. **Press Y** (or Set in
+  the pack) and it's set open on the ground a step in front of you (not in the creek, not on a steep bank,
+  never two on one spot, up to 6 each). The key hints show "Y trap" while you have one.
+- **SNAP:** a monster or animal that steps on it is caught: the jaws slam shut (a clang, sparks, blood), it's
+  bitten (35 on Easy, 30 Normal, 25 Hard) and **can't walk** for 8 s on Easy (6 Normal, 4.5 Hard; the big
+  ones, 300 hp and up, tear free in 60% of that). It can still turn and swing at anyone who walks right up.
+  A squirrel is killed outright (dinner). The trap rattles on its chain while something pulls at it.
+- Everyone hears "SNAP! Sam's trap caught the bear!" (and the owner gets 10 XP); a deer or squirrel is only
+  told to whoever set it.
+- **People are never caught**, and the Mothman (flies), the wisp fairies (float), the Hollow Witch and the
+  Tailypo (quests a trap mustn't spoil) never are.
+- **Look at a trap and tap E** to pick it back up, sprung or not (it wins over the cabin door it guards; one
+  right at your feet works without looking). Press Y to set it again.
+- On the map: a small steel ring for each trap, red while something is caught. Traps stay in the save.
+- Good places: the path to a cabin door (night monsters come that way to scratch and peek), round the
+  farmhouse in the grey siege, by a river crossing for the Grafton Monster.
+
 ### v0.9 — "Stormy nights" (done 2026-12-03)
 The user: "ok keep going". Next on Milestone 2: the Tailypo (item 3) and rain and storms.
 - **The Tailypo** (an Appalachian tale: a critter loses its tail and comes back every night for it):
@@ -600,7 +620,7 @@ The user: "ok keep going". Next on Milestone 2: the Tailypo (item 3) and rain an
 10. **Climb the water tower** by its ladder, to the top: a sniping perch.
 
 ### Milestone 2 — "Deeper Woods"
-More regions (high ridges, mines, hollows), stages 2–3 (weeks), wandering traders, traps, campfire
+More regions (high ridges, mines, hollows), stages 2–3 (weeks), wandering traders, traps (steel traps done 2026-12-13), campfire
 cooking, sickness from untreated water, rain and storms. New creatures, in the researched priority
 order from [CRYPTIDS.md](CRYPTIDS.md):
 1. **Grey alien siege night** (inspired by the 1955 Kelly–Hopkinsville farmhouse siege): small glowing-eyed

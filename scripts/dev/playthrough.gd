@@ -2879,8 +2879,8 @@ func _follow() -> void:
 
 ## Steel traps: buy one at Hank's, press Y and it's set on the ground in front of you, walking over it
 ## yourself does nothing, it's kept in the save, a bear that steps on it is caught (SNAP: hurt, and can't
-## walk for a few seconds, then it tears free), a squirrel is killed outright, and looking at it and tapping
-## E puts it back in your pack.
+## walk for a few seconds, then it tears free), looking at it and tapping E puts it back in your pack, and a
+## squirrel or the Hidebehind never set it off.
 func _trap_check() -> void:
 	await _park_friends(true)
 	for c0 in game.creatures.keys():
@@ -2956,18 +2956,34 @@ func _trap_check() -> void:
 	await _press("interact")
 	await _wait(0.6)
 	_check(not game.traps.traps.has(tid) and Profile.count("trap") == n0 + 1, "tap E and it's back in your pack")
-	# set it again: a squirrel that runs onto it is dinner
+	# set it again: a squirrel is too light to set it off (so they don't use the traps up), and the Hidebehind
+	# is never caught
 	var tid2 := await _set_a_trap()
 	if tid2 >= 0:
 		var tp2: Vector3 = game.traps.traps[tid2]["pos"]
 		await _walk_to(_clear_spot(8.0))
-		var sq: Creature = game.spawn_creature("squirrel", tp2 + Vector3(2.0, 0.0, 0.0))
-		await _wait(0.3)
-		if sq:
-			sq.global_position = tp2 + Vector3.UP * 0.1
-			await _wait(0.6)
-			_check(sq.state == Creature.DEAD, "a squirrel that steps on it is killed (a body to skin)")
-			game.remove_creature(sq.cid)
+		for kind in ["squirrel", "hidebehind"]:
+			var cr: Creature = game.spawn_creature(kind, tp2 + Vector3(2.0, 0.0, 0.0))
+			await _wait(0.3)
+			if cr:
+				cr.global_position = tp2 + Vector3.UP * 0.1
+				cr.prev_pos = cr.global_position
+				await _wait(0.6)
+				_check(bool(game.traps.traps[tid2]["armed"]) and cr.trapped_t <= 0.0,
+					"a %s doesn't set the trap off (%s)" % [kind, "too light" if kind == "squirrel" else "it can't be held"])
+				game.remove_creature(cr.cid)
+		# reloaded (or a friend who joins late): who set it and what's caught in it come too
+		var st: Array = game.traps.states()
+		_check(st.size() > 0 and (st[0] as Array).size() > 5 and str(st[0][5]) == Net.player_name(me.peer_id),
+			"the save remembers who set each trap (%s)" % str(st[0][5] if st.size() > 0 and (st[0] as Array).size() > 5 else "?"))
+		# a chapter replay is a throwaway world: the traps you set in it come back to your pack when it ends
+		var had := Profile.count("trap")
+		var was_replay: bool = game.replay
+		game.replay = true
+		game.traps._exit_tree()
+		game.replay = was_replay
+		_check(Profile.count("trap") == had + 1, "traps set in a chapter replay come back to your pack when it ends")
+		Profile.take_item("trap", Profile.count("trap") - had)
 		await _walk_to(tp2 + Vector3(1.2, 0.0, 0.0))
 		game.traps.request_take(tid2)
 		await _wait(0.5)

@@ -1129,7 +1129,7 @@ func _build_inventory() -> void:
 	key.add_child(_label("KEY", 20, ACCENT, false))
 	for line: Array in [["You (the arrow points the way you face)", Color(1, 1, 1), "arrow"], ["Your friends", Color(0.45, 0.75, 1.0), "dot"],
 			["NEXT: where to go, and how far", Color(1.0, 0.82, 0.25), "dot"], ["A body to skin (money at Mae's)", Color(1.0, 0.82, 0.25), "dot"],
-			["Signal fire (orange once it's lit)", Color(1.0, 0.55, 0.15), "dot"], ["Your steel traps (red: something's caught)", Color(0.8, 0.84, 0.9), "dot"], ["Cabin with a bed (rest here)", Color(0.62, 0.4, 0.24), "box"],
+			["Signal fire (orange once it's lit)", Color(1.0, 0.55, 0.15), "dot"], ["Steel traps (red: something's caught)", Color(0.8, 0.84, 0.9), "dot"], ["Cabin with a bed (rest here)", Color(0.62, 0.4, 0.24), "box"],
 			["Other building", Color(0.45, 0.3, 0.2), "box"], ["Railway", Color(0.55, 0.5, 0.45), "line"], ["Road", Color(0.78, 0.68, 0.48), "line"],
 			["River", Color(0.22, 0.42, 0.6), "line"]]:
 		var row := _hbox(10)

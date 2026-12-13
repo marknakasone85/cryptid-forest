@@ -303,6 +303,14 @@ func save_campaign(data: Dictionary) -> void:
 
 func reset_campaign() -> void:
 	var keep := difficulty_id()
+	# steel traps you'd set in the old world come back to your pack (scripts/game/traps.gd keeps who set each)
+	var back := 0
+	for e in load_campaign().get("traps", []):
+		if e is Array and (e as Array).size() > 5 and str(e[5]) == Profile.player_name:
+			back += 1
+	if back > 0:
+		Profile.add_item("trap", back)
+		Profile.save_profile()
 	campaign = new_campaign()
 	campaign["difficulty"] = keep
 	save_campaign(campaign)

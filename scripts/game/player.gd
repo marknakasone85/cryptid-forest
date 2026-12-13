@@ -1232,11 +1232,6 @@ func _scan() -> void:
 		if c.state == Creature.DEAD and not c.harvested and c.global_position.distance_to(pos) < 2.8:
 			_set_target({"key": "c%d" % cid, "kind": "harvest", "id": cid, "hold": _hold(1.5)}, "Press E  Skin and butcher the %s ($%d at Mae's)" % [str(c.cfg["name"]).to_lower(), c.loot_worth()])
 			return
-	# a steel trap you're looking at (it wins over the cabin door it guards)
-	var tt: Dictionary = game.traps.interact_at(pos, eye_pos(), look, true)
-	if not tt.is_empty():
-		_set_target(tt, str(tt["text"]))
-		return
 	# the water tower's ladder: E at the foot climbs up, E on the deck by the opening climbs down
 	if not climbing:
 		for lad in game.world.ladders:
@@ -1305,6 +1300,12 @@ func _scan() -> void:
 			else:
 				_set_target({"key": "bx", "kind": "none"}, "A signal fire pile. It needs lamp oil to catch (Mae's).")
 			return
+	# a steel trap you're looking at (after things with a hold bar, so a glance down doesn't stop one; before
+	# the cabin door it guards, so it can still be picked up there)
+	var tt: Dictionary = game.traps.interact_at(pos, eye_pos(), look, true)
+	if not tt.is_empty():
+		_set_target(tt, str(tt["text"]))
+		return
 	if weapon_id == "torch":
 		var fuel := game.fire.fuel_near(pos, 1.6)
 		if fuel >= 0:
