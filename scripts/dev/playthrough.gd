@@ -3260,7 +3260,7 @@ func _trap_check() -> void:
 					charged = charged or sq._sq_charging
 					await _wait(0.1)
 					w += 0.1
-				_check(not charged and Vector2(sq.global_position.x - q0.x, sq.global_position.z - q0.z).length() < 0.3,
+				_check(not charged and w > 1.0 and Vector2(sq.global_position.x - q0.x, sq.global_position.z - q0.z).length() < 0.3,
 					"caught, the Sheepsquatch can't walk or start another charge (%.1f s)" % w)
 				game.remove_creature(sq.cid)
 				await _wait(0.4)
