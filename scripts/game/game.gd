@@ -113,6 +113,11 @@ func _ready() -> void:
 		hour = float(Settings.arg("hour"))
 	if Settings.has_arg("chapter"):
 		chapter = int(Settings.arg("chapter"))
+	assert(Story.CHAPTERS.size() == Story.P2)   # Part 2's chapter numbers start right after Part 1's
+	if Settings.part2 and chapter < Story.P2:
+		# Cryptid Forest 2 before it had chapters of its own (v0.12): Part 1's last chapter, with the Deep Line's
+		# flags. Earl already told: on to the second chapter.
+		chapter = Story.P2 + (1 if flags.has("earl_told") else 0)
 	if Settings.has_arg("day"):
 		day = int(Settings.arg("day"))
 	if Settings.has_arg("witch-wound"):   # screenshots: Granny Nell already wearing a bandage there (a WITCH_PARTS key)
@@ -336,6 +341,8 @@ func _world_state(s: Dictionary) -> void:
 
 func _begin() -> void:
 	started = true
+	if Settings.has_arg("probe"):
+		print("PROBE start: chapter=%d (%s) flags=%s" % [chapter, chapter_title(), str(flags.keys())])
 	# A save made mid-ride (or a host who quit mid-ride): blow the whistle again.
 	if multiplayer.is_server() and not ride_on:
 		for o in _chapter()["objectives"]:
@@ -344,9 +351,12 @@ func _begin() -> void:
 		flags.erase("aboard")
 		flags.erase("ride_moth")
 		flags.erase("ride_bigfoot")
-	var ch: Dictionary = Story.CHAPTERS[mini(chapter, Story.CHAPTERS.size() - 1)]
-	if start_at == "deep" and flags.has("deep_down"):
-		hud.big_title("Cryptid Forest 2", "The Deep Line")
+	var ch: Dictionary = Story.chapter_at(chapter)
+	if Settings.part2:
+		hud.big_title("Cryptid Forest 2", "Chapter %d: %s" % [Story.chapter_number(chapter), str(ch["title"])])
+		hud.narrate(str(ch["intro"]))
+		if bool(ch.get("soon", false)):
+			_later(9.0, func() -> void: hud.message("To be continued! The next chapters of Cryptid Forest 2 are on the way.", Color(0.95, 0.85, 0.45), 10.0))
 	elif start_at == "deep":
 		hud.big_title("Cryptid Forest 2", "The Deep Line")
 		hud.narrate("Earl's friend Wade went missing in these woods. Inside this old railway tunnel, a little red lamp glows in an iron cage. It's a lift, down to the Deep Line under the mountain. Step in and press E.")
@@ -821,13 +831,12 @@ func story_ctx() -> Dictionary:
 
 
 func _chapter() -> Dictionary:
-	return Story.CHAPTERS[mini(chapter, Story.CHAPTERS.size() - 1)]
+	return Story.chapter_at(chapter)
 
 
 func chapter_title() -> String:
-	if Settings.part2:
-		return "Cryptid Forest 2  ·  Chapter 1: The Deep Line"
-	return "Chapter %d: %s" % [chapter + 1, str(_chapter()["title"])]
+	var t := "Chapter %d: %s" % [Story.chapter_number(chapter), str(_chapter()["title"])]
+	return ("Cryptid Forest 2  ·  " + t) if Settings.part2 else t
 
 
 func player_count() -> int:
@@ -836,8 +845,6 @@ func player_count() -> int:
 
 func objectives() -> Array:
 	var out: Array = []
-	if Settings.part2 and world.deep:
-		return world.deep.goals()   # (Cryptid Forest 2: the Deep Line's own list, not Hollow Creek's last chapter)
 	for o in _chapter()["objectives"]:
 		var text := str(o["text"])
 		match str(o["type"]):
@@ -897,7 +904,7 @@ func request_flag(f: String) -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func _obj_req(id: String) -> void:
-	if not multiplayer.is_server() or Settings.part2:
+	if not multiplayer.is_server():
 		return
 	for o in _chapter()["objectives"]:
 		if str(o["id"]) == id and progress.get(id, false) != true:
@@ -908,13 +915,20 @@ func _obj_req(id: String) -> void:
 @rpc("any_peer", "call_local", "reliable")
 func _flag_req(f: String) -> void:
 	if multiplayer.is_server():
-		var fresh := not flags.has(f)
-		if f == "witch_free" and not flags.has("witch_skin"):
-			return   # only this campaign's own white skin can be burned
-		flags[f] = true
-		if fresh:
-			_side_flag(f, _sender())
-		_story.rpc(chapter, progress, flags)
+		set_flag(f, _sender())
+
+
+## Host: set a story flag on behalf of player `by` (who gets the credit).
+func set_flag(f: String, by: int) -> void:
+	var fresh := not flags.has(f)
+	if f == "witch_free" and not flags.has("witch_skin"):
+		return   # only this campaign's own white skin can be burned
+	flags[f] = true
+	if fresh:
+		_side_flag(f, by)
+	_story.rpc(chapter, progress, flags)
+	if fresh:
+		_check_story(by)   # a "flag" goal is done at once
 
 
 func _complete(id: String, by: int) -> void:
@@ -931,7 +945,7 @@ func _complete(id: String, by: int) -> void:
 	for o in _chapter()["objectives"]:
 		if progress.get(o["id"], false) != true:
 			all_done = false
-	if all_done and chapter < Story.CHAPTERS.size() - 1:
+	if all_done and chapter < Story.last_chapter(Settings.part2):
 		chapter += 1
 		_award.rpc(150, "Chapter complete")
 		if not replay:
@@ -943,9 +957,7 @@ func _complete(id: String, by: int) -> void:
 	save_campaign()
 
 
-func _check_story() -> void:
-	if Settings.part2:
-		return
+func _check_story(by: int = 0) -> void:
 	# "Survive the night", "reach day N" and the signal fires only count once every goal before them is
 	# done: sleeping before you've met Silas mustn't finish his chapter.
 	var first := true
@@ -976,6 +988,10 @@ func _check_story() -> void:
 				if first and _lit_count() >= int(o["count"]):
 					_complete(id, 0)
 					return
+			"flag":
+				if flags.has(str(o["flag"])):
+					_complete(id, by)
+					return
 		first = false
 
 
@@ -992,12 +1008,16 @@ func _new_chapter(ch: int) -> void:
 	chapter = ch
 	var c: Dictionary = _chapter()
 	_story_world()
+	if bool(c.get("soon", false)):
+		# "to be continued": let everyone see what just happened first (the blast, the open tunnel)
+		_later(8.0, func() -> void: hud.show_ending(ending_text(), "To be continued..."))
+		return
 	if bool(c.get("ending", false)):
 		hud.show_ending(ending_text())
 		if replay:
 			hud.message("Chapter replay finished! " + ("Press Esc, then Save & return to lobby to pick another chapter." if Net.is_host() else "%s (the host) can pick another chapter." % Net.player_name(1)), Color(0.7, 0.9, 1.0), 10.0)
 		return
-	hud.big_title("Chapter %d" % (ch + 1), str(c["title"]))
+	hud.big_title("Chapter %d" % Story.chapter_number(ch), str(c["title"]))
 	hud.narrate(str(c["intro"]))
 	if replay:
 		if Net.is_host():
@@ -1043,8 +1063,8 @@ func next_step() -> Dictionary:
 
 
 func _next_step() -> Dictionary:
-	if Settings.part2 and world.deep:
-		return world.deep.guide()   # (Cryptid Forest 2: NEXT and the yellow light follow Wade's trail)
+	if str(_chapter().get("guide", "")) == "deep" and world.deep:
+		return world.deep.guide()   # (Cryptid Forest 2: NEXT and the yellow light follow Wade's trail, step by step)
 	var lp := local_player.global_position if local_player else world.town_center
 	for o in _chapter()["objectives"]:
 		var id := str(o["id"])
@@ -1057,6 +1077,13 @@ func _next_step() -> Dictionary:
 		match str(o["type"]):
 			"visit", "search":
 				pos = world.locations[o["location"]]
+			"flag":
+				if o.has("npc"):
+					var fn: Npc = world.npcs.get(str(o["npc"]))
+					if fn and fn.visible:
+						pos = fn.global_position
+				else:
+					pos = world.locations.get(str(o.get("at", "")), Vector3.INF)
 			"pickup", "use":
 				pos = world.locations.get(str(o["at"]), Vector3.INF)
 				var lack := point_lack(o)
@@ -1135,10 +1162,20 @@ func _next_step() -> Dictionary:
 				else:
 					hint += "Go into a cabin (yellow light), press E at the bed and pick Wait until dark. You can sleep from 10 at night." if can_wait_dark() else "You can sleep in a cabin bed from 10 at night. Stay near a fire or indoors until then."
 				pos = _nearest_bed(lp)
+		# up top and it's down the Deep Line, or the other way round: the yellow light goes to the cage lift first
+		if pos != Vector3.INF and world.deep and World.is_deep(pos) != World.is_deep(lp):
+			if World.is_deep(lp):
+				pos = world.deep.bottom_cage
+				if not "cage lift" in hint:
+					hint = "Ride the cage lift back up (yellow light). Then: " + hint
+			else:
+				pos = world.deep.top_cage
 		var text := hint
 		if pos != Vector3.INF:
 			text += "  (%d m)" % int(Vector2(pos.x - lp.x, pos.z - lp.z).length())
 		return {"text": text, "pos": pos}
+	if bool(_chapter().get("soon", false)):
+		return {"text": "To be continued! Explore, hunt, or go back down the Deep Line. More of Cryptid Forest 2 is on the way.", "pos": Vector3.INF}
 	if bool(_chapter().get("ending", false)):
 		return {"text": "You escaped! Explore, hunt, or replay any chapter: Esc > Save & return to lobby > Chapters.", "pos": Vector3.INF}
 	return {"text": "Explore, hunt and survive.", "pos": Vector3.INF}
@@ -1220,8 +1257,6 @@ func _update_side_beam() -> void:
 ## You just started talking to someone: any "talk to them" goal is done, no matter what you click.
 ## On Easy, some fetch goals (marked easy_auto) are done by talking too.
 func on_talk(npc: String) -> void:
-	if Settings.part2:
-		return   # (Cryptid Forest 2: Hollow Creek's last chapter is only the setting, its goals don't count)
 	for o in _chapter()["objectives"]:
 		var id := str(o["id"])
 		if progress.get(id, false) == true:
@@ -1232,7 +1267,7 @@ func on_talk(npc: String) -> void:
 			request_objective(id)
 			continue
 		var easy_skip := diff_id == "easy" and bool(o.get("easy_auto", false))
-		if (t == "talk" or easy_skip) and str(o.get("npc", "")) == npc:
+		if (t == "talk" or easy_skip) and str(o.get("npc", "")) == npc and goal_ready(o):
 			request_objective(id)
 			continue
 		if t == "talk":
@@ -1297,7 +1332,7 @@ func story_points() -> Array:
 	if flags.has("nell_clue") and not flags.has("witch_skin") and not flags.has("witch_free") and world.locations.has("nell_skin"):
 		out.append({"id": "nell_skin", "o": {"type": "pickup", "prompt": "Press E  Take the white doe skin off the wall", "hold": 1.2},
 			"pos": world.locations["nell_skin"]})
-	for o in ([] if Settings.part2 else _chapter()["objectives"]):   # (no train whistle in Cryptid Forest 2 yet)
+	for o in _chapter()["objectives"]:
 		var id := str(o["id"])
 		var t := str(o["type"])
 		if progress.get(id, false) == true or not (t == "pickup" or t == "use" or t == "deliver"):
@@ -1474,14 +1509,15 @@ func _story_world() -> void:
 	if flags.has("witch_free") and Profile.count("witch_skin") > 0:
 		Profile.take_item("witch_skin", Profile.count("witch_skin"))   # burned: out of everyone's pack
 		Profile.save_profile()
-	for ci in range(Story.CHAPTERS.size()):
-		for o in Story.CHAPTERS[ci]["objectives"]:
+	var all := Story.all_chapters()
+	for ci in range(all.size()):
+		for o in all[ci]["objectives"]:
 			if str(o["type"]) == "pickup" and world.story_props.has(str(o["at"])):
 				(world.story_props[str(o["at"])] as Node3D).visible = ci == chapter and progress.get(str(o["id"]), false) != true
 	# the tender fills up as everyone loads wood and coal (and stays full once she's fuelled)
 	var fuel := 0
-	for ci in range(Story.CHAPTERS.size()):
-		for o in Story.CHAPTERS[ci]["objectives"]:
+	for ci in range(all.size()):
+		for o in all[ci]["objectives"]:
 			if str(o["type"]) == "deliver":
 				fuel = ci
 	var full := chapter > fuel
@@ -1492,7 +1528,7 @@ func _story_world() -> void:
 
 ## A goal by id from any chapter.
 func _goal_any(id: String) -> Dictionary:
-	for ch in Story.CHAPTERS:
+	for ch in Story.all_chapters():
 		for o in ch["objectives"]:
 			if str(o["id"]) == id:
 				return o
@@ -1768,6 +1804,8 @@ func _ride_stop() -> void:
 
 
 func ending_text() -> String:
+	if Settings.part2:
+		return "The rockfall is gone, and the Deep Line is open all the way to the main line.\n\nWade is alive, deep under Cinder Gap with the little ones, and he knows Earl is coming. You have Ruth's key to the iron gate. Old Number 9 is ready to go down.\n\nTo be continued in the next chapter of Cryptid Forest 2: Down the Deep Line."
 	var t := "Old Number 9 roared into the tunnel and out the other side. By morning you rolled into the city, safe.\n\n"
 	t += "Saved: Jo, Earl, Maya, Ben and Leo, Ruth and Dell Hatcher, and everyone from Hollow Creek.\n"
 	if flags.has("wade_cap") or flags.has("deep_note"):
@@ -2314,7 +2352,7 @@ func _witch_step() -> Dictionary:
 ## Host: a flag a conversation just set for the first time.
 func _side_flag(f: String, by: int) -> void:
 	match f:
-		"deep_note", "wade_cap", "earl_told", "deep_down":
+		"deep_note", "wade_cap", "earl_told", "deep_down", "wade_phone", "rockfall_clear":
 			if world.deep:
 				world.deep.on_flag(f, by)
 		"nell_clue":
@@ -2532,16 +2570,20 @@ func blood_toggled(on: bool) -> void:
 
 
 ## `silver`: a silver bullet (the only thing that hurts the Hollow Witch).
-func request_hit(cid: int, dmg: float, is_fire: bool, dir: Vector3 = Vector3.ZERO, shots: Array = [], silver: bool = false) -> void:
-	_hit.rpc_id(1, cid, dmg, is_fire, dir, shots, silver)
+## `arrow`: it was an arrow, which stays stuck in the creature until someone skins the body.
+func request_hit(cid: int, dmg: float, is_fire: bool, dir: Vector3 = Vector3.ZERO, shots: Array = [], silver: bool = false,
+		arrow: bool = false) -> void:
+	_hit.rpc_id(1, cid, dmg, is_fire, dir, shots, silver, arrow)
 
 
 @rpc("any_peer", "call_local", "reliable")
-func _hit(cid: int, dmg: float, is_fire: bool, dir: Vector3, shots: Array, silver: bool) -> void:
+func _hit(cid: int, dmg: float, is_fire: bool, dir: Vector3, shots: Array, silver: bool, arrow: bool = false) -> void:
 	if not multiplayer.is_server():
 		return
 	var c: Creature = creatures.get(cid)
 	if c and c.state != Creature.DEAD:
+		if arrow:
+			c.arrows_in += 1
 		c.take_hit(dmg, _sender(), is_fire, dir, shots.slice(0, 4), silver)
 
 
@@ -2570,6 +2612,9 @@ func _noise(pos: Vector3, radius: float) -> void:
 			c.hear_noise(pos, radius)   # (a shot in the Deep Line isn't heard up top, and the other way round)
 
 
+const ARROW_KEEP := 0.8   # the chance an arrow pulled out of a body is still good
+
+
 func request_harvest(cid: int) -> void:
 	_harvest.rpc_id(1, cid)
 
@@ -2588,8 +2633,18 @@ func _harvest(cid: int) -> void:
 	for k in loot.keys():
 		if str(k) == "raw_meat" or str(k).begins_with("fur") or str(k).begins_with("hide") or str(k).begins_with("pelt"):
 			loot[k] = int(loot[k]) + hunter
+	# the arrows that hit it come back out, though now and then one snaps
+	var back := 0
+	for i in range(c.arrows_in):
+		if randf() < ARROW_KEEP:
+			back += 1
+	var why := "From the %s" % str(c.cfg["name"]).to_lower()
+	if back > 0:
+		loot["arrows"] = int(loot.get("arrows", 0)) + back
+	if c.arrows_in > back:
+		why += ", %d arrow%s snapped" % [c.arrows_in - back, "" if c.arrows_in - back == 1 else "s"]
 	_harvested.rpc(cid)
-	_give.rpc_id(who, loot, "From the %s" % str(c.cfg["name"]).to_lower())
+	_give.rpc_id(who, loot, why)
 
 
 @rpc("authority", "call_local", "reliable")

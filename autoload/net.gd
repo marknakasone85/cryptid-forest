@@ -323,15 +323,15 @@ func start_game() -> void:
 	_load_game.rpc(campaign)
 
 
-## Cryptid Forest 2's own campaign (saved in its own folder): Hollow Creek's story all done up to the last
-## train, a morning, everyone from town waiting at the station (Earl too), and everyone starting in the big
-## tunnel by the Deep Line's cage lift. Earl asks you to look for Wade.
+## Cryptid Forest 2's own campaign (saved in its own folder): Hollow Creek's story all done (weeks later, Earl's
+## search party is at the station with Number 9), a morning, everyone starting in the big tunnel by the Deep
+## Line's cage lift. Its first chapter (Story.P2): find out where Wade went.
 func part2_campaign(seed_value: int) -> Dictionary:
 	var done := {}
 	for ci in range(9):
 		for o in Story.CHAPTERS[ci]["objectives"]:
 			done[str(o["id"])] = true
-	return {"seed": seed_value, "day": 5, "hour": 9.0, "chapter": 9, "progress": done, "flags": {"truce": true},
+	return {"seed": seed_value, "day": 5, "hour": 9.0, "chapter": Story.P2, "progress": done, "flags": {"truce": true},
 		"beacons": [true, true, true], "difficulty": "easy", "start_at": "deep", "part": 2}
 
 

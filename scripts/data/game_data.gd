@@ -4,10 +4,10 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.12.0"   # both computers need the same version to play together
+const GAME_VERSION := "0.13.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: the Deep Line moved to its own game! Open the Cryptid Forest 2 app to go looking for Wade. (Here, a little red lamp still glows in the big railway tunnel...)"
-const WHATS_NEW_2 := "Earl's friend Wade went missing. Ride the old cage lift down to the Deep Line: a headlamp, Pip the canary, chalk arrows (X), bad air, the Beast of Bladenboro and the dancing lights. Your character from Cryptid Forest comes along."
+const WHATS_NEW := "New: arrows come back! Skin what you shot with the bow and you pull your arrows back out (now and then one snaps). Cryptid Forest 2 has a new chapter too."
+const WHATS_NEW_2 := "New: Chapter 2, A Knock on the Line! The old phone under the mountain is ringing. Then Ruth's gate key, Hank's dynamite, and a big BOOM. Also: skin a bow kill to get your arrows back."
 
 # Collision layers (bit values).
 const L_WORLD := 1
@@ -136,6 +136,11 @@ const ITEMS := {
 		"desc": "Pip sings while the air is good. If Pip goes quiet down the mine, the air is bad: no fire, and get out."},
 	"chalk": {"name": "Chalk", "sell": 0,
 		"desc": "Press X to draw a glowing arrow on the ground the way you're looking, so you can find your way back. Everyone sees it."},
+	# Cryptid Forest 2
+	"dynamite": {"name": "Dynamite", "sell": 0, "quest": true,
+		"desc": "From Hank. For the rockfall at the south end of the Deep Line: press E there to light it, then RUN."},
+	"gate_key": {"name": "Key to the Deep Line's iron gate", "sell": 0, "quest": true,
+		"desc": "From Ruth's granddad's logbook. It opens the iron gate at the north end of the Deep Line."},
 }
 
 # ---------------------------------------------------------------- shops

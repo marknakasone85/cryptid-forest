@@ -655,6 +655,188 @@ On its first start it copies the character from Cryptid Forest's folder (read on
 preview" button; its cage lift stays as a side quest that leads into the sequel. Shared code means every fix and
 graphics improvement reaches both games. Next chapters of Cryptid Forest 2 come from the Part Two plan above.
 
+#### Cryptid Forest 2, the whole game (draft 2, 2026-12-13, for the user to go over)
+The user: "work on building part2 as a logical story and making it a full game as part1, but this time part2. i
+can go over design changes, etc with you". Draft 1 joined the Part Two plan below with the cave-system shape
+above; a story editor and a game designer/engineer then challenged it, and this draft takes their fixes. Where it
+differs from the older notes below, this one wins.
+
+**The one-line story.** Weeks after the escape, Earl brings Number 9 back to Big Laurel with a search party to
+find Wade. Wade is alive, deep in the cave under Cinder Gap, a dead coal town over the mountain. Number 9 takes the
+Deep Line, Ruth's granddad's old run, through the mountain to Cinder Gap, and she's the town while they search. The
+kids learn what happened the night of the 1979 fire, bring Wade (and secretly Danny) out, fix the line, and ride
+out over the gorge to the city.
+
+**Why everything happens.**
+- **When:** Part 1 ends with everyone safe in the city. Part 2 opens weeks later: "Everyone got home. Earl
+  brought Number 9 back up to Big Laurel with a search party." The party: Earl, Hank, Silas, Ruth (with her
+  granddad's logbook), Mae (her store in the boxcar), Jo, and Granny Nell if she was freed. Everyone else is home.
+- **One coal company, one set of workings** under the whole mountain, from Hollow Creek's mine to Cinder Gap.
+  Long, long ago some miners dug too deep into a natural cave, ate the little ones' bread down there, and stayed:
+  the knockers. In '79 the workings caught fire at Cinder Gap, and that night the dancing lights came up out of
+  every shaft under the mountain. Danny followed them into Hollow Creek's mine (he dropped his lunchbox on the way
+  down). The Deep Line was sealed and Number 9 was left at Big Laurel. Nobody died in '79, and Danny was never
+  found.
+- **Wade:** weeks before Part 1, the hungry one called him in Earl's voice; the knockers led him to the cage lift
+  and down (his note). He went on through the Deep Line, and the knockers took him straight down a sinkhole by
+  the tunnel mouth at Cinder Gap. He never reached the town. He's eaten the little ones' bread ("the little ones
+  share their bread", his note), so time runs slow for him: he thinks it's been three days. The same bread is why
+  Pip still looks young.
+- **The proof it's really Wade:** the hungry one never goes under the mountain, and Wade knows the password. At
+  the end of chapter 1 Earl says: "If he's alive, ask him what we call camp coffee. Only Wade knows." On the
+  phone: "...Earl? It's Wade. Tell 'em it's mud soup." The deep cave stays free of the wendigo.
+- **Why not walk home:** Cinder Gap is a dead end until the line is fixed (the trestle over the gorge is down,
+  the rails by town are warped by the heat), and the search party came on the train. The Deep Line rejoins the
+  main line past the gorge, so the way out is the way home.
+- **The whistle:** the fake train in the Deep Line (built) whistled. In chapter 5 the Snallygaster's screech is
+  the same sound: "That's the whistle from the Deep Line! The lights made the lamp, but THAT made the whistle!"
+  In the finale, Number 9's whistle wakes it.
+
+**The places.** Two maps, with a loading screen between them:
+- **Hollow Creek's mountain** (Part 1's valley, only the station, the big tunnel and the Deep Line) for
+  chapters 1 and 2.
+- **Cinder Gap**, a new valley over the mountain, for the rest. Built in code like Hollow Creek, with the same
+  trees, weather, lighting, fire and sounds.
+  - **The station yard** where Number 9 parks with her lamps lit. It's the safe place, like town: Mae's boxcar
+    store, Hank's guns on the flatcar, and a section house with a bed and a workbench.
+  - **The dead company town** on its hill: company houses, the company store, the school, the church. Smoke
+    drifts from cracks in the town's ground, but no sinkholes there; those are only out in the limestone woods.
+    The mine office and the coal tipple are up on the ridge.
+  - **The Cavern Tours lodge.** Cinder Gap ran lantern tours on the side until the fire in '79 shut both. Opal
+    lives there.
+  - **Sinking Creek**, which runs into the hill and vanishes, with the old tour boat landing. Sinkholes in the
+    woods. The gorge and the broken trestle. Tunnels at both ends of the line.
+- **The cave under Cinder Gap.** Our own cave, with no copies of real caves' famous spots. Huge rooms you can't
+  see across, an underground river with blind white fish, flowstone, a tight squeeze, and a pit the kids cross
+  with a rope-and-plank bridge they build. Opal's family's old tour signs and dead tour lights, chalk marks,
+  coal-company paint. Below it, the old coal workings, still burning, where they broke into the cave. At the
+  bottom, the knockers' hall.
+
+**The new character: Opal Fenwick,** Cinder Gap's last cave guide. She was the girl at the ticket window in '79 and
+never left. She lives in the lodge with her lantern and her mule, who hauls planks. She's Part 2's Silas: tall
+tales, warnings, the tour key. "Saw a lantern go down that sinkhole a while back. Nobody comes up from there."
+
+**Chapters** (C = cave, W = woods and town, R = ride):
+1. **The Long Dark** (C, built, plus a new end). The search party at Big Laurel. The cage lift, the lamp room, Pip,
+   chalk, the gas, the Beast of Bladenboro, the fake train light, Wade's note and cap. Then: Earl's password line.
+   The lamp room's phone rings: "...Earl? It's Wade. Tell 'em it's mud soup." Ruth's logbook holds the key to the
+   iron gate. Hank's dynamite clears the rockfall on the old branch so Number 9 can come down.
+2. **Down the Deep Line** (R, then W). Everyone aboard. On the ride, the dancing lights show a false lamp on a side
+   spur to fool you into throwing the switch: keep Number 9 on the main line. Out into Cinder Gap at dusk. Light
+   Number 9's and the station's lamps, and survive the first night.
+3. **Cinder Gap** (W). Search the dead town: Wade's knife at the company store (he left it for Earl at the
+   tunnel mouth, and something carried it into town), then a big W and an arrow pointing down, at a sinkhole in
+   the woods. Meet Opal at the lodge: the tour cave is the way down. The Sheepsquatch in the smoke (wool on the
+   barbed wire means it's close).
+4. **The Lantern Tour** (C). Opal's key, the big stairs, the generator: the tour lights come on room by room, and
+   lit rooms are safe. The Hidebehind in the long passages. Build the rope-and-plank bridge over the pit. A page of
+   Wade's notebook: "gone round by the river".
+5. **Sinking Creek** (W). Follow the creek to where it vanishes. Fix the tour boat (oars, a lantern, a patch for
+   the hull). The Grafton Monster in the creek. Opal's mule hauls the first trestle planks. At night, the screech:
+   "That's the whistle from the Deep Line!"
+6. **The River Below** (C). The boat ride, the blind fish, the knockers knocking from the banks to show the way.
+   The Rawhead: glowing eyes at the still water's edge and a big splash (on Easy it only rocks the boat). An old
+   1979 newspaper: "the night the lights came up out of the mine." The river goes under the rock; the knockers
+   knock, then point up: the only way on is through the old coal workings.
+7. **The Mine Map** (W). The mine office by the tipple. The map was torn in four, the pieces are around the valley,
+   and it shows the Breakthrough. Red eyes on the ridge at dusk: the Mothman warns of trouble. That night Hank
+   follows a little light into the woods, sure it's Danny. Bring him back before he reaches the sinkhole. More
+   planks.
+8. **The Burning Seam** (C, the deepest). Down the old workings: gas, Pip, no fire, the knockers knocking before
+   a cave-in. Through the Breakthrough to the knockers' hall. Wade is there, thin, sure it's been three days.
+   The dancing lights' big attack: stand on the iron rails until they give up, then out.
+9. **The Nest** (W, at night). Fix the line: the planks onto the trestle, the pick on the warped rails, and the
+   searchlight fitted to Number 9. The Snallygaster's nest is in the tipple. If your Part 1 didn't burn the
+   wendigo's heart, it's waiting in the cold gorge: a second chance.
+10. **Over the Gorge** (R). Blow Number 9's whistle, and the Snallygaster answers. The fight is out in the open on
+    the trestle: the searchlight dazzles its one eye, the steam blast knocks it off. The far tunnel mouth is the
+    finish line.
+11. **The End.** Wade and Earl on the footplate. Home.
+
+**Secret side quest, Danny's lights** (from chapter 6 on; Hank's night in chapter 7 sets it up): carry cold iron,
+follow the dancing lights to a hidden part of the cave, and bring Danny home. **The user to choose:** Danny still
+nine (fairy time, the bread) or grown up.
+
+**More to find:** Wade's W marks (a counter), Danny's things, old tour tickets, Opal's family's tour signs, the
+blind fish (a photo for Opal).
+
+**Monsters.** New: the Snallygaster (finale), the Sheepsquatch (the smoke), the Rawhead (still water; eyes and a
+splash, never "Bloody Bones"), the Beast of Bladenboro (done). Back: the dancing lights, the knockers (friends),
+the Hidebehind, the Grafton Monster, the Mothman (a warning, never near a bridge or the trestle), the wendigo (only
+if not burned, and never in the cave), Bigfoot (a cameo shoving a tree off the track), and the woods' animals.
+
+**New weapons and tools,** one or two a chapter: the headlamp and chalk (1), dynamite as a story item (1), the gas
+mask (3), the miner's pick and glow sticks (4), the boat (5-6), the crossbow with glow bolts (6), the lever-action
+rifle (7), cold-iron rail spikes (8), the searchlight and steam blast (9-10). Two new skills: Caver and Engineer.
+
+**How it's built** (the engineer's review):
+- **Chapters:** `Story.CHAPTERS_2` with a `Story.chapters()` accessor in place of today's `Settings.part2` shortcuts.
+  A new `flag` goal type (done when a flag is set, the yellow light at `at`) lets scripted places (deep.gd, a new
+  cinder.gd) finish goals. `siege`, `ride`, `deliver` hints and `light` read their details from the chapter data
+  instead of Part 1's farmhouse, train waves, coal car and hill fires. Old CF2 saves (chapter 9 plus start_at
+  "deep") move to the new chapter 1.
+- **The second valley:** a `World.map` switch. Cinder Gap's layout lives in a new preloaded `cinder.gd`;
+  terrain.gd's valley numbers become a profile. Hollow Creek's code isn't touched, so Part 1 can't break. The safe
+  zone is the station yard. Part 1's side quests and robot checks are gated by map.
+- **Map changes over LAN:** the map comes from the chapter (never stored on its own). When the next chapter is on
+  the other map, the host saves and reloads everyone through the same path as "start chapter", with a loading
+  screen. Late joiners load the right map from the chapter.
+- **The cave:** deep.gd grows floors at different heights (ramps, shafts with ladders, water pieces), a grid lookup,
+  piece lists in `scripts/data/caves.gd`, entrances as fade-and-teleport (the ground never needs holes), several
+  lamp- or generator-lit safe rooms, and one mesh per region so far rooms aren't drawn.
+- **The boat and the finale:** the train's ride code becomes "a vehicle on a path", shared by the train, the boat
+  and mine carts. The boat steers itself.
+- **Speed on the M3:** only the player's light casts shadows, a few shadowless lights per lit room, glowing
+  bulbs in corridors, only the current map's cave built.
+
+**Build order** (about a release a week, each with robot checks):
+0. Engine work nobody sees: CHAPTERS_2, the flag goal, chapter 1 ported, old saves moved. A throwaway test of the
+   bigger cave (3 levels, a ramp, a river, a boat on a path, creatures routing, frame time on the M3) runs
+   alongside: it's the riskiest piece.
+1. Chapter 1's new end (search party, password, phone, rockfall) and chapter 2's ride.
+2. Cinder Gap, rough: the map switch, the valley, the station yard, both tunnels, the arrival, the first night.
+   Proves map changes over LAN.
+3. Chapter 3, then one chapter per release: 4 (cave v2), 5 (the creek), 6 (the boat), 7 (the map), 8 (Wade),
+   9 (the nest), 10-11 (the finale, the ending). Then Danny.
+
+**Changes to Part 1's text** (the same code serves both games): Silas's "the mine down there caught fire in '79"
+becomes "the company's mine caught fire in '79, clear over at Cinder Gap"; CF2's Sheriff and Earl lines for the
+search party.
+
+#### Built: v0.13, the groundwork and chapter 2 (2026-12-13, the user: "Yes, start building")
+- Cryptid Forest 2 has its own chapter list, `Story.CHAPTERS_2`, numbered after Part 1's (`Story.P2` = 11, so
+  Part 1's "ch>=9" world state holds and its "ch=N" lines never fire). `Story.chapter_at`, `all_chapters`,
+  `last_chapter`, `chapter_number`. The old shortcuts (`Settings.part2` in objectives, next step, talk, story
+  points) are gone. A new goal type, `flag`, is done when a flag is set. A chapter can hand NEXT to the Deep Line's
+  own guide (`"guide": "deep"`). Saves from v0.12 (chapter 9) move to chapter 1 or 2.
+- Chapter 1 "The Long Dark" is the built Deep Line with four flag goals; the search party (the Sheriff, Earl,
+  Hank, Ruth, Dell, Mae, Silas, Jo) waits at the station and the hikers went home. Earl now plants the password.
+- Chapter 2 "A Knock on the Line": the lamp room phone rings (heard down the shaft); Wade's call ("mud soup",
+  bring the train, the branch is caved in); tell Earl; Ruth's gate key (only after Earl); Hank's dynamite; light it
+  at the cave-in on the branch to the main line (a side tunnel west off the south line: the old south end is the
+  valley's edge), a 6 s fuse, run, BOOM (dust, flash, shake; too close knocks you down, never hurts on Easy), and
+  the branch is open with its own rails (iron for the lights too). Chapter 3 "Down the Deep Line" is a "to be
+  continued" ending for now.
+- When the goal is on the other level, NEXT and the yellow light go to the cage lift first.
+- Robot: `--part2 --playthrough --pt-deep` plays both chapters (55 checks).
+
+#### Arrows come back (2026-12-13, both games; the user asked whether skinning a bow kill returns the arrows)
+The host counts the arrows that hit each creature (`Creature.arrows_in`, sent with `Game._hit`). Skinning the body
+gives them to whoever skins it, each with an 80% chance it's still good (`Game.ARROW_KEEP`), and the message says
+how many snapped. Misses are lost. Robot check: `_arrows_back` after the bow on the shooting range.
+Also from the user (playing CF2 on the M5): "where is part 2 and all of the stuff? this is like a hybrid of a
+mine from part 1?" Cryptid Forest 2 is only the Deep Line chapter so far, under Part 1's mountain. The next
+chapters (where the train goes, new places and monsters) are the obvious next build.
+
+#### The shape of Cryptid Forest 2 (the user, 2026-12-13)
+"so its basically a cave exploration, that is good. it can be like going into mamouth cave system and through a
+whole game for part2. it can alternate between the cave, searching for people and things down there, and stuff
+in the woods, etc". So the whole of Part 2 is a big cave system in the spirit of Mammoth Cave (an original
+one, not a copy of the real park): chapters go down and come back up, alternating cave chapters (searching for
+missing people and things in the dark) with chapters in the woods above (new entrances, sinkholes, springs,
+camps, weather, night hunts). Each trip down goes deeper and reaches a new part of the cave; each trip up comes
+out somewhere new in the woods.
+
 #### Built so far: the v0.11 "Part 2 preview" (2026-12-12, the user: "Build the tunnel slice")
 scripts/game/deep.gd. The **Part 2 preview** button in the camp starts a throwaway copy (like a chapter replay:
 the main save is never touched) on a morning in the last chapter, by the cage lift in the big tunnel. The lift is

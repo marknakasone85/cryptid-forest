@@ -571,12 +571,34 @@ func _gun_range() -> void:
 	await _range("shotgun", "dwarf", 8.0, 3, "hip")
 	await _range("rifle", "deer", 40.0, 2, "scope")
 	await _range("bow", "deer", 15.0, 2, "draw")
+	await _arrows_back()
 	await _range("knife", "squirrel", 1.7, 3, "hip")
 	await _range("revolver", "deer", 12.0, 1, "head")
 	_check(hud.hit_markers > markers, "a hit flashes a hit marker on the crosshair")
 	await _head_shots()
 	for c2 in game.creatures.keys():
 		game.remove_creature(c2)
+
+
+## The arrows that hit a creature stay in it, and skinning the body pulls them back out (now and then one
+## snaps, and the message says so).
+func _arrows_back() -> void:
+	var deer: Creature = null
+	for cid in game.creatures:
+		var c: Creature = game.creatures[cid]
+		if c.type == "deer" and c.state == Creature.DEAD:
+			deer = c
+	if deer == null:
+		_check(false, "the bow's deer is lying there to skin")
+		return
+	var stuck := deer.arrows_in
+	var had := Profile.count("arrows")
+	game.request_harvest(deer.cid)
+	await _wait(0.5)
+	var got := Profile.count("arrows") - had
+	var said := _texts(hud.msg_box)
+	_check(stuck >= 1 and got >= 0 and got <= stuck and (got == stuck or "snapped" in said),
+		"skinning a deer shot with the bow gives back its arrows (%d in it, %d back)" % [stuck, got])
 
 
 ## M opens the map (drawn from the valley itself), M closes it; the Tab menu's Weapon guide shows every
@@ -2832,7 +2854,8 @@ func _follow() -> void:
 		rode = rode or me.riding
 		if hud._open == "ending" and not ended:
 			ended = true
-			_check(rode, "follower rode the train")
+			if not Settings.part2:   # (Cryptid Forest 2 has no train ride yet: its chapter 2 ends "to be continued")
+				_check(rode, "follower rode the train")
 			_check(true, "follower saw the ending")
 			_say("RESULT %d/%d passed" % [passed, passed + failed.size()])
 		# the host's robot is testing a creature that goes for whoever is nearest or loudest: wait quietly in town
@@ -3067,6 +3090,16 @@ func _walk_deep(to: Vector3, secs: float, near: float = 1.5, label: String = "")
 	var left := Vector2(me.global_position.x - to.x, me.global_position.z - to.z).length()
 	if left > near:
 		_say("  (walk %s stopped %.1f m short at %s after %.0f s)" % [label, left, str(me.global_position.snapped(Vector3.ONE * 0.1)), t])
+		if Settings.has_arg("pt-trace"):   # what's touching you
+			var q := PhysicsShapeQueryParameters3D.new()
+			var ball := SphereShape3D.new()
+			ball.radius = 0.8
+			q.shape = ball
+			q.transform = Transform3D(Basis(), me.global_position + Vector3.UP * 0.6)
+			q.exclude = [me.get_rid()]
+			for h in me.get_world_3d().direct_space_state.intersect_shape(q, 8):
+				var col: Node = h["collider"]
+				_say("    touching %s (shape %d)" % [col.get_path(), int(h["shape"])])
 	return left <= near
 
 
@@ -3083,10 +3116,21 @@ func _deep_check() -> void:
 		return
 	_say("the Deep Line (Part 2 preview)")
 	if Settings.part2:   # Cryptid Forest 2: its own campaign starts by the cage lift
-		_check(not game.replay and game.chapter == 9 and game.start_at == "deep" and me.global_position.distance_to(dp.top_cage) < 5.0 and game.hour < 12.0,
+		_check(not game.replay and game.chapter == Story.P2 and game.start_at == "deep" and me.global_position.distance_to(dp.top_cage) < 5.0 and game.hour < 12.0,
 			"Cryptid Forest 2 starts in the morning, by the cage lift (ch=%d %.0f m from the cage, %.1f h)" % [game.chapter, me.global_position.distance_to(dp.top_cage), game.hour])
-		_check("Deep Line" in game.chapter_title() and game.objectives().size() == 4 and "cage" in str(game.next_step()["text"]),
-			"its screen shows the Deep Line's own goals, and NEXT points at the cage ('%s')" % str(game.next_step()["text"]))
+		_check("Chapter 1: The Long Dark" in game.chapter_title() and game.objectives().size() == 4 and "cage" in str(game.next_step()["text"]),
+			"its screen shows chapter 1's own goals ('%s'), and NEXT points at the cage ('%s')" % [game.chapter_title(), str(game.next_step()["text"])])
+		var hikers_gone := true
+		for h in ["maya", "ben", "leo"]:
+			var hn: Npc = game.world.npcs.get(h)
+			if hn and hn.visible:
+				hikers_gone = false
+		var party := true
+		for h in ["earl", "hank", "ruth", "mae", "silas", "jo", "sheriff"]:
+			var hn: Npc = game.world.npcs.get(h)
+			if hn == null or not hn.visible:
+				party = false
+		_check(party and hikers_gone, "the search party waits at the station (Earl, Hank, Ruth, Mae, Silas, Jo, the Sheriff); the hikers went home")
 		_check(game.story_points().is_empty(), "no train whistle in Cryptid Forest 2")
 	if me.downed:
 		me.revive()
@@ -3280,14 +3324,85 @@ func _deep_check() -> void:
 		await _wait(0.6)
 		_check(game.flags.has("earl_told"), "Earl hears that Wade is alive")
 		if Settings.part2:
-			await _wait(0.5)
-			var gl: Array = game.objectives()
-			_check(gl.slice(0, 4).all(func(g): return bool(g["done"])) and "complete" in str(game.next_step()["text"]).to_lower(),
-				"all four of Cryptid Forest 2's goals are done, and NEXT says the chapter is complete")
+			await _wait(0.8)
+			_check(game.chapter == Story.P2 + 1 and "A Knock on the Line" in game.chapter_title() and "phone" in str(game.next_step()["text"]).to_lower(),
+				"telling Earl finishes chapter 1; chapter 2 starts, and NEXT says to answer the phone ('%s')" % str(game.next_step()["text"]))
+			await _deep_ch2(outside)
 	dp._beast_cd = 0.0
 	dp._light_next = 0.0
 	if flares0 > Profile.count("flare"):
 		Profile.add_item("flare", flares0 - Profile.count("flare"))
+
+
+## Cryptid Forest 2, chapter 2: the phone rings, it's Wade ("mud soup"), Earl, Ruth's gate key, Hank's dynamite,
+## and blowing open the rockfall at the south end of the Deep Line.
+func _deep_ch2(outside: Vector3) -> void:
+	var dp = game.world.deep
+	_check(dp.phone_rings(), "the lamp room's phone is ringing")
+	_check(game.next_step()["pos"] == dp.top_cage or World.is_deep(me.global_position), "up top, the yellow light points at the cage lift first")
+	await _walk_to(outside)
+	_check(await _walk_deep(dp.top_cage, 40.0, 1.2, "back to the cage"), "walked back into the big tunnel to the cage lift")
+	await _tap_e_and_wait(3.5)
+	await _walk_to(dp.points["phone"])
+	await _tap_e_and_wait(25.0)
+	_check(game.flags.has("wade_phone") and game.progress.get("wade_phone", false) == true and not dp.phone_rings(),
+		"E on the ringing phone: Wade's call (mud soup), and the goal is done")
+	var ns: Dictionary = game.next_step()
+	_check(ns["pos"] == dp.bottom_cage and "cage lift back up" in str(ns["text"]),
+		"down here, NEXT says to ride back up to tell Earl ('%s')" % str(ns["text"]))
+	# Ruth before Earl: no key yet
+	await _walk_to(dp.bottom_cage + Vector3(-1.5, 0.0, 0.0))
+	await _walk_deep(dp.bottom_cage, 10.0, 0.9, "into the bottom cage")
+	await _tap_e_and_wait(3.5)
+	await _walk_deep(game.world.locations["deep_top"], 5.0, 0.6, "out of the cage")
+	await _walk_deep(outside, 20.0, 1.5, "out of the tunnel")
+	await _talk("ruth")
+	await _wait(0.6)
+	_check(Profile.count("gate_key") == 0 and game.progress.get("gate_key", false) != true, "Ruth has no key for you before Earl hears the news")
+	await _talk("earl")
+	await _wait(0.6)
+	_check(game.progress.get("tell_earl", false) == true, "Earl hears \"mud soup\": it's really Wade")
+	await _talk("ruth")
+	await _wait(0.6)
+	_check(Profile.count("gate_key") == 1 and game.progress.get("gate_key", false) == true, "Ruth gives you the key to the iron gate")
+	await _talk("hank")
+	await _wait(0.6)
+	_check(Profile.count("dynamite") == 1 and game.progress.get("get_dynamite", false) == true, "Hank gives you dynamite")
+	ns = game.next_step()
+	_check("caved in" in str(ns["text"]).to_lower() and ns["pos"] == dp.top_cage, "NEXT: the cave-in, by way of the cage lift ('%s')" % str(ns["text"]))
+	await _walk_to(outside)
+	_check(await _walk_deep(dp.top_cage, 40.0, 1.2, "to the cage again"), "walked back to the cage lift")
+	await _tap_e_and_wait(3.5)
+	_check(await _walk_deep(dp.points["rockfall"], 40.0, 1.4, "south to the rockfall"), "walked south down the line to the rockfall")
+	var hp0: float = me.hp
+	await _tap_e_and_wait(1.4)
+	_check(dp._fuse_on and Profile.count("dynamite") == 0, "E lights the dynamite (the fuse is fizzing)")
+	_check(await _walk_deep(game.world.locations["deep_lamp"], 20.0, 1.5, "running back to the lamp room"), "ran back up the line to the lamp room")
+	await _wait(dp.FUSE + 1.5)
+	_check(game.flags.has("rockfall_clear") and dp._rockfall == null and dp._sealed == -1 and me.hp >= hp0 - 0.1,
+		"BOOM: the rockfall is gone, and running away kept you safe")
+	if Settings.has_arg("pt-trace"):   # what's in the way along the line, if anything
+		var space := me.get_world_3d().direct_space_state
+		var ex: Array[RID] = [me.get_rid()]
+		for k in range(6):
+			var q := PhysicsRayQueryParameters3D.create(dp.global_position + Vector3(-1.0, 0.6, dp.BRANCH_Z), dp.global_position + Vector3(-33.0, 0.6, dp.BRANCH_Z))
+			q.exclude = ex
+			var h := space.intersect_ray(q)
+			if h.is_empty():
+				break
+			var col: Node = h["collider"]
+			_say("  in the way: %s at local %s" % [col.get_path(), str(dp.local(h["position"]).snapped(Vector3.ONE * 0.1))])
+			ex.append(h["rid"])
+	await _wait(8.5)
+	_check(hud._open == "ending" and hud.ending_title.text == "To be continued...",
+		"a few seconds after the bang (time to see it), the chapter ends with \"To be continued...\" (not THE END)")
+	hud.close_all()
+	await _wait(0.4)
+	var beyond: Vector3 = dp.global_position + Vector3(-26.0, 0.3, dp.BRANCH_Z)
+	_check(await _walk_deep(beyond, 40.0, 1.6, "through the gap"), "walked through where the rockfall was, up the line toward the main line")
+	await _wait(1.0)
+	_check(game.chapter == Story.P2 + 2 and bool(game._chapter().get("soon", false)) and "to be continued" in str(game.next_step()["text"]).to_lower(),
+		"chapter 2 is complete: Down the Deep Line is next (to be continued)")
 
 
 func _run() -> void:

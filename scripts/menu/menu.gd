@@ -497,9 +497,11 @@ func _refresh_lobby_info() -> void:
 			fresh = not (c.get("flags", {}) as Dictionary).has("deep_down")
 	var line := "Campaign: Day %d" % day
 	if Settings.part2:
-		line += "  ·  The Deep Line"
-	elif chapter >= 0 and chapter < Story.CHAPTERS.size():
-		line += "  ·  %s" % str(Story.CHAPTERS[chapter]["title"])
+		if chapter < Story.P2:   # (a save from before Cryptid Forest 2 had chapters: Game moves it on the same way)
+			chapter = Story.P2 + (1 if (c.get("flags", {}) as Dictionary).has("earl_told") else 0)
+		line += "  ·  Chapter %d: %s" % [Story.chapter_number(chapter), str(Story.chapter_at(chapter)["title"])]
+	elif chapter >= 0:
+		line += "  ·  %s" % str(Story.chapter_at(chapter)["title"])
 	if not Net.is_host() and not c.has("seed"):
 		line = "You're joining %s's campaign." % Net.player_name(1)   # a joiner doesn't have the host's save
 	lobby_campaign.text = line

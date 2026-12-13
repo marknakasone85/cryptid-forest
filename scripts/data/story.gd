@@ -51,9 +51,9 @@ const NPC_PLACES := {
 	"silas": [["flag:aboard", "seat"], ["ch>=9", "st_silas"]],
 	"jo": [["flag:aboard", "seat"], ["ch>=9", "st_jo"], ["done:help_jo", "town_jo"], ["ch>=5", "town_jo"], ["ch=4", "pilot_wreck"], ["", ""]],
 	"earl": [["flag:aboard", "seat"], ["ch>=9", "st_earl"], ["ch>=5", "station"], ["", ""]],
-	"maya": [["flag:aboard", "seat"], ["ch>=9", "st_maya"], ["ch>=7", "town_maya"], ["done:leave_bread", "mine_maya"], ["", ""]],
-	"ben": [["flag:aboard", "seat"], ["ch>=9", "st_ben"], ["ch>=7", "town_ben"], ["done:leave_bread", "mine_ben"], ["", ""]],
-	"leo": [["flag:aboard", "seat"], ["ch>=9", "st_leo"], ["ch>=7", "town_leo"], ["done:leave_bread", "mine_leo"], ["", ""]],
+	"maya": [["p2", ""], ["flag:aboard", "seat"], ["ch>=9", "st_maya"], ["ch>=7", "town_maya"], ["done:leave_bread", "mine_maya"], ["", ""]],
+	"ben": [["p2", ""], ["flag:aboard", "seat"], ["ch>=9", "st_ben"], ["ch>=7", "town_ben"], ["done:leave_bread", "mine_ben"], ["", ""]],
+	"leo": [["p2", ""], ["flag:aboard", "seat"], ["ch>=9", "st_leo"], ["ch>=7", "town_leo"], ["done:leave_bread", "mine_leo"], ["", ""]],
 	"ruth": [["flag:aboard", "seat"], ["ch>=9", "st_ruth"], ["ch>=8", "town_ruth"], ["ch=7", "ruth_farm"], ["", ""]],
 	"dell": [["flag:aboard", "seat"], ["ch>=9", "st_dell"], ["ch>=8", "town_dell"], ["ch=7", "dell_farm"], ["", ""]],
 	"nell": [["flag:witch_skin&!flag:witch_free", ""]],
@@ -184,9 +184,73 @@ const CHAPTERS := [
 		"objectives": []},
 ]
 
+# ---------------------------------------------------------- Cryptid Forest 2
+# Its chapters come after Part 1's in one numbering (P2 is the first), so everything Part 1 left behind
+# (the fixed train, the truce, "ch>=9" places on the platform) still holds, and "ch=N" lines for Part 1's
+# chapters never fire. Goal type "flag": done when the flag is set (by deep.gd, a conversation...); the yellow
+# light goes to location `at` or to `npc`. "guide": "deep" hands NEXT and the yellow light to the Deep Line's own
+# step-by-step guide (World.deep.guide). "map": which valley the chapter is in (only "hollow" so far).
+const P2 := 11
+
+const CHAPTERS_2 := [
+	{"title": "The Long Dark", "map": "hollow", "guide": "deep",
+		"intro": "Weeks later. Everyone from Hollow Creek got home safe, all but Wade, Earl's hunting buddy. So Earl brought Old Number 9 back up to Big Laurel with a search party. Inside the big railway tunnel, a little red lamp glows in an iron cage: a lift down to the Deep Line under the mountain. Step in and press E.",
+		"objectives": [
+			{"id": "p2_down", "type": "flag", "flag": "deep_down", "text": "Ride the cage lift down to the Deep Line", "at": "deep_top_cage",
+				"hint": "Walk into the big tunnel past the station. Step into the iron cage by the red lamp and press E."},
+			{"id": "p2_kit", "type": "flag", "flag": "deep_kit", "text": "Take a miner's headlamp and Pip the canary", "at": "deep_lamp",
+				"hint": "In the lamp room, press E at the shelf of headlamps and at Pip's hook."},
+			{"id": "p2_trail", "type": "flag", "flag": "wade_cap", "text": "Find out where Wade went", "at": "deep_cap",
+				"hint": "Follow the old rails north into the dark."},
+			{"id": "p2_tell", "type": "flag", "flag": "earl_told", "text": "Tell Earl that Wade is alive", "npc": "earl",
+				"hint": "Ride the cage lift back up and talk to Earl at the station."},
+		]},
+	{"title": "A Knock on the Line", "map": "hollow",
+		"intro": "Down in the lamp room under the mountain, the old railroad phone is ringing. That phone hasn't rung in forty years. Go and answer it!",
+		"objectives": [
+			{"id": "wade_phone", "type": "flag", "flag": "wade_phone", "text": "Answer the old phone in the lamp room", "at": "deep_phone",
+				"hint": "Ride the cage lift down to the lamp room and press E on the ringing phone."},
+			{"id": "tell_earl", "type": "talk", "text": "Tell Earl what Wade said", "npc": "earl",
+				"hint": "Ride the cage lift back up and talk to Earl at the station (yellow light)."},
+			{"id": "gate_key", "type": "talk", "after": "tell_earl", "text": "Get the gate key from Ruth", "npc": "ruth",
+				"hint": "Ruth Hatcher is at the station (yellow light). Walk up to her and press E."},
+			{"id": "get_dynamite", "type": "talk", "after": "tell_earl", "text": "Get dynamite from Hank", "npc": "hank",
+				"hint": "Hank is at the station (yellow light). Walk up to him and press E."},
+			{"id": "rockfall", "type": "flag", "flag": "rockfall_clear", "text": "Blow open the cave-in on the way to the main line", "at": "deep_rockfall",
+				"hint": "Ride the cage lift down. Just south of the lamp room, a side tunnel on the right is caved in. Press E there to light the dynamite, then RUN back to the lamp room!"},
+		]},
+	{"title": "Down the Deep Line", "map": "hollow", "ending": true, "soon": true,
+		"intro": "The way is open. Old Number 9 can go down the Deep Line to Cinder Gap, and to Wade.",
+		"objectives": []},
+]
+
+
+## A chapter of either game by its number (Part 2's start at P2).
+static func chapter_at(i: int) -> Dictionary:
+	if i >= P2:
+		return CHAPTERS_2[mini(i - P2, CHAPTERS_2.size() - 1)]
+	return CHAPTERS[clampi(i, 0, CHAPTERS.size() - 1)]
+
+
+## Every chapter of both games, in order (index = chapter number).
+static func all_chapters() -> Array:
+	return CHAPTERS + CHAPTERS_2
+
+
+## The last chapter of this game.
+static func last_chapter(part2: bool) -> int:
+	return P2 + CHAPTERS_2.size() - 1 if part2 else CHAPTERS.size() - 1
+
+
+## "Chapter 3: ..." numbering as each game counts it.
+static func chapter_number(i: int) -> int:
+	return i - P2 + 1 if i >= P2 else i + 1
+
+
 # Which conversation an NPC starts with, first match wins.
 const ENTRIES := {
 	"sheriff": [
+		["p2&ch>=12", "sheriff_p2_line"],
 		["p2", "sheriff_p2"],
 		["ch=0&!done:talk_sheriff", "sheriff_intro"],
 		["ch=0", "sheriff_ch0_idle"],
@@ -204,6 +268,7 @@ const ENTRIES := {
 		["", "sheriff_end"],
 	],
 	"mae": [
+		["p2", "mae_p2"],
 		["!done:visit_mae", "mae_intro"],
 		["ch=3", "mae_oil"],
 		["ch=6&!done:leave_bread", "mae_bread"],
@@ -211,6 +276,9 @@ const ENTRIES := {
 		["", "mae_default"],
 	],
 	"hank": [
+		["p2&ch=12&done:tell_earl&!done:get_dynamite", "hank_dynamite"],
+		["p2&ch=12&done:tell_earl&!flag:rockfall_clear&!has:dynamite", "hank_dynamite"],   # (lost it, or a friend left with it)
+		["p2&ch=12&!done:tell_earl", "hank_p2_wait"],
 		["p2", "hank_p2"],
 		["!done:visit_hank", "hank_intro"],
 		["ch=9&has:lunchbox", "hank_lunchbox"],
@@ -246,6 +314,10 @@ const ENTRIES := {
 	],
 	"earl": [
 		["p2&flag:wade_cap&!flag:earl_told", "earl_wade_p2"],
+		["p2&ch=12&!flag:wade_phone", "earl_phone_go"],
+		["p2&ch=12&!done:tell_earl", "earl_mudsoup"],
+		["p2&ch=12&!flag:rockfall_clear", "earl_p2_blast"],
+		["p2&flag:rockfall_clear", "earl_p2_open"],
 		["p2&flag:earl_told", "earl_p2_after"],
 		["flag:wade_cap&!flag:earl_told&done:talk_earl", "earl_wade"],   # (after he's told you who Wade is)
 		["flag:earl_told&ch>=9", "earl_go_hope"],
@@ -265,12 +337,15 @@ const ENTRIES := {
 	"ben": [["", "ben_line"]],
 	"leo": [["", "leo_line"]],
 	"ruth": [
+		["p2&ch=12&done:tell_earl&!done:gate_key", "ruth_key"],
+		["p2", "ruth_p2"],
 		["ch=7&!done:talk_ruth", "ruth_intro"],
 		["ch=7&!done:siege", "ruth_wait"],
 		["ch=7", "ruth_valve"],
 		["", "ruth_town"],
 	],
 	"dell": [
+		["p2", "dell_p2"],
 		["ch=7&!done:siege", "dell_siege"],
 		["", "dell_town"],
 	],
@@ -541,21 +616,51 @@ const NODES := {
 		"text": "A real steam train. Wade's going to love this. (He pats the orange cap in his pocket.) First we get everybody home. Then I'm coming back for him."},
 	# ---------- Cryptid Forest 2: the Deep Line
 	"earl_p2": {"speaker": "earl",
-		"text": "Number 9 can wait. Listen. At night I hear knocking from under the mountain, and once... I'd swear it was Wade, calling my name for real. There's an old cage lift in the big tunnel past the station. The Deep Line. Find him. Please. Take a good light.",
+		"text": "We brought Number 9 back up here for one reason. Listen. At night I hear knocking from under the mountain, and once... I'd swear it was Wade, calling my name for real. There's an old cage lift in the big tunnel past the station. The Deep Line. Find him. Please. Take a good light.",
 		"choices": [{"text": "We'll find him, Earl.", "next": ""}, {"text": "Where's the big tunnel?", "next": "earl_p2_where"}]},
 	"earl_wade_p2": {"speaker": "earl", "do": ["flag:earl_told"],
-		"text": "(Earl turns the orange cap over in his hands.) That's Wade's. You found it down there? On an iron gate, going on toward Cinder Gap? (He laughs, and wipes his eyes.) He's ALIVE. Thank you. Thank you. Now we know where to look."},
+		"text": "(Earl turns the orange cap over in his hands.) That's Wade's. You found it down there? On an iron gate, going on toward Cinder Gap? (He laughs, and wipes his eyes.) He's ALIVE. Thank you. Thank you. Now we know where to look.",
+		"next": "earl_password"},
+	"earl_password": {"speaker": "earl",
+		"text": "But listen. The hungry one copies voices. So if you ever hear Wade, ask him what we call my camp coffee. Only Wade knows that."},
+	"earl_phone_go": {"speaker": "earl",
+		"text": "Hear that? Ringing, way down under the tunnel. That old phone in the lamp room hasn't rung in forty years. Go and answer it! Ride the cage lift down."},
+	"earl_mudsoup": {"speaker": "earl",
+		"text": "Mud soup? He said MUD SOUP? (Earl laughs till he cries.) That's what Wade calls my camp coffee. Nobody else knows that, not even the hungry one. That was really him!",
+		"next": "earl_mudsoup2"},
+	"earl_mudsoup2": {"speaker": "earl",
+		"text": "Ruth's granddad drove Number 9 down the Deep Line to Cinder Gap, every week till '79. Ruth has his logbook, and the key to that iron gate. Hank has dynamite for the cave-in on the tunnel up to the main line. Blow it open, and we take the train to Wade!"},
+	"earl_p2_blast": {"speaker": "earl",
+		"text": "Get the gate key from Ruth and dynamite from Hank. Then blow open the caved-in side tunnel, just south of the lamp room, so Number 9 can come down."},
+	"earl_p2_open": {"speaker": "earl",
+		"text": "The way is open! (He pats Number 9's big wheel.) Hold on, Wade. We're coming."},
+	"sheriff_p2_line": {"speaker": "sheriff",
+		"text": "We got everybody home. Now we bring Wade home too. Nobody gets left behind in these mountains again."},
+	"hank_p2_wait": {"speaker": "hank",
+		"text": "Earl says the phone down there is ringing. Go on and answer it. I'll be here.",
+		"choices": [{"text": "Let's do business.", "do": ["shop:gun_store"]}, {"text": "Thanks, Hank.", "next": ""}]},
+	"hank_dynamite": {"speaker": "hank", "do": ["get:dynamite:1"],
+		"text": "Dynamite. Old mining stuff, but it's still good. Set it at the cave-in, light it, and then RUN, back up the line to the lamp room. Don't you stand anywhere near it."},
+	"ruth_key": {"speaker": "ruth", "do": ["get:gate_key:1"],
+		"text": "Granddad's logbook. \"Big Laurel to Cinder Gap, every Tuesday, 1951 to 1979.\" And this was tucked in the back: the key to the iron gate on the Deep Line. (She presses it into your hand.) He always said that gate was to keep things IN."},
+	"ruth_p2": {"speaker": "ruth",
+		"text": "My granddad drove Number 9 down the Deep Line every week. I never thought I'd ride it myself."},
+	"dell_p2": {"speaker": "dell",
+		"text": "Grandma wasn't going to let Number 9 go without a Hatcher aboard. So here I am."},
+	"mae_p2": {"speaker": "mae",
+		"text": "Somebody has to feed a search party. I've got the boxcar stocked. What do you need?",
+		"choices": [{"text": "Let's trade.", "do": ["shop:trading_post"]}, {"text": "Thanks, Mae.", "next": ""}]},
 	"earl_p2_after": {"speaker": "earl",
 		"text": "Cinder Gap. Four miles of dark tunnel past that gate. (He pats the cap in his pocket.) We'll need the old train for that. Rest up. We're going after him."},
 	"earl_p2_where": {"speaker": "earl",
 		"text": "Follow the railroad past the water tower, all the way up the valley to where it goes into the mountain. Look for a little red lamp inside. Press E in the cage."},
 	"sheriff_p2": {"speaker": "sheriff",
-		"text": "Earl thinks his friend Wade might still be alive, down that old cage lift in the big tunnel. The train can wait a day. Take lights, stay together, and come back safe."},
+		"text": "We got everybody home. Now we bring Wade home too. Earl thinks he's down that old cage lift in the big tunnel. Take lights, stay together, and come back safe."},
 	"hank_p2": {"speaker": "hank",
 		"text": "Down the Deep Line? Take bullets. And a light. Mostly a light.",
 		"choices": [{"text": "Let's do business.", "do": ["shop:gun_store"]}, {"text": "Thanks, Hank.", "next": ""}]},
 	"silas_p2": {"speaker": "silas",
-		"text": "The Deep Line. The mine down there caught fire in '79. Everybody got out, but nobody's ridden that lift since. Mind the bad air, child. And if a light comes at you in the dark, it isn't always what it looks like. Iron, child. Stay near the iron."},
+		"text": "The Deep Line. The company's mine caught fire in '79, clear over at Cinder Gap. Everybody got out, but nobody's ridden that lift since. Mind the bad air, child. And if a light comes at you in the dark, it isn't always what it looks like. Iron, child. Stay near the iron."},
 	"jo_p2": {"speaker": "jo",
 		"text": "Under the mountain? I'd fly you over it if I still had a helicopter. Keep your light on, and stay together."},
 	"earl_go": {"speaker": "earl",
@@ -634,7 +739,7 @@ const RUMORS := {
 		"Hurt the white doe with silver, then look about town the next day. Whoever is hurt in the same spot... that's her.",
 		"Hear a twig snap behind you, and nothing's there when you turn? That's a hidebehind. It can't move while anybody's looking at it. Out in the woods, watch each other's backs.",
 		"Long bushy tail, big yellow eyes, comes scratchin' at your walls at night? That's a tailypo. Take its tail and it'll come for it every night. Give it back, child, and it'll leave you be.",
-		"There's an iron cage lift inside the big tunnel at the end of the line. The Deep Line. The mine down there caught fire in '79. Everybody got out, but nobody's ridden that lift since... and its little red lamp still glows. Knockers' doing, I'd say.",
+		"There's an iron cage lift inside the big tunnel at the end of the line. The Deep Line. The company's mine caught fire in '79, clear over at Cinder Gap. Everybody got out, but nobody's ridden that lift since... and its little red lamp still glows. Knockers' doing, I'd say.",
 		"The white thing on the riverbank has no head, so it has no eyes. Your light means nothing to it, but it hears every step and every splash, so the river won't save you from that one. Crouch low and creep on by, or toss a stone the other way.",
 	],
 }

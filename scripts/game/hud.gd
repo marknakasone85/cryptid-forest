@@ -56,6 +56,7 @@ var compass: Control
 var tags: Control            # names, danger levels and health bars over creatures
 var ending_panel: PanelContainer
 var ending_text: Label
+var ending_title: Label
 var clock_label: Label
 var chapter_label: Label
 var obj_box: VBoxContainer
@@ -1276,6 +1277,7 @@ func _build_ending() -> void:
 	var t := _label("THE END", 54, ACCENT, false)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
+	ending_title = t
 	ending_text = _label("", 18, TEXT, false)
 	ending_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ending_text.custom_minimum_size = Vector2(820, 0)
@@ -1295,10 +1297,12 @@ func _build_ending() -> void:
 
 
 ## The end of the story: the screen goes black, then the ending.
-func show_ending(text: String) -> void:
+func show_ending(text: String, title: String = "THE END") -> void:
 	if ending_panel == null:
 		return
 	ending_text.text = text
+	if ending_title:
+		ending_title.text = title
 	if flash_rect:
 		flash_rect.color = Color(0, 0, 0, 1)
 	_set_open("ending")

@@ -963,7 +963,7 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 				Mats.spark(game, end, Color(1.0, 0.8, 0.5), 5)
 		ends.append(end)
 	for cid in hits:
-		game.request_hit(int(cid), float(hits[cid]), false, -b.z, rays.get(cid, []), bool(w.get("silver", false)))
+		game.request_hit(int(cid), float(hits[cid]), false, -b.z, rays.get(cid, []), bool(w.get("silver", false)), kind == "bow")
 	if not hits.is_empty():
 		Sfx.play("hit", -9.0, rng.randf_range(1.1, 1.3))
 		if any_head:

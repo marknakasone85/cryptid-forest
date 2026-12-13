@@ -53,6 +53,9 @@ const PIECES := [
 	["gal3", -37.8, -34.2, -94.0, -76.0, 3.2, "gallery"],
 	["g3", -39.0, -33.0, -100.0, -94.0, 3.6, "gallery"],
 	["gal4", -33.0, -14.0, -98.8, -95.2, 3.2, "gallery"],
+	# the branch up to the main line, west off the south line, behind a rockfall (Cryptid Forest 2 blows it
+	# open). Listed last so every piece above keeps its number. Nothing goes there while it's sealed (`_sealed`).
+	["south2", -34.0, -3.0, 9.0, 15.0, 5.0, "line"],
 ]
 const GAS := [-3.0, 3.0, -74.0, -56.0]      # x0, x1, z0, z1: bad air on the line between the junction and the cavern
 const LAMP := Vector3(0.0, 3.4, -1.0)        # the carbide lamp hanging in the lamp room
@@ -68,7 +71,11 @@ const USE := {
 	"phone": [Vector3(4.9, 0.0, -3.6), 1.6],
 	"note": [Vector3(-39.6, 0.0, -71.0), 1.8],
 	"cap": [Vector3(1.2, 0.0, -126.6), 1.9],
+	"rockfall": [Vector3(-1.3, 0.0, 12.0), 2.0],
 }
+const FUSE := 6.0                            # seconds from lighting the dynamite to the bang
+const BRANCH_Z := 12.0                       # the branch to the main line: its rails run west along here...
+const BRANCH_X1 := -34.0                     # ...to its far end (on into the dark)
 
 var world: World
 var game                       # Game (set in setup)
@@ -81,6 +88,9 @@ var _kind: Array[String] = []
 var _next: Array = []          # _next[a][b]: the piece to go through next on the way from piece a to b
 var _doors := {}               # Vector2i(a, b) -> the middle of the doorway between them (local, on the floor)
 var _area := PackedFloat32Array()
+var _sealed := -1              # the piece behind the rockfall, while it stands (no wandering or spawning there)
+var _rockfall: Node3D          # the rubble across the line, and its solids (gone once it's blown open)
+var _cleared: Node3D           # what's left after: rubble pushed to the sides
 
 
 # ================================================================ building (every computer, from World.build)
@@ -109,6 +119,8 @@ func build(w: World, portal: Node3D) -> void:
 		_box.append(bx)
 		_kind.append(str(pc[6]))
 		_area.append(bx.size.x * bx.size.z)
+		if str(pc[0]) == "south2":
+			_sealed = _box.size() - 1
 	_plan_routes()
 	_build_shell()
 	_build_line()
@@ -134,6 +146,8 @@ func build(w: World, portal: Node3D) -> void:
 	world.locations["deep_cavern"] = o + Vector3(0.0, 0.0, -97.0)
 	world.locations["deep_lunch"] = o + Vector3(-36.0, 0.0, -71.0)
 	world.locations["deep_cap"] = points["cap"]
+	world.locations["deep_phone"] = points["phone"]
+	world.locations["deep_rockfall"] = points["rockfall"]
 	world.locations["deep_gate"] = o + Vector3(0.0, 1.5, -128.0)
 
 
@@ -200,6 +214,8 @@ func iron_dist(p: Vector3) -> float:
 	if not World.is_deep(p):
 		return INF
 	var l := local(p)
+	if l.x < -3.0 and l.z > BRANCH_Z - 3.0 and l.z < BRANCH_Z + 3.0:
+		return absf(l.z - BRANCH_Z)   # the branch's rails
 	if l.z > RAIL_Z0 or l.z < RAIL_Z1 or absf(l.x) > 14.0:
 		return INF
 	return absf(l.x)
@@ -234,7 +250,7 @@ func random_point(around: Vector3, rmin: float, rmax: float, avoid_safe: bool = 
 		while i < _area.size() - 1 and r > _area[i]:
 			r -= _area[i]
 			i += 1
-		if _kind[i] == "cage":
+		if _kind[i] == "cage" or i == _sealed:
 			continue
 		var b: AABB = _box[i]
 		var l := Vector3(randf_range(b.position.x + 0.8, b.end.x - 0.8), 0.3, randf_range(b.position.z + 0.8, b.end.z - 0.8))
@@ -254,6 +270,8 @@ func nearest_open(p: Vector3) -> Vector3:
 	var best := Vector3.INF
 	var bd := INF
 	for i in range(_box.size()):
+		if i == _sealed:
+			continue
 		var b: AABB = _box[i]
 		var q := Vector3(clampf(l.x, b.position.x + 0.7, b.end.x - 0.7), 0.3, clampf(l.z, b.position.z + 0.7, b.end.z - 0.7))
 		var d := Vector2(q.x - l.x, q.z - l.z).length()
@@ -419,8 +437,8 @@ func _build_shell() -> void:
 			var hi: float = float(span[s][1]) + (0.0 if full[int(ends[s][1])] else T)
 			var segs := _subtract(lo, hi, opens[s])
 			var wm := wall_m
-			if str(PIECES[i][0]) == "north" and s == 2:
-				wm = "void"   # past the iron gate: the line goes on into the dark (Part Two)
+			if (str(PIECES[i][0]) == "north" and s == 2) or (str(PIECES[i][0]) == "south2" and s == 0):
+				wm = "void"   # past the iron gate, and up toward the main line: the line goes on into the dark
 			for sg: Array in segs:
 				_wall(batch, sb, wm, s, b, float(sg[0]), float(sg[1]), -0.5, h + 0.5, false)
 			for op: Array in opens[s]:
@@ -507,7 +525,7 @@ func _build_line() -> void:
 	var steel := _mat("steel")
 	# steel ribs every 5 m along the line, and soot-black ceiling beams
 	for i in range(_box.size()):
-		if _kind[i] != "line":
+		if _kind[i] != "line" or i == _sealed:
 			continue
 		var bx: AABB = _box[i]
 		var h := bx.size.y
@@ -517,7 +535,7 @@ func _build_line() -> void:
 				b.box(steel, Vector3(0.24, h, 0.3), Vector3(sx, h * 0.5, zz))
 			b.box(steel, Vector3(bx.size.x, 0.3, 0.3), Vector3(bx.get_center().x, h - 0.15, zz))
 			zz -= 5.0
-	# the rockfall at the south end: the way back to the main line is caved in
+	# the rockfall at the south end: the old line is caved in for good (the valley's edge is right behind it)
 	var rock := _mat("rock")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 909
@@ -531,6 +549,52 @@ func _build_line() -> void:
 	for sx: float in [-1.0, 1.0]:
 		b.box(_mat("timber"), Vector3(0.3, 0.8, 0.3), Vector3(sx * 1.1, 0.4, 18.75))
 	PROPS.add_solid(self, Vector3(2.8, 0.9, 0.5), Vector3(0.0, 0.45, 18.7))
+	# The branch up to the main line leaves the south line to the west, and it's caved in at the mouth: a wall
+	# of rubble up to the roof (Cryptid Forest 2 blows it open). Its own node, so the blast can take it away.
+	var br := PackedVector3Array()   # the branch's rails: a curve off the main line, then due west
+	for pt: Vector2 in [Vector2(0.0, 5.0), Vector2(-0.3, 7.0), Vector2(-1.1, 8.9), Vector2(-2.4, 10.5), Vector2(-4.0, 11.6), Vector2(-6.0, BRANCH_Z)]:
+		br.append(Vector3(pt.x, Terrain.RAIL_TOP, pt.y))
+	var bx := -8.0
+	while bx >= BRANCH_X1 + 1.0:
+		br.append(Vector3(bx, Terrain.RAIL_TOP, BRANCH_Z))
+		bx -= 2.0
+	var brn := Node3D.new()
+	brn.name = "BranchRails"
+	add_child(brn)
+	PROPS.rails(brn, br)
+	_rockfall = Node3D.new()
+	_rockfall.name = "Rockfall"
+	add_child(_rockfall)
+	var rb := PROPS.Batch.new()
+	for i in range(16):
+		var p := Vector3(rng.randf_range(-6.8, -3.2), rng.randf_range(0.0, 2.0), rng.randf_range(9.4, 14.6))
+		var sc := rng.randf_range(0.6, 1.4)
+		rb.ball(rock, 1.0, p, Vector3(sc, sc * 0.75, sc), 8)
+	for i in range(10):   # up to the roof
+		var p := Vector3(rng.randf_range(-7.0, -4.4), rng.randf_range(2.4, 4.4), rng.randf_range(9.3, 14.7))
+		var sc := rng.randf_range(0.7, 1.2)
+		rb.ball(rock, 1.0, p, Vector3(sc, sc * 0.8, sc), 8)
+	rb.bake(_rockfall, "Rubble")
+	PROPS.add_solid(_rockfall, Vector3(4.0, 5.0, 6.0), Vector3(-5.6, 2.5, BRANCH_Z))
+	PROPS.add_solid(_rockfall, Vector3(1.2, 1.1, 6.0), Vector3(-3.4, 0.55, BRANCH_Z))
+	# a board on a post at the mouth of the branch, facing the line: you read it looking down the branch
+	var sp := Vector3(-2.75, 0.0, BRANCH_Z - 3.35)
+	b.box(_mat("timber"), Vector3(0.12, 2.3, 0.12), sp + Vector3(0, 1.15, 0))
+	b.box(_mat("plank"), Vector3(0.05, 0.55, 1.7), sp + Vector3(0.0, 2.05, 0.85))
+	PROPS._label(self, "TO MAIN LINE", sp + Vector3(0.03, 2.05, 0.85), 0.13, Color(0.85, 0.8, 0.68), Vector3(0, PI * 0.5, 0))
+	# after the blast: broken rock pushed against the walls, and a sign for the way the train comes down
+	_cleared = Node3D.new()
+	_cleared.name = "RockfallCleared"
+	_cleared.visible = false
+	add_child(_cleared)
+	var cb := PROPS.Batch.new()
+	for i in range(14):
+		var sz := 9.5 if i % 2 == 0 else 14.5
+		var p := Vector3(rng.randf_range(-16.0, -3.6), rng.randf_range(0.0, 0.4), sz + rng.randf_range(-0.2, 0.2))
+		var sc := rng.randf_range(0.4, 0.8)
+		cb.ball(rock, 1.0, p, Vector3(sc, sc * 0.6, sc), 8)
+	cb.bake(_cleared, "Rubble")
+	PROPS._label(_cleared, "UP TO THE MAIN LINE  >", Vector3(-12.0, 2.6, BRANCH_Z + 2.97), 0.22, Color(0.85, 0.8, 0.68), Vector3(0, PI, 0))
 	# DANGER signs at both ends of the gas, and a little haze in it you can just see in your light
 	for e: Array in [[-54.5, 0.0], [-75.5, PI]]:
 		var post := Vector3(2.35, 0.0, float(e[0]))
@@ -833,6 +897,10 @@ var _beast_told := false          # the first time the Beast's eyes are in sight
 var _pip_t := 3.0
 var _amb_t := 6.0
 var _was_deep := false
+var _kit_sent := false
+var _calling := false
+var _ring_t := 0.0
+var _fuse_on := false
 var _chalk: Array[Node3D] = []
 var _chalk_data: Array = []      # [at, normal, yaw] of each mark, for friends who join later
 var _pip_node: Node3D
@@ -894,16 +962,26 @@ func interact_at(p: Vector3) -> Dictionary:
 						text = "Miner's headlamps and batteries (you have plenty)"
 				"canary": text = "E  Take Pip the canary" if Profile.count("canary") == 0 else "Pip's hook (Pip is with you)"
 				"chalk": text = "E  Take some chalk" if Profile.count("chalk") < 20 else "A box of chalk (your pockets are full)"
-				"phone": text = "E  Pick up the old railroad phone"
+				"phone": text = "E  Answer the ringing phone!" if phone_rings() else "E  Pick up the old railroad phone"
+				"rockfall":
+					if game.flags.has("rockfall_clear") or _fuse_on:
+						continue
+					if not _blast_time():
+						text = "A rockfall. The way up to the main line is caved in."
+					else:
+						text = "E  Light the dynamite, then RUN!" if Profile.count("dynamite") > 0 else "The cave-in. Hank has the dynamite for it."
 				"note":
 					if game.flags.has("deep_note"):
 						text = "Wade's locker (you read his note)"
 					else:
 						return {"key": "deep_note", "kind": "deep", "what": k, "text": "Press E  Look in the locker with the W on it", "hold": 0.8}
 				"cap":
-					text = "E  Take the orange hunting cap off the gate" if not game.flags.has("wade_cap") else "Two bars are bent apart, just wide enough for a man... or a little one. The line goes on into the dark. (That's for Part Two!)"
+					text = "E  Take the orange hunting cap off the gate" if not game.flags.has("wade_cap") else ("Two bars are bent apart, just wide enough for a man... or a little one. The line goes on into the dark, toward Cinder Gap. The gate needs a key, and a train." if Settings.part2 else "Two bars are bent apart, just wide enough for a man... or a little one. The line goes on into the dark. (That's for Part Two!)")
 			if text.begins_with("E  "):
-				return {"key": "deep_" + k, "kind": "deep", "what": k, "text": text}
+				var t := {"key": "deep_" + k, "kind": "deep", "what": k, "text": text}
+				if k == "rockfall":
+					t["hold"] = 0.8
+				return t
 			return {"key": "deep_x", "kind": "none", "text": text}
 	return {}
 
@@ -944,6 +1022,9 @@ func use(what: String) -> void:
 				Sfx.play("pickup", -6.0)
 				game.hud.message("+%d chalk. Press X to draw a glowing arrow on the ground the way you're looking. Everyone can see it." % n, Color(0.95, 0.85, 0.45), 8.0)
 		"phone":
+			if phone_rings():
+				_wade_call()
+				return
 			Sfx.play("rain", -22.0, 2.0)
 			game.hud.message("Crackling... and then, far down the line, three slow knocks. Knock. Knock. Knock.", Color(0.85, 0.8, 0.68), 7.0)
 			for k in range(3):
@@ -953,6 +1034,187 @@ func use(what: String) -> void:
 		"cap":
 			if not game.flags.has("wade_cap"):
 				game.request_flag("wade_cap")
+		"rockfall":
+			if Profile.count("dynamite") > 0 and _blast_time() and not game.flags.has("rockfall_clear") and not _fuse_on:
+				_blast_req.rpc_id(1)   # (the stick is used up once the host lights the fuse: _blast_lit)
+	_kit_check()
+
+
+## Cryptid Forest 2's second chapter, once Hank has handed out the dynamite: only then can it be lit here.
+func _blast_time() -> bool:
+	return Settings.part2 and game.chapter == Story.P2 + 1 and game.progress.get("get_dynamite", false) == true
+
+
+## Cryptid Forest 2: someone with a headlamp and Pip both (the first chapter's second goal).
+func _kit_check() -> void:
+	if Settings.part2 and not _kit_sent and Profile.count("headlamp") > 0 and Profile.count("canary") > 0 and not game.flags.has("deep_kit"):
+		_kit_sent = true
+		game.request_flag("deep_kit")
+
+
+## Cryptid Forest 2's second chapter, until someone answers: the lamp room's phone is ringing.
+func phone_rings() -> bool:
+	return Settings.part2 and game != null and game.chapter == Story.P2 + 1 and not game.flags.has("wade_phone")
+
+
+## Wade on the line: a crackle, three knocks, his voice, the password, and what to do.
+func _wade_call() -> void:
+	if _calling:
+		return
+	_calling = true
+	_ring_t = 99.0
+	var lines := [
+		[0.0, "You lift the old phone. Crackling... then three slow knocks, far down the line. Knock. Knock. Knock."],
+		[4.5, "And a voice, far away: \"...Hello? Is somebody there? Tell Earl it's Wade! Tell him... it's MUD SOUP. He'll know.\""],
+		[11.0, "\"I'm way down under Cinder Gap, with the little ones. I can't get back up the way I came. Bring the old train!\""],
+		[17.0, "\"The tunnel up to the main line is caved in, in a side tunnel just south of the lamp room. Blow it open and the train can come down. Tell Earl... mud soup...\" Click. The line goes dead."],
+	]
+	Sfx.play("rain", -22.0, 2.0)
+	for k in range(3):
+		game._later(1.3 + k * 0.8, func() -> void: Sfx.play("knock", -10.0, 0.8))
+	for ln: Array in lines:
+		game._later(maxf(0.01, float(ln[0])), func() -> void: game.hud.message(str(ln[1]), Color(0.95, 0.85, 0.45), 9.0))
+	game._later(23.0, func() -> void:
+		_calling = false
+		game.request_flag("wade_phone"))
+
+
+# ---------- the dynamite (Cryptid Forest 2): lit at the rockfall, a fuse, a bang, the way open
+@rpc("any_peer", "call_local", "reliable")
+func _blast_req() -> void:
+	if not multiplayer.is_server() or _fuse_on or game.flags.has("rockfall_clear"):
+		return
+	var by: int = game._sender()
+	_blast_lit.rpc_id(by)
+	_blast_fuse.rpc(Net.player_name(by))
+	game._later(FUSE, func() -> void:
+		_blast_boom.rpc()
+		game.set_flag("rockfall_clear", by))
+
+
+## The host lit your dynamite: it's used up.
+@rpc("authority", "call_local", "reliable")
+func _blast_lit() -> void:
+	Profile.take_item("dynamite", 1)
+	Profile.save_profile()
+
+
+@rpc("authority", "call_local", "reliable")
+func _blast_fuse(who: String) -> void:
+	_fuse_on = true
+	var at := global_position + Vector3(-2.6, 0.3, BRANCH_Z)
+	var stick := Node3D.new()
+	stick.name = "Dynamite"
+	add_child(stick)
+	stick.global_position = at
+	var b := PROPS.Batch.new()
+	var red := StandardMaterial3D.new()
+	red.albedo_color = Color(0.7, 0.1, 0.08)
+	for i in range(3):
+		b.box(red, Vector3(0.09, 0.42, 0.09), Vector3(-0.1 + i * 0.1, 0.21, 0.0))
+	b.bake(stick, "Sticks")
+	var sp := CPUParticles3D.new()   # the fuse fizzing
+	sp.position = Vector3(0.0, 0.48, 0.0)
+	sp.amount = 24
+	sp.lifetime = 0.4
+	sp.direction = Vector3.UP
+	sp.spread = 70.0
+	sp.initial_velocity_min = 0.8
+	sp.initial_velocity_max = 1.6
+	sp.gravity = Vector3(0, -4, 0)
+	sp.scale_amount_min = 0.03
+	sp.scale_amount_max = 0.06
+	sp.color = Color(1.0, 0.75, 0.3)
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.albedo_color = Color(1.0, 0.8, 0.35)
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	q.material = sm
+	sp.mesh = q
+	stick.add_child(sp)
+	var ol := OmniLight3D.new()
+	ol.light_color = Color(1.0, 0.7, 0.35)
+	ol.light_energy = 1.2
+	ol.omni_range = 5.0
+	ol.position = Vector3(0, 0.5, 0)
+	stick.add_child(ol)
+	for k in range(int(FUSE * 2.0)):
+		game._later(0.01 + k * 0.5, func() -> void:
+			if is_instance_valid(stick):
+				Sfx.play_at("hiss", at + Vector3.UP * 0.5, -8.0, 2.2, 30.0))
+	game.hud.message("%s lit the dynamite! The fuse is fizzing... RUN back up the line, toward the lamp room!" % who, Color(1.0, 0.55, 0.35), FUSE)
+
+
+@rpc("authority", "call_local", "reliable")
+func _blast_boom() -> void:
+	_fuse_on = false
+	var at := global_position + Vector3(-4.5, 1.0, BRANCH_Z)
+	var stick := get_node_or_null("Dynamite")
+	if stick:
+		stick.queue_free()
+	_open_rockfall()
+	Sfx.play_at("thunder_near", at, 6.0, 0.55, 140.0)
+	Sfx.play_at("rock", at, 2.0, 0.7, 90.0)
+	for k in range(6):
+		game._later(0.4 + k * 0.3, func() -> void:
+			Sfx.play_at("rock", at + Vector3(randf_range(-6, 2), 2.0, randf_range(-2, 2)), -6.0, randf_range(1.0, 1.5), 60.0))
+	var flash := OmniLight3D.new()
+	flash.light_color = Color(1.0, 0.75, 0.45)
+	flash.light_energy = 12.0
+	flash.omni_range = 26.0
+	add_child(flash)
+	flash.global_position = at
+	var tw := flash.create_tween()
+	tw.tween_property(flash, "light_energy", 0.0, 0.8)
+	tw.tween_callback(flash.queue_free)
+	var dust := CPUParticles3D.new()
+	dust.one_shot = true
+	dust.explosiveness = 0.9
+	dust.amount = 60
+	dust.lifetime = 6.0
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	dust.emission_box_extents = Vector3(2.5, 1.5, 3.0)
+	dust.direction = Vector3(1, 0.2, 0)
+	dust.spread = 60.0
+	dust.initial_velocity_min = 1.0
+	dust.initial_velocity_max = 4.0
+	dust.damping_min = 0.8
+	dust.damping_max = 1.4
+	dust.gravity = Vector3(0, -0.1, 0)
+	dust.scale_amount_min = 1.5
+	dust.scale_amount_max = 3.5
+	dust.color = Color(0.5, 0.45, 0.4, 0.25)
+	var dq := QuadMesh.new()
+	dq.size = Vector2(1, 1)
+	dq.material = PROPS._smoke_mat()
+	dust.mesh = dq
+	add_child(dust)
+	dust.global_position = at
+	dust.emitting = true
+	game._later(7.0, dust.queue_free)
+	var me: Player = game.local_player
+	if me and is_instance_valid(me):
+		var d := me.global_position.distance_to(at)
+		if d < 45.0:
+			me.shake = minf(1.0, me.shake + (1.0 - d / 45.0) * 1.2)
+		if d < 8.0 and me.alive():
+			# too close: knocked flat (a lesson more than a wound, and never on Easy)
+			var dmg := {"easy": 0.0, "normal": 20.0, "hard": 35.0}.get(game.diff_id, 20.0) as float
+			me.take_damage(dmg, at, 9.0)
+			game.hud.message("BOOM! You were too close! (Next time, run further.)", Color(1.0, 0.55, 0.35), 5.0)
+
+
+## The rubble's gone: the line is open up toward the main line (every computer; also on loading a game where
+## it was already blown).
+func _open_rockfall() -> void:
+	if _rockfall:
+		_rockfall.queue_free()
+		_rockfall = null
+	if _cleared:
+		_cleared.visible = true
+	_sealed = -1
 
 
 ## Host: a side-quest flag set for the first time.
@@ -962,10 +1224,13 @@ func on_flag(f: String, by: int) -> void:
 		"deep_down":
 			return   # (someone has been down: Cryptid Forest 2's first goal)
 		"earl_told":
-			if Settings.part2:
-				game.announce("Earl knows Wade is alive! Chapter complete. To be continued in the next chapter of Cryptid Forest 2...", Color(0.95, 0.85, 0.45), 12.0)
-				game._award.rpc(150, "Chapter complete")
-				game._paid.rpc(GameData.CHAPTER_PAY, "The Sheriff pays you for your help")
+			pass   # (Cryptid Forest 2: a goal, so the chapter finishes by itself)
+		"wade_phone":
+			game.announce("%s talked to Wade on the old phone! He's alive, deep under Cinder Gap. He said: tell Earl it's \"mud soup\"." % who, Color(0.95, 0.85, 0.45), 12.0)
+			game._award.rpc(100, "Wade's call")
+		"rockfall_clear":
+			game.announce("BOOM! The rockfall is blown wide open. The Deep Line goes all the way up to the main line again: Number 9 can come down!", Color(0.95, 0.85, 0.45), 12.0)
+			game._award.rpc(100, "Blew open the rockfall")
 
 		"deep_note":
 			game.announce("%s found a note in a locker: \"Something called me in Earl's voice. I ran, and the little ones' knocking led me to the lift and down here. Every night it calls down the shaft in Earl's voice, so I don't dare go back up. The little ones share their bread, and they showed me the lights can't cross the iron rails. I'm going on with them toward Cinder Gap. Tell Earl I'm alive. - Wade\"" % who, Color(0.95, 0.85, 0.45), 22.0)
@@ -973,7 +1238,8 @@ func on_flag(f: String, by: int) -> void:
 			game._give.rpc_id(by if by > 0 else 1, {"battery": 2}, "Wade left these")
 		"wade_cap":
 			var tail := "Go and tell Earl." if game.progress.get("talk_earl", false) == true else "Wade must be one of the two missing hunters the Sheriff told you about. Somebody called Earl will want to know."
-			tail += (" To be continued..." if Settings.part2 else (" To be continued in Part Two..." if preview() else " Maybe one day you'll follow him."))
+			if not Settings.part2:
+				tail += " To be continued in Part Two..." if preview() else " Maybe one day you'll follow him."
 			game.announce("%s found Wade's orange hunting cap hanging on the gate, where two bars are bent apart, and a W scratched in the wall. Wade went on toward Cinder Gap: he's alive! %s" % [who, tail], Color(0.95, 0.85, 0.45), 14.0)
 			game._award.rpc(150, "Wade's trail")
 			game._paid.rpc(60, "Reward from the Sheriff for news of a missing hunter")
@@ -1012,8 +1278,16 @@ func preview() -> bool:
 ## Cryptid Forest 2: what NEXT says and where the yellow light points. Like side_step (Part 1's purple light),
 ## step by step: the cage, the headlamp, Pip, Wade's trail, then Earl.
 func guide() -> Dictionary:
-	var st := side_step()
 	var me: Player = game.local_player
+	# chapter 1's kit goal still open after Wade's trail is found (a kid skipped Pip, or friends split the kit):
+	# back to the lamp room for whatever this player hasn't got
+	if Settings.part2 and me and game.flags.has("wade_cap") and game.progress.get("p2_kit", false) != true:
+		var want := "headlamp" if Profile.count("headlamp") == 0 else "canary"
+		if not World.is_deep(me.global_position):
+			return {"text": "Ride the cage lift back down: in the lamp room, take a miner's headlamp AND Pip the canary.", "pos": top_cage}
+		return {"text": ("Take a miner's headlamp from the shelf in the lamp room (yellow light)." if want == "headlamp"
+			else "Take Pip the canary from the hook in the lamp room (yellow light): Pip warns you about bad air."), "pos": points[want]}
+	var st := side_step()
 	if st.is_empty():
 		if game.flags.has("earl_told"):
 			return {"text": "Chapter complete! Explore, hunt, or go back down the Deep Line. More of Cryptid Forest 2 is coming.", "pos": Vector3.INF}
@@ -1170,6 +1444,16 @@ func _process(delta: float) -> void:
 		if deep:
 			game.refresh_night_vision()   # the dark comes down at once
 	_animate_light(delta)
+	if _rockfall and game.flags.has("rockfall_clear"):
+		_open_rockfall()
+	_kit_check()
+	if phone_rings():
+		_ring_t -= delta
+		if _ring_t <= 0.0:
+			_ring_t = 4.0
+			var ph: Vector3 = points["phone"] + Vector3.UP * 1.4
+			for k in range(2):
+				game._later(0.01 + k * 0.35, func() -> void: Sfx.play_at("chime", ph, -2.0, 2.6, 75.0))
 	if _pip_node:
 		_pip_node.visible = Profile.count("canary") == 0
 	if _cap_node:

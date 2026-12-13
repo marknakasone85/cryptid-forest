@@ -57,6 +57,7 @@ var flee_from := Vector3.ZERO
 var atk_cd := 0.0
 var think_t := 0.0
 var harvested := false
+var arrows_in := 0           # host: arrows that hit it (skinning the body pulls them back out)
 var pose := POSE_NONE
 var pose_t := 0.0
 var lit := false
