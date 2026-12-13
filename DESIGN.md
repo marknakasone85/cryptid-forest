@@ -508,15 +508,24 @@ built on its own branch, part1-traps, and joins the next release). New tools are
   never two on one spot, up to 6 each). The key hints show "Y trap" while you have one.
 - **SNAP:** a monster or animal that steps on it is caught: the jaws slam shut (a clang, sparks, blood), it's
   bitten (35 on Easy, 30 Normal, 25 Hard) and **can't walk** for 8 s on Easy (6 Normal, 4.5 Hard; the big
-  ones, 300 hp and up, tear free in 60% of that). It can still turn and swing at anyone who walks right up.
-  A squirrel is killed outright (dinner). The trap rattles on its chain while something pulls at it.
+  ones, 300 hp and up, tear free in 60% of that). It can still turn and swing at anyone who walks right up,
+  and the message says so. The jaws close on its nearest leg; it yanks at it and the chain rattles.
+  A deer can be caught too (then shoot it for its hide); squirrels are too light to set it off, so they
+  don't use the traps up.
 - Everyone hears "SNAP! Sam's trap caught the bear!" (and the owner gets 10 XP); a deer or squirrel is only
   told to whoever set it.
-- **People are never caught**, and the Mothman (flies), the wisp fairies (float), the Hollow Witch and the
-  Tailypo (quests a trap mustn't spoil) never are.
+- **People are never caught**, and the Mothman (flies), the wisp fairies (float), the Hidebehind (it slips
+  away the moment it's hurt), the Hollow Witch and the Tailypo (quests a trap mustn't spoil) never are.
 - **Look at a trap and tap E** to pick it back up, sprung or not (it wins over the cabin door it guards; one
   right at your feet works without looking). Press Y to set it again.
-- On the map: a small steel ring for each trap, red while something is caught. Traps stay in the save.
+- On the map: a small steel ring for each trap, red while something is caught. Traps stay in the save with
+  the name of whoever set them (so "Your trap caught..." and the XP still work after a reload). Traps set in
+  a chapter replay come back to your pack when it ends, and a new campaign gives back the old world's.
+- The review caught: replays and new campaigns losing traps for good, the Hidebehind "caught" and gone in the
+  same moment, a trap bite making a monster forget who it was after (and jump out at a kid all over again),
+  owners forgotten after a reload, late joiners not seeing what a trap was holding, a glance at a trap
+  cancelling a hold-E bar, picking traps up through walls, fast runners skipping over the pan, and squirrels
+  using up every trap.
 - Good places: the path to a cabin door (night monsters come that way to scratch and peek), round the
   farmhouse in the grey siege, by a river crossing for the Grafton Monster.
 
