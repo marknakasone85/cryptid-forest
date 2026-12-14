@@ -4,10 +4,10 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.15.0"   # both computers need the same version to play together
+const GAME_VERSION := "0.15.1"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: steel traps! Buy one at Hank's (or make one from 2 scrap at a workbench) and press Y to set it. A monster that steps on it is stuck for a few seconds. Look at it and tap E to pick it up. Cryptid Forest 2 is finished too: get it to ride the Deep Line to Cinder Gap!"
-const WHATS_NEW_2 := "New: steel traps! Get one at Hank's and press Y to set it: a monster that steps on it is stuck for a few seconds (a charging Sheepsquatch stops dead). And the WHOLE of Cryptid Forest 2! Ride the Deep Line to Cinder Gap, meet Opal, explore the big cave, ride the boat on the river under the hill, find Wade... and beat the Snallygaster on the trestle. New: crossbow, lever-action, miner's pick, glow sticks, gas mask, searchlight."
+const WHATS_NEW := "Fixed: you can walk in through every door, even when someone stands next to it (look at the door and press E). New: steel traps! Buy one at Hank's (or make one from 2 scrap at a workbench) and press Y to set it. A monster that steps on it is stuck for a few seconds. Cryptid Forest 2 is finished too!"
+const WHATS_NEW_2 := "Fixed in Cinder Gap: every door works (the stair house by Opal's lodge, the school, the church, the store, the mine office), and the stair house now stands beside the lodge, its door facing away from it. Fall into the gorge and the creek breaks your fall: hold E to climb up the rocks. The footbridge has no ledge at the end any more. Plus steel traps: press Y to set one (Hank sells them)."
 
 # Collision layers (bit values).
 const L_WORLD := 1

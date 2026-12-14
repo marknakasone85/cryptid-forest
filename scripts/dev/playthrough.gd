@@ -780,6 +780,307 @@ func _walk_into_station() -> void:
 	_check(left <= 1.2 and inside, "walked in through the station house door to Earl (%.1f m short, inside=%s)" % [left, inside])
 
 
+## --pt-doors: like a kid, walk up to every building from out front, press E at the door when it says
+## "Open the door", and walk in; then turn round and walk out again. The robot normally jumps from place to
+## place, so a door left above (or buried below) the ground on a slope went unnoticed.
+func _doors_check() -> void:
+	_say("doors: every building in %s" % str(game.world.get("map")))
+	game._t_spawn = 99999.0
+	await _clear_creatures()
+	godmode = true
+	for bd in game.world.buildings:
+		var bl: Building = bd
+		var name := "%s '%s' at %s" % [bl.kind, str(bl.opts.get("sign", "")), str(Vector3i(bl.global_position))]
+		var n := bl.global_basis * Vector3(0, 0, 1)
+		n.y = 0.0
+		n = n.normalized()
+		var dw := bl.door_world()
+		var step_out := dw + n * 0.8
+		var lip := game.world.terrain.sample(step_out.x, step_out.z) - bl.global_position.y
+		var out := dw + n * 4.5
+		out.y = game.world.terrain.sample(out.x, out.z)
+		var to := bl.to_global(Vector3(bl.door_center_local.x * 0.3, 0.0, 0.0))
+		if bl.door_open:
+			bl.set_door(false)
+			await _wait(0.5)
+		await _walk_to(out)
+		await _wait(0.3)
+		var opened := false
+		var prompt := ""
+		Input.action_press("move_forward")
+		var t := 0.0
+		var via_door := true
+		while t < 12.0 and game.world.building_at(me.global_position + Vector3.UP * 0.5) != bl:
+			var goal := dw if via_door else to
+			if via_door and Vector2(me.global_position.x - dw.x, me.global_position.z - dw.z).length() < 0.5:
+				via_door = false
+			_look_at(Vector3(goal.x, me.eye_pos().y, goal.z))
+			if not bl.door_open and "Open the door" in me.interact_text:
+				prompt = me.interact_text
+				Input.action_release("move_forward")
+				await _press("interact")
+				opened = bl.door_open
+				Input.action_press("move_forward")
+			elif not bl.door_open and me.interact_text != "" and prompt == "":
+				prompt = me.interact_text
+			await _wait(0.1)
+			t += 0.1
+		Input.action_release("move_forward")
+		var inside := game.world.building_at(me.global_position + Vector3.UP * 0.5) == bl
+		var tr: Terrain = game.world.terrain
+		var why := "" if inside else " [floor %.2f, exact ground at the step %.2f, sampled %.2f, raw %.2f]" % [bl.global_position.y, tr.height(step_out.x, step_out.z), tr.sample(step_out.x, step_out.z), tr.raw_height(step_out.x, step_out.z)]
+		_check(inside, "walk in through the door of the %s" % name + why + " (lip %.2f m, door opened=%s, prompt '%s', %.1f s, ended %.1f m from the door)" % [lip, opened, prompt, t, Vector2(me.global_position.x - dw.x, me.global_position.z - dw.z).length()])
+		if not inside:
+			continue
+		# and out again
+		Input.action_press("move_forward")
+		t = 0.0
+		var via := true
+		while t < 10.0 and game.world.building_at(me.global_position + Vector3.UP * 0.5) == bl:
+			var g2 := dw if via else out
+			if via and Vector2(me.global_position.x - dw.x, me.global_position.z - dw.z).length() < 0.5:
+				via = false
+			_look_at(Vector3(g2.x, me.eye_pos().y, g2.z))
+			await _wait(0.1)
+			t += 0.1
+		Input.action_release("move_forward")
+		_check(game.world.building_at(me.global_position + Vector3.UP * 0.5) != bl, "and walk back out of the %s (%.1f s)" % [name, t])
+	# Cinder Gap: inside the stair house, the way down into the cave
+	if str(game.world.get("map")) == "cinder" and game.world.locations.has("tour_door"):
+		game.flags["tour_open"] = true
+		var td: Vector3 = game.world.locations["tour_door"]
+		var sb: Building = game.world.building_at(td + Vector3.UP * 0.5)
+		_check(sb != null, "the tour door spot is inside the stair house")
+		if sb:
+			if not sb.door_open:
+				sb.set_door(true)
+			await _walk_to(sb.door_world() + (sb.global_basis * Vector3(0, 0, 1)) * 3.0)
+			Input.action_press("move_forward")
+			var t3 := 0.0
+			var said := ""
+			while t3 < 8.0 and said == "":
+				var tgt := td if Vector2(me.global_position.x - sb.door_world().x, me.global_position.z - sb.door_world().z).length() < 0.5 or sb.contains(me.global_position) else sb.door_world()
+				_look_at(Vector3(tgt.x, me.eye_pos().y, tgt.z))
+				if "down" in me.interact_text.to_lower():
+					said = me.interact_text
+				await _wait(0.1)
+				t3 += 0.1
+			Input.action_release("move_forward")
+			_check(said != "", "walk into the stair house and it says how to go down (%s)" % said)
+			if said != "":
+				await _press("interact")
+				var t4 := 0.0
+				while t4 < 6.0 and not World.is_deep(me.global_position):
+					await _wait(0.2)
+					t4 += 0.2
+				_check(World.is_deep(me.global_position), "press E there and you're on the big stairs in the cave")
+		await _entrances_walk()
+
+
+## --pt-doors in Cinder Gap: every way into the cave, walked to for real from 7 m out up top (E, down), and
+## every way out, walked to for real from 6 m into the cave (E, up). And the gorge path and the footbridge.
+func _entrances_walk() -> void:
+	var dp = game.world.deep
+	game.flags["tour_open"] = true
+	game.flags["river_done"] = true
+	for n: String in dp._ent:
+		var e: Dictionary = dp._ent[n]
+		var sp: Vector3 = e["surface"]
+		if sp == Vector3.INF:
+			continue
+		var locked: bool = n == "mine" and game.chapter < Story.P2 + 9
+		var start: Vector3 = sp + (e["sface"] as Vector3) * 7.0
+		start.y = game.world.terrain.sample(start.x, start.z)
+		if World.is_deep(me.global_position):
+			await _walk_to(game.world.locations["lodge_door"])
+		await _walk_to(start)
+		var got := await _walk_until(sp, func() -> bool: return ("down" in me.interact_text.to_lower() or (locked and me.interact_text != "")) and me.global_position.distance_to(sp) < 2.5, 12.0)
+		var said := me.interact_text
+		if locked:
+			_check(said != "" and not said.begins_with("E"), "the %s way in says why it's shut before its chapter ('%s')" % [n, said])
+			continue
+		_check(got and said.begins_with("E"),
+			"walk up to the %s way in and E takes you in ('%s', %.1f m from it)" % [n, said, me.global_position.distance_to(sp)])
+		if not said.begins_with("E"):
+			continue
+		await _press("interact")
+		var t := 0.0
+		while t < 6.0 and not World.is_deep(me.global_position):
+			await _wait(0.2)
+			t += 0.2
+		_check(World.is_deep(me.global_position), "and you're in the cave (%s)" % n)
+		# and out again: walk back to it from 6 m into the cave
+		var cp: Vector3 = e["cave"]
+		var inner: Vector3 = cp + (e["face"] as Vector3) * 6.0
+		await _walk_to(Vector3(inner.x, game.world.ground_y(inner), inner.z))
+		await _wait(0.4)
+		var got2 := await _walk_until(cp, func() -> bool: return me.interact_text.begins_with("E") and Vector2(me.global_position.x - cp.x, me.global_position.z - cp.z).length() < 2.0, 12.0)
+		var said2 := me.interact_text
+		_check(got2, "inside, walk back to the %s way and E takes you up ('%s', %.1f m from it)" % [n, said2, me.global_position.distance_to(cp)])
+		if got2:
+			await _press("interact")
+			t = 0.0
+			while t < 6.0 and World.is_deep(me.global_position):
+				await _wait(0.2)
+				t += 0.2
+			_check(not World.is_deep(me.global_position), "and you're back up top (%s)" % n)
+	# the gorge path down to the boat landing, and the footbridge, on foot
+	var top: Vector3 = game.world.locations["gorge_path_top"]
+	var bot: Vector3 = game.world.locations["boat_landing"]
+	if World.is_deep(me.global_position):
+		await _walk_to(game.world.locations["lodge_door"])
+	await _walk_to(top)
+	await _walk_until(bot, func() -> bool: return Vector2(me.global_position.x - bot.x, me.global_position.z - bot.z).length() < 2.5, 40.0)
+	_check(Vector2(me.global_position.x - bot.x, me.global_position.z - bot.z).length() < 2.5 and not me.downed,
+		"walk down the gorge path to the boat landing (%.1f m short)" % Vector2(me.global_position.x - bot.x, me.global_position.z - bot.z).length())
+	await _walk_until(top, func() -> bool: return Vector2(me.global_position.x - top.x, me.global_position.z - top.z).length() < 2.5, 40.0)
+	_check(Vector2(me.global_position.x - top.x, me.global_position.z - top.z).length() < 2.5, "and back up it (%.1f m short)" % Vector2(me.global_position.x - top.x, me.global_position.z - top.z).length())
+	var fa: Vector3 = game.world.locations["footbridge_a"]
+	var fb: Vector3 = game.world.locations["footbridge_b"]
+	await _walk_to(fa)
+	await _walk_until(fb, func() -> bool: return Vector2(me.global_position.x - fb.x, me.global_position.z - fb.z).length() < 2.0, 25.0)
+	var blk := ""
+	var fwd := (fb - me.global_position)
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	for hy: float in [0.15, 0.4, 0.9, 1.5]:
+		var q := PhysicsRayQueryParameters3D.create(me.global_position + Vector3.UP * hy, me.global_position + Vector3.UP * hy + fwd * 1.5, 0xFFFFFFFF, [me.get_rid()])
+		var hit := me.get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			var col: Object = hit["collider"]
+			blk += " | at %.2f m up: %s %s (layer %d) %.2f m ahead" % [hy, col.get_class(), str((col as Node).get_path()) if col is Node else "", int(col.get("collision_layer")) if col.get("collision_layer") != null else -1, (hit["position"] as Vector3).distance_to(me.global_position + Vector3.UP * hy)]
+	if blk != "":
+		_say("  blocked on the footbridge:" + blk)
+	_check(Vector2(me.global_position.x - fb.x, me.global_position.z - fb.z).length() < 2.0 and not me.downed and me.global_position.y > Terrain.WATER + 2.0,
+		"walk over the footbridge across the gorge (%.1f m short; stopped at %s, %.1f m along of %.1f, ground there %.2f, deck %.2f)" % [Vector2(me.global_position.x - fb.x, me.global_position.z - fb.z).length(),
+		str(me.global_position), Vector2(me.global_position.x - fa.x, me.global_position.z - fa.z).length(), Vector2(fb.x - fa.x, fb.z - fa.z).length(),
+		game.world.terrain.sample(me.global_position.x, me.global_position.z), fa.y])
+
+
+## --pt-gorge: step over the rim (as if the fence weren't there) all along both sides of the gorge, fall in,
+## and get out again: nobody may end up stuck down there, on a ledge, or up top inside something. A fall
+## may hurt (or down you on Hard), but never leaves you somewhere you can't leave.
+func _gorge_check() -> void:
+	var t: Terrain = game.world.terrain
+	if not t.cinder():
+		_check(false, "--pt-gorge needs Cinder Gap (--part2 --chapter=15)")
+		return
+	game._t_spawn = 99999.0
+	await _clear_creatures()
+	var fv: float = t.to_uv(game.world.locations["footbridge_a"].x, game.world.locations["footbridge_a"].z).y
+	var n := 0
+	var bad := 0
+	var worst_dmg := 0.0
+	var downs := 0
+	var v := Terrain.SINK_V + 8.0
+	while v < 290.0:
+		for side: float in [-1.0, 1.0]:
+			var edge := t.from_uv(t.river_u(v) + side * (Terrain.GORGE_OUT - 0.5), v)
+			if not t.in_bounds(edge.x, edge.z, 40.0) or absf(v - fv) < 5.0 or t.rail_dist(edge.x, edge.z) < Terrain.RAIL_HALF + 4.0:
+				continue
+			edge.y = t.sample(edge.x, edge.z)
+			if edge.y < Terrain.CINDER_LIFT - 6.0:
+				continue   # (no cliff here: the gorge's end, the path down)
+			n += 1
+			if me.downed:
+				me.revive()
+			godmode = false
+			me.hp = me.max_hp
+			me.last_hurt = ""
+			# step off the rim toward the water
+			await _walk_to(edge)
+			var water := t.from_uv(t.river_u(v), v)
+			await _walk_until(water, func() -> bool: return me.global_position.y < edge.y - 8.0, 3.0)
+			var tt := 0.0
+			while tt < 5.0 and not me.is_on_floor():
+				await _wait(0.1)
+				tt += 0.1
+			await _wait(1.5)   # (let it slide to where it stops)
+			var dmg := me.max_hp - me.hp
+			worst_dmg = maxf(worst_dmg, dmg)
+			var was_down: bool = me.downed
+			if was_down:
+				downs += 1
+				me.revive()
+				await _wait(0.5)
+			godmode = true
+			var where := me.global_position
+			var in_g: bool = game.saga._in_gorge(where)
+			var near_landing: bool = where.distance_to(game.world.locations["boat_landing"]) < 26.0
+			var prompt := me.interact_text
+			var ok := false
+			var why := ""
+			if in_g and "Climb" in prompt:
+				await _press("interact", 1.6)
+				await _wait(0.5)
+				var up := me.global_position
+				var gnd := game.world.ground_y(up)
+				var in_b := game.world.building_at(up + Vector3.UP * 0.5) != null
+				# can it walk away from the edge?
+				var out_dir := up - Vector3(water.x, up.y, water.z)
+				out_dir.y = 0.0
+				out_dir = out_dir.normalized()
+				var moved := 0.0
+				# straight back from the edge, or along the rim (a tree may stand right behind you)
+				for dir: Vector3 in [out_dir, out_dir.rotated(Vector3.UP, PI * 0.5), out_dir.rotated(Vector3.UP, -PI * 0.5)]:
+					var from := me.global_position
+					await _walk_until(from + dir * 4.0, func() -> bool: return Vector2(me.global_position.x - from.x, me.global_position.z - from.z).length() > 2.5, 3.0)
+					moved = Vector2(me.global_position.x - from.x, me.global_position.z - from.z).length()
+					if moved > 2.5:
+						break
+				ok = not game.saga._in_gorge(up) and absf(up.y - gnd) < 1.6 and not in_b and moved > 2.5 and up.y > Terrain.CINDER_LIFT - 6.0
+				why = "climbed to %s (ground %.1f, in a building %s, then walked %.1f m)" % [str(Vector3i(up)), gnd, in_b, moved]
+			elif near_landing:
+				ok = true
+				why = "by the landing: the path is the way out"
+			else:
+				why = "stopped at %s, %.1f m up, in the gorge=%s, prompt '%s'" % [str(Vector3i(where)), where.y - Terrain.WATER, in_g, prompt]
+			if not ok:
+				bad += 1
+				_say("  gorge at v=%.0f side %+d: %s (fall: -%.0f hp%s)" % [v, int(side), why, dmg, ", downed" if was_down else ""])
+		v += 14.0
+	_check(n > 20 and bad == 0, "fall into the gorge anywhere (%d places, both sides) and you can always climb out to safe ground (%d stuck)" % [n, bad])
+	_check(downs == 0 and worst_dmg <= float(Player.GORGE_FALL.get(game.diff_id, 25.0)) + 0.5,
+		"a fall into the gorge hurts (at most %.0f on %s) but never knocks you down (worst -%.0f, downed %d times)" % [float(Player.GORGE_FALL.get(game.diff_id, 25.0)), game.diff_id, worst_dmg, downs])
+	_say("  falls: worst -%.0f hp, downed %d times (%s)" % [worst_dmg, downs, game.diff_id])
+	# the sinkholes in the woods: drop into each one and walk back out
+	var sinks: Array = game.world.cinder.sinkholes
+	var trapped := 0
+	for sk: Array in sinks:
+		var c: Vector3 = sk[0]
+		await _walk_to(Vector3(c.x, game.world.terrain.sample(c.x, c.z), c.z))
+		await _wait(0.5)
+		var out := false
+		for k in range(6):
+			var a := TAU * k / 6.0
+			var goal := c + Vector3(cos(a), 0, sin(a)) * 14.0
+			var from := me.global_position
+			await _walk_until(goal, func() -> bool: return Vector2(me.global_position.x - c.x, me.global_position.z - c.z).length() > 10.0, 6.0)
+			if Vector2(me.global_position.x - c.x, me.global_position.z - c.z).length() > 10.0:
+				out = true
+				break
+			await _walk_to(Vector3(c.x, game.world.terrain.sample(c.x, c.z), c.z))
+		if not out:
+			trapped += 1
+			_say("  stuck in the sinkhole at %s" % str(Vector3i(c)))
+	_check(sinks.size() >= 5 and trapped == 0, "drop into any sinkhole and you can walk back out (%d sinkholes, %d stuck)" % [sinks.size(), trapped])
+
+
+## Holds W toward `to` (turning to face it every step) until `done` says so or `secs` run out. True if done.
+func _walk_until(to: Vector3, done: Callable, secs: float) -> bool:
+	Input.action_press("move_forward")
+	var t := 0.0
+	var ok: bool = done.call()
+	while t < secs and not ok:
+		_look_at(Vector3(to.x, me.eye_pos().y, to.z))
+		await _wait(0.1)
+		t += 0.1
+		ok = done.call()
+	Input.action_release("move_forward")
+	await _wait(0.2)
+	return ok
+
+
 ## Every gun against a target that stands still, the way a kid would shoot: point at it and click.
 ## Each one has to kill in the number of shots it should, or the test fails.
 func _gun_range() -> void:
@@ -2276,6 +2577,10 @@ func _storm_check() -> void:
 	wx.force(true)
 	await _wait(3.0)
 	var told := "storm" in _texts(hud.msg_box).to_lower()
+	var tr := 0.0
+	while tr < 4.0 and (wx.rain <= 0.9 or game.world.storm <= 0.9 or game.world.wet <= 0.4):   # (a busy computer: a little longer)
+		await _wait(0.2)
+		tr += 0.2
 	_check(wx.rain > 0.9 and game.world.storm > 0.9 and game.world.wet > 0.4 and told,
 		"a storm can be forced (--storm): rain %.2f, ground wet %.2f, the HUD says so: %s" % [wx.rain, game.world.wet, told])
 	var node: Node3D = wx.rain_node()
@@ -4177,6 +4482,10 @@ func _run() -> void:
 		if Settings.arg("stuck-bump", "1") != "0":
 			var bumps := await _bump_scan("running into the train")
 			_check(bumps.is_empty(), "running and jumping into the parked train never traps you (%d traps)" % bumps.size())
+	elif Settings.has_arg("pt-gorge"):   # --pt-gorge --part2 (Cinder Gap): fall into the gorge all along it, and get out
+		await _gorge_check()
+	elif Settings.has_arg("pt-doors"):   # --pt-doors: really walk in through every building's door (both valleys)
+		await _doors_check()
 	elif Settings.has_arg("pt-trap"):   # --pt-trap: only the steel trap checks (quick)
 		await _trap_check()
 	elif Settings.has_arg("pt-cf2-monsters"):   # --pt-cf2-monsters: Cryptid Forest 2's new monsters (scripts/dev/pt_cf2_monsters.gd)

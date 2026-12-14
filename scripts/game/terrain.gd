@@ -221,11 +221,12 @@ func height(x: float, z: float) -> float:
 		var dd := p2.distance_to(c)
 		var r: float = p[1]
 		var ph: float = p[2]
+		var reach: float = p[4]
 		if dd < r:
 			h = ph
-		elif dd < r + 40.0:   # only nearby: fades back to the natural ground 25-40 m out
+		elif dd < r + reach:   # only nearby: fades back to the natural ground 25-40 m out (a small place: sooner)
 			var lim := (dd - r) * 0.7
-			h = lerpf(clampf(h, ph - lim, ph + lim), h, smoothstep(r + 25.0, r + 40.0, dd))
+			h = lerpf(clampf(h, ph - lim, ph + lim), h, smoothstep(r + reach * 0.625, r + reach, dd))
 	h = maxf(h, _edge_wall(x, z, h))
 	var rd := river_dist(x, z)
 	if not rail_bed.is_empty():
@@ -269,11 +270,13 @@ func height(x: float, z: float) -> float:
 	return h
 
 
-func add_pad(center: Vector3, radius: float, falloff: float = 10.0, at_height: float = -999.0) -> float:
+## `reach`: how far out the ground round it is kept walkable (no steeper than 35 degrees). A small place
+## (a building's plot, a sinkhole) keeps it short, so it never tilts the level ground of another place nearby.
+func add_pad(center: Vector3, radius: float, falloff: float = 10.0, at_height: float = -999.0, reach: float = 40.0) -> float:
 	var hh := at_height
 	if hh < -900.0:
 		hh = maxf(raw_height(center.x, center.z), 3.0)
-	pads.append([Vector2(center.x, center.z), radius, hh, falloff])
+	pads.append([Vector2(center.x, center.z), radius, hh, falloff, reach])
 	return hh
 
 

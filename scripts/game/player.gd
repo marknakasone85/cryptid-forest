@@ -124,6 +124,7 @@ var _bow_tip := false
 var _hold_key := ""
 var target := {}
 var fall_speed := 0.0
+const GORGE_FALL := {"easy": 10.0, "normal": 25.0, "hard": 40.0}   # the most a fall into Cinder Gap's gorge hurts
 var air_top_y := 0.0   # highest point since you last stood on the ground (fall damage counts the drop)
 var stamina_lock := 0.0
 var rock_cd := 0.0
@@ -546,7 +547,13 @@ func _local_physics(delta: float) -> void:
 			var drop := maxf(air_top_y - global_position.y, 0.0)
 			var v := minf(fall_speed, sqrt(2.0 * GRAVITY * drop))
 			if v > 12.5:
-				_hurt_self((v - 12.5) * 9.0)
+				var fdmg := (v - 12.5) * 9.0
+				if game.saga and game.saga.gorge_floor(global_position):
+					# Cinder Gap's gorge: the creek and its gravel break the fall. It hurts, but you stay on your
+					# feet to climb out (knocked down at the bottom, nobody could reach you)
+					fdmg = minf(minf(fdmg, float(GORGE_FALL.get(game.diff_id, 25.0))), maxf(hp - 5.0, 0.0))
+					game.hud.message("Ow! You fell down into the gorge. Hold E to climb up the rocks.", Color(0.95, 0.85, 0.6), 5.0)
+				_hurt_self(fdmg)
 			fall_speed = 0.0
 			air_top_y = global_position.y
 			if act and Input.is_action_just_pressed("jump") and stamina > 8.0:
@@ -1237,6 +1244,15 @@ func _scan() -> void:
 			if score < best_score:
 				best_score = score
 				best_npc = str(nid)
+	# ...but someone standing by a door mustn't keep it shut: looking at the door rather than at them, E opens it
+	if best_npc != "":
+		var bn: Npc = game.world.npcs[best_npc]
+		var to_npc := (bn.global_position + Vector3.UP * 1.4 - eye_pos()).normalized()
+		for bd in game.world.buildings:
+			var db: Building = bd
+			if db.near_door(pos + Vector3.UP, 2.0) and look.dot((db.door_world() - eye_pos()).normalized()) > look.dot(to_npc) + 0.05:
+				best_npc = ""
+				break
 	if best_npc != "":
 		_set_target({"key": "npc" + best_npc, "kind": "npc", "id": best_npc}, "E  Talk to %s" % Story.NPCS[best_npc]["name"])
 		return
@@ -1303,6 +1319,11 @@ func _scan() -> void:
 	for sp in game.story_points():
 		var o: Dictionary = sp["o"]
 		if (sp["pos"] as Vector3).distance_to(pos) < float(o.get("reach", 3.4)):
+			# something inside a building (Wade's knife on the store counter) only from inside: not through the
+			# wall, and not instead of "Open the door"
+			var sb := game.world.building_at((sp["pos"] as Vector3) + Vector3.UP * 0.3)
+			if sb != null and sb != inside:
+				continue
 			var lack := game.point_lack(o)
 			if lack == "":
 				_set_target({"key": "sp_" + str(sp["id"]), "kind": "story", "id": sp["id"], "hold": _hold(float(o.get("hold", 0.9))) / _engineer(o)}, str(o["prompt"]))
@@ -1490,7 +1511,7 @@ func _black_out() -> void:
 	velocity = Vector3.ZERO
 	climbing = false
 	_trail.clear()
-	game.hud.big_title("You blacked out", ("Something dragged you back to the lamp room." if deep else "Somebody dragged you back to Hollow Creek.") + (" You lost $%d." % lost if lost > 0 else ""))
+	game.hud.big_title("You blacked out", ("Something dragged you back to the lamp room." if deep else "Somebody dragged you back to %s." % ("the station yard" if game.world.map == "cinder" else "Hollow Creek")) + (" You lost $%d." % lost if lost > 0 else ""))
 	Profile.save_profile()
 	_send_status()
 

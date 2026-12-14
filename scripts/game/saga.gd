@@ -421,6 +421,12 @@ func _goal_open(id: String) -> bool:
 	return false
 
 
+## Down in the gorge at all (by the landing too): where a fall in is softened (Player).
+func gorge_floor(p: Vector3) -> bool:
+	var t: Terrain = world.terrain
+	return t.cinder() and not World.is_deep(p) and p.y < Terrain.CINDER_LIFT - 7.0 and t.river_dist(p.x, p.z) < Terrain.GORGE_OUT + 1.0
+
+
 func _in_gorge(p: Vector3) -> bool:
 	var t: Terrain = world.terrain
 	if not t.cinder() or World.is_deep(p) or p.y > Terrain.CINDER_LIFT - 7.0:
@@ -477,9 +483,28 @@ func _rim_near(p: Vector3) -> Vector3:
 	var side := signf(uv.x - t.river_u(uv.y))
 	if side == 0.0:
 		side = -1.0
-	var q := t.from_uv(t.river_u(uv.y) + side * (Terrain.GORGE_OUT + 3.5), uv.y)
-	q.y = t.sample(q.x, q.z) + 1.0
-	return q
+	# the nearest clear spot up there (not in a tree, a boulder, a building or the fence): a little way along
+	# the rim or further back from it
+	var space := world.get_world_3d().direct_space_state
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.45
+	cap.height = 1.7
+	var qp := PhysicsShapeQueryParameters3D.new()
+	qp.shape = cap
+	qp.collision_mask = GameData.L_WORLD | GameData.L_DOOR
+	var first := Vector3.INF
+	for back: float in [3.5, 5.5, 8.0]:
+		for along: float in [0.0, 2.5, -2.5, 5.0, -5.0, 8.0, -8.0]:
+			var q := t.from_uv(t.river_u(uv.y + along) + side * (Terrain.GORGE_OUT + back), uv.y + along)
+			q.y = t.sample(q.x, q.z) + 1.0
+			if first == Vector3.INF:
+				first = q
+			if world.building_at(q) != null or not t.in_bounds(q.x, q.z, 30.0):
+				continue
+			qp.transform = Transform3D(Basis(), q + Vector3.UP * 0.25)
+			if space.intersect_shape(qp, 1).is_empty():
+				return q
+	return first
 
 
 # ================================================================ the cave (World.deep: scripts/game/deep.gd)

@@ -1187,6 +1187,17 @@ with the headlamp, chalk, Pip, cold iron and the Beast of Bladenboro.
   limited free tier).
 
 ## Notes and decisions
+- **Every door and way in is walked for real (v0.15.1).** The robot used to jump from place to place, so a door
+  1.75 m up a slope never showed. `--pt-doors` walks up to every building, presses E at "Open the door", walks
+  in and out, and in Cinder Gap walks to every cave entrance and exit, the gorge path and the footbridge; run it
+  on many seeds (`--seed=`), since each campaign's valley is different. `--pt-gorge` falls into the gorge all
+  along both rims and climbs out, and walks out of every sinkhole. Rules that came out of it: in Cinder Gap
+  every building gets its own level plot, added last, whose slope reaches only 10 m (`Terrain.add_pad`'s
+  `reach`), and small places (wool fence, map pieces, sinkholes) reach only 8-12 m, so no place tilts another's
+  level ground; the mine stays within a 35-degree slope of the company town; boulders and slag heaps keep off
+  every keep-clear area; the footbridge sags only over the gorge; looking at a door beats talking to someone
+  standing by it; a story point inside a building works only from inside. A fall into the gorge is softened
+  (10/25/40 hp by difficulty, never knocked down) and E climbs out to a clear spot on the rim.
 - "Monsters do enter houses… but stalk them" was read as **monsters don't enter houses** and harass them
   from outside instead.
 - **The wendigo keeps its antlers** (a deliberate choice). Antlers are a modern pop-culture design, first

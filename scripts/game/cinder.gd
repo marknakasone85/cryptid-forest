@@ -70,8 +70,17 @@ func plan(world) -> void:
 	# the mine office, the tipple and the old mine door, up the ridge
 	var mine := _uv(-104.0, 196.0)
 	var mh := maxf(t.raw_height(mine.x, mine.z), 3.0)
-	mine.y = t.add_pad(mine, 6.0, 7.0, mh)
 	var into := (_uv(-1.0, 0.0) - _uv(0.0, 0.0)).normalized()
+	# not so far above (or below) the company town that the slope between them reaches its buildings: the
+	# ground climbs at most 35 degrees off a flat area, so on some valleys the office's level lifted the
+	# ground in front of the company store's door (40 m: the town's flat plus its store and school)
+	var reach := INF
+	for q: Array in [[mine, 6.0], [mine + into * 4.0, 3.6], [mine + into * 8.0, 3.6], [mine + into * 11.0, 3.6],
+			[_uv(-96.0, 214.0), 8.0], [_uv(-88.0, 180.0), 7.0]]:
+		var qp: Vector3 = q[0]
+		reach = minf(reach, maxf(Vector2(qp.x - town.x, qp.z - town.z).length() - 40.0 - float(q[1]), 0.0) * 0.6)
+	mh = clampf(mh, town.y - reach, town.y + reach)
+	mine.y = t.add_pad(mine, 6.0, 7.0, mh)
 	for k: float in [4.0, 8.0, 11.0]:
 		t.add_pad(mine + into * k, 3.6, 3.0, mh)
 	w.locations["mine"] = mine
@@ -120,7 +129,7 @@ func plan(world) -> void:
 	for sk: Vector2 in [Vector2(-62.0, 284.0), Vector2(70.0, 120.0), Vector2(96.0, -20.0), Vector2(-84.0, -40.0), Vector2(84.0, 210.0)]:
 		var c := _uv(sk.x, sk.y)
 		var g := t.raw_height(c.x, c.z)
-		var bh := t.add_pad(c, 2.2, 7.0, g - 4.5)
+		var bh := t.add_pad(c, 2.2, 7.0, g - 4.5, 12.0)
 		c.y = bh
 		sinkholes.append([c, 2.2])
 		w._pad_list.append([c, 10.0])
@@ -131,20 +140,61 @@ func plan(world) -> void:
 	w.locations["hank_lost"] = hl
 	# the barbed wire fence with wool on it (the Sheepsquatch is close)
 	var wool := _uv(-70.0, 150.0)
-	wool.y = t.add_pad(wool, 2.5, 4.0)
+	wool.y = t.add_pad(wool, 2.5, 4.0, -999.0, 8.0)
 	w.locations["wool_fence"] = wool
 	w._pad_list.append([wool, 4.0])
 	# four pieces of the torn mine map, round the valley
 	var pieces := [Vector2(-58.0, 196.0), Vector2(-40.0, 248.0), Vector2(-96.0, 36.0), Vector2(-58.0, -96.0)]
 	for i in range(pieces.size()):
 		var mp := _uv(pieces[i].x, pieces[i].y)
-		mp.y = t.add_pad(mp, 2.0, 4.0)
+		mp.y = t.add_pad(mp, 2.0, 4.0, -999.0, 8.0)
 		w.locations["map_piece_%d" % (i + 1)] = mp
 		w._pad_list.append([mp, 3.0])
 	# the ridge where red eyes watch at dusk
 	var re := _uv(-150.0, 90.0)
 	re.y = t.raw_height(re.x, re.z)
 	w.locations["ridge_eyes"] = re
+	# last, so nothing reshapes them: level ground under every building and out past its door, so each floor
+	# sits on the ground and each door opens onto it (a slope left the school's door 1.4 m up and the stair
+	# house's 1.75 m up, and piled earth against a company house's door). Their slopes reach only a few metres,
+	# so they never tilt another place's level ground (the wool fence, the map pieces) either.
+	for hs in _house_spots():
+		var f: Vector3 = hs[1]
+		var hc: Vector3 = hs[0] + f * 0.9
+		var hr := Vector2(float(hs[2]) * 0.5, float(hs[3]) * 0.5 + 1.8).length() + 0.3
+		t.add_pad(hc, hr, 6.0, float(hs[4]), 10.0)
+		w._pad_list.append([hc, hr + 1.0])
+
+
+const STAIR_AT := Vector3(-11.0 * 0.5 - 6.0, 0.0, -6.0)   # the stair house, in the lodge's frame (11 x 8 m)
+
+
+## Where the buildings go, worked out the same way _company_town() and _lodge() place them:
+## [centre, facing (flat), width, depth, floor height].
+func _house_spots() -> Array:
+	var out: Array = []
+	var c: Vector3 = w.locations["company_town"]
+	var along := (_uv(0.0, 1.0) - _uv(0.0, 0.0)).normalized()
+	var across := (_uv(1.0, 0.0) - _uv(0.0, 0.0)).normalized()
+	for i in range(4):
+		for side: float in [-1.0, 1.0]:
+			out.append([c + along * (-18.0 + i * 12.0) + across * side * 12.0, -across * side, 6.5, 6.0, c.y])
+	out.append([c + along * 30.0, -along, 12.0, 9.0, c.y])     # the company store
+	out.append([c - along * 32.0, along, 10.0, 7.5, c.y])      # the school
+	out.append([c + across * 30.0, -across, 8.0, 11.0, c.y])   # the church
+	var l: Vector3 = w.locations["lodge"]
+	var to_gorge := _uv(t.river_u(-128.0), -128.0) - l
+	to_gorge.y = 0.0
+	to_gorge = to_gorge.normalized()
+	var lf := to_gorge.rotated(Vector3.UP, 0.6)
+	out.append([l, lf, 11.0, 8.0, l.y])                        # Opal's lodge
+	var lb := Basis(Vector3.UP, atan2(lf.x, lf.z))
+	out.append([l + lb * STAIR_AT, lb * Vector3(-1, 0, 0), 5.0, 4.5, l.y])   # the stair house, its door away from the lodge
+	var mo: Vector3 = w.locations["mine_office"]
+	out.append([mo, (_uv(1.0, 0.0) - _uv(0.0, 0.0)).normalized(), 8.0, 6.5, mo.y])   # the mine office (as _mine_ridge())
+	for o in out:
+		o[0] = Vector3(o[0].x, 0.0, o[0].z)
+	return out
 
 
 # ================================================================ building (after the ground)
@@ -529,8 +579,12 @@ func _lodge() -> void:
 		var a := k * PI * 0.5
 		Mats.box(w, Vector3(4.0, 0.1, 0.1), pen + Vector3(cos(a) * 2.0, 0.9, sin(a) * 2.0), fence, Vector3(0, a + PI * 0.5, 0))
 	# the stair house over the big stairs down into the tour cave
-	var sh := _flat(lodge.to_global(Vector3(-lodge.w * 0.5 - 2.0, 0, lodge.d * 0.5 + 9.0)))
-	var stair: Building = w._add_building("stairs", sh, to_gorge, 5.0, 4.5, 2.8,
+	# (beside the lodge, back from the gorge: in front of it, on some valleys the rim fence ran right across
+	# its door; its door faces away from the lodge, onto open ground)
+	var sh := _flat(lodge.to_global(STAIR_AT))
+	var sface := lodge.global_basis * Vector3(-1, 0, 0)
+	sface.y = 0.0
+	var stair: Building = w._add_building("stairs", sh, sface.normalized(), 5.0, 4.5, 2.8,
 		{"sign": "TO THE CAVE", "door_x": 0.0, "front_windows": [], "porch": false, "light_energy": 0.0,
 		"wall": Color(0.45, 0.42, 0.38), "roof": Color(0.2, 0.2, 0.22)})
 	w.locations["tour_door"] = stair.to_global(Vector3(0, 0.0, 0.2))
@@ -624,27 +678,28 @@ func _footbridge() -> void:
 	var plank := Mats.wood(Color(0.42, 0.32, 0.2))
 	var n := int(len / 0.5)
 	for i in range(n):
-		Mats.box(root, Vector3(1.8, 0.08, 0.42), Vector3(0, -0.04 - 0.35 * sin(PI * float(i) / n), -len * 0.5 + 0.25 + i * 0.5), plank, Vector3(0, rng.randf_range(-0.04, 0.04), 0))
+		var pz := -len * 0.5 + 0.25 + i * 0.5
+		Mats.box(root, Vector3(1.8, 0.08, 0.42), Vector3(0, _bridge_top(pz) - 0.04, pz), plank, Vector3(0, rng.randf_range(-0.04, 0.04), 0))
 	var rope := Mats.solid(Color(0.55, 0.45, 0.3))
 	for sx: float in [-0.95, 0.95]:
 		for k in range(12):
 			var z0 := -len * 0.5 + k * len / 12.0
 			var z1 := z0 + len / 12.0
-			var y0 := 1.0 - 0.35 * sin(PI * (z0 + len * 0.5) / len)
-			var y1 := 1.0 - 0.35 * sin(PI * (z1 + len * 0.5) / len)
-			_beam(root, root.to_global(Vector3(sx, y0, z0)), root.to_global(Vector3(sx, y1, z1)), 0.05, rope)
-	# solid: a gently sagging walkway (three pieces) and walls each side
+			_beam(root, root.to_global(Vector3(sx, 1.0 + _bridge_top(z0), z0)), root.to_global(Vector3(sx, 1.0 + _bridge_top(z1), z1)), 0.05, rope)
+	# solid: a walkway that sags gently over the gorge only, and lies level with the ground on both banks
+	# (sagging right to its ends, it left a little ledge of ground to climb at the far rim), and walls each side
 	var body := StaticBody3D.new()
 	body.collision_layer = GameData.L_WORLD
 	root.add_child(body)
-	for k in range(3):
-		var z0 := -len * 0.5 + k * len / 3.0
-		var z1 := z0 + len / 3.0
-		var y0 := -0.12 - 0.35 * sin(PI * (z0 + len * 0.5) / len)
-		var y1 := -0.12 - 0.35 * sin(PI * (z1 + len * 0.5) / len)
+	var zs := [-len * 0.5, -SAG_HALF, -SAG_HALF * 0.5, 0.0, SAG_HALF * 0.5, SAG_HALF, len * 0.5]
+	for k in range(zs.size() - 1):
+		var z0: float = zs[k]
+		var z1: float = zs[k + 1]
+		var y0 := _bridge_top(z0) - 0.1
+		var y1 := _bridge_top(z1) - 0.1
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
-		bs.size = Vector3(1.9, 0.2, len / 3.0 + 0.1)
+		bs.size = Vector3(1.9, 0.2, Vector2(z1 - z0, y1 - y0).length() + 0.1)
 		cs.shape = bs
 		cs.position = Vector3(0, (y0 + y1) * 0.5, (z0 + z1) * 0.5)
 		cs.rotation.x = -atan2(y1 - y0, z1 - z0)
@@ -659,6 +714,17 @@ func _footbridge() -> void:
 	for e: float in [-1.0, 1.0]:
 		for sx: float in [-1.0, 1.0]:
 			Mats.cyl(root, 0.12, 0.14, 1.6, Vector3(sx, 0.5, e * (len * 0.5 + 0.2)), Mats.wood(Color(0.3, 0.22, 0.15)))
+
+
+const SAG_HALF := 11.0   # the footbridge sags only this far either side of its middle (the gorge's rim is at 13 m)
+
+
+## The top of the footbridge's walkway `z` m from its middle, from its deck: level on the banks, dipping 25 cm
+## at the middle.
+func _bridge_top(z: float) -> float:
+	if absf(z) >= SAG_HALF:
+		return 0.0
+	return -0.25 * cos(PI * z / (SAG_HALF * 2.0))
 
 
 ## A split-rail fence along both rims of the gorge (a fall in from up there is a long way down), with gaps
@@ -753,6 +819,8 @@ func _limestone() -> void:
 	for p: Vector3 in spots:
 		if not t.in_bounds(p.x, p.z, 30.0) or t.rail_dist(p.x, p.z) < Terrain.RAIL_HALF + 2.0 or t.road_mask(p.x, p.z) > 0.05:
 			continue
+		if not w._clear(p.x, p.z, 2.5):
+			continue   # (never on a path, the footbridge's ends, or by a building: one sat at the end of the bridge)
 		var g := t.sample(p.x, p.z)
 		if g < Terrain.CINDER_LIFT - 6.0:
 			continue
@@ -782,6 +850,8 @@ func _slag() -> void:
 		var c: Vector3 = (m if k < 3 else tp) + Vector3(rng.randf_range(-16.0, 16.0), 0, rng.randf_range(-16.0, 16.0))
 		if t.rail_dist(c.x, c.z) < 8.0 or Vector2(c.x - m.x, c.z - m.z).length() < 8.0 or Vector2(c.x - tp.x, c.z - tp.z).length() < 9.0:
 			continue
+		if not w._clear(c.x, c.z, 3.5):
+			continue   # (not in front of the mine office's door, or on a path)
 		var n := Node3D.new()
 		w.add_child(n)
 		n.global_position = _flat(c)
