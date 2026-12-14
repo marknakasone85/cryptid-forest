@@ -3309,6 +3309,15 @@ func _debug_spawns() -> void:
 		Profile.add_item("lamp_oil", 3)
 		local_player.refresh_loadout()
 		local_player.equip_weapon("revolver")
+	if Settings.has_arg("weapon") and local_player and GameData.WEAPONS.has(Settings.arg("weapon")):   # screenshots: this in hand
+		Profile.give_weapon(Settings.arg("weapon"))
+		local_player.refresh_loadout()
+		local_player.equip_weapon(Settings.arg("weapon"))
+	if Settings.has_arg("no-hud"):   # screenshots: the picture only, no words on screen
+		hud.visible = false
+	if Settings.has_arg("lit") and world.deep:   # screenshots: every lamp underground already on
+		for g in world.deep._lights.keys():
+			world.deep._light_group(str(g), false)
 
 
 ## Walks up to one of each searchable thing (and a signal fire), taps E once, lets go,

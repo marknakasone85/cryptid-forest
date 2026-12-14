@@ -5,6 +5,56 @@ network. Built with **Godot 4.7** (free, open source) and runs natively on Apple
 
 See [DESIGN.md](DESIGN.md) for the full vision and the milestone roadmap.
 
+![A molotov sets a Wendigo and Bigfoot alight on the trail to Granny Nell's cabin](docs/screenshots/burning-wendigo-and-bigfoot.jpg)
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/mothman-lightning.jpg" alt="The Mothman's red eyes in a lightning storm at the hikers' camp"></td>
+    <td><img src="docs/screenshots/wendigo-in-the-storm.jpg" alt="A Wendigo stalks past a cabin in the rain"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>The Mothman, in a thunderstorm</sub></td>
+    <td align="center"><sub>A Wendigo in the rain, rifle up</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/bigfoot-at-dusk.jpg" alt="Bigfoot looms out of the dusk beside a cabin"></td>
+    <td><img src="docs/screenshots/night-vision.jpg" alt="Night-vision goggles show a Wendigo and a grey alien in the trees"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Bigfoot, at dusk, a little too close</sub></td>
+    <td align="center"><sub>Night-vision goggles: what's out there at 1 a.m.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/chupacabra.jpg" alt="A wounded chupacabra in the flashlight beam"></td>
+    <td><img src="docs/screenshots/on-the-hunt.jpg" alt="The game screen: a Hidebehind in the rain through the rifle"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Shotgun vs. chupacabra</sub></td>
+    <td align="center"><sub>Chapter 6: a Hidebehind on the way to Big Laurel Station</sub></td>
+  </tr>
+</table>
+
+**Cryptid Forest 2:** Cinder Gap, the Deep Line and the monsters under the mountain.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/cinder-gap-sheepsquatch-snallygaster.jpg" alt="The Sheepsquatch and the Snallygaster in burning Cinder Gap"></td>
+    <td><img src="docs/screenshots/sheepsquatch.jpg" alt="The Sheepsquatch caught in the flashlight in Cinder Gap"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>The Sheepsquatch and the Snallygaster in Cinder Gap, where the coal still burns underground</sub></td>
+    <td align="center"><sub>The Sheepsquatch, by the Gap School</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/cinder-gap-trestle.jpg" alt="The old railway trestle into Cinder Gap at dusk"></td>
+    <td><img src="docs/screenshots/deep-line-dancing-lights.jpg" alt="Dancing lights over the iron rails of the Deep Line"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>The old trestle into Cinder Gap</sub></td>
+    <td align="center"><sub>The Deep Line: stay on the iron rails</sub></td>
+  </tr>
+</table>
+
 ## Play
 
 There are two games from this one project: **Cryptid Forest** (Hollow Creek) and **Cryptid Forest 2** (the
@@ -208,7 +258,7 @@ Put these after `--`, e.g. `godot --path . -- --solo --hour=22 --spawn=wendigo`:
 `--solo` (press Play and start), `--menu-camp` (press Play and stay in the camp, for screenshots), `--host`, `--join=IP`, `--autostart=N`, `--name=X`, `--profile=X` (separate
 save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport=cabin_0|hiker_camp|silas|beacon_0|wreck|station|mine|farm|tunnel`,
 `--spawn=wendigo,bear,...`, `--showcase` (every creature lined up), `--flashlight`, `--rich`,
-`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S`, `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--goggles` (start with night-vision goggles on), `--face=<place>` (start looking at a place, for screenshots), `--pt-features` (with `--playthrough`: skip the story, only check the features and the shooting range), `--pt-trap` (only the steel trap checks), `--trap-demo` (an open and a sprung trap at your feet, for screenshots), `--pt-walk` (only walk over the footbridge, into the station house and up the trail to Granny Nell's cabin), `--pt-snipe=N` (only the head-shot sniping checks, N times over), `--showcase=bigfoot,deer --showcase-dist=4` (just these, this close; `--showcase-turn=90` side on, `--showcase-gap=M`, `--showcase-pose=7` the white doe standing up) with `--wound-test` (shots into every creature, for wound screenshots), `--gfx-tonemap=filmic|agx --gfx-exposure=X --gfx-sdfgi=0|1 --gfx-ssil=0|1` (compare looks), `--grass` (grass in headless runs), `--storm` (a thunderstorm now; `--strike-at=S` times the first lightning), `--witch-wound=arm_l` (Granny Nell already bandaged there), `--pt-stuck` (drop the player on every spot round the parked train and check they can walk away; `--stuck-ahead=M --stuck-behind=M --stuck-wide=M --stuck-step=M` set the area, and Godot's `--fixed-fps 30` before `--` makes it run faster than real time), `--exact` (with `--teleport`: right on the spot), `--census` (the player stands still and can't be hurt; prints how many monsters spawned, came within 45 m and within 12 m each game hour, then quits at `--census-until=H`, default 23), `--day=N`, `--exit-after=S`, `--seed=N`, `--pt-deep` (with `--playthrough`: only the Deep Line: the lift, the lamp room, chalk, the gas, the Beast, the iron rails, the fake train light, real walks through it; with `--part2` it also plays Cryptid Forest 2's first two chapters, the phone and the dynamite; `--pt-trace` prints each walk), `--start-at=deep` (start by the Deep Line's cage lift), `--part2` (run as Cryptid Forest 2: its own new campaign, menus, goals and network games; its own save folder only in the built app). `tools/build_mac.sh` builds both apps. Deep Line places for `--teleport`/`--face`: `deep_top`, `deep_top_view`, `deep_top_cage`, `deep_lamp`, `deep_cage`, `deep_junction`, `deep_gas`, `deep_cavern`, `deep_lunch`, `deep_cap`, `deep_gate`, `deep_phone`, `deep_rockfall`. `--cave=cinder` (a test: Hollow Creek's cage lift goes down to the cave under Cinder Gap instead of the Deep Line; its sinkhole and mine-shaft ways up come out in front of the big tunnel) with `--pt-cave` (with `--playthrough`: the robot walks the cave: the generator and the tour lights, the big stairs, the squeeze, the rope bridge over the Pit, the ladder, the boat ride, the burning workings, the knockers' hall, a Beast hunting across levels, frame times; `--follow` on a second computer checks the lights, the bridge and the boat there too). Cave places for `--teleport`/`--face`: `cave_entry`, `cave_stairs`, `cave_ballroom`, `cave_longhall`, `cave_squeeze`, `cave_pit_e`, `cave_pit_w`, `cave_shaft`, `cave_landing`, `cave_overlook`, `cave_beach`, `cave_danny`, `cave_workings`, `cave_seam`, `cave_gas`, `cave_breakthrough`, `cave_hall`.
+`--difficulty=easy|normal|hard`, `--playthrough` (a robot plays the whole campaign and every feature with real key presses, prints PASS/FAIL; add `--follow` on a second computer's robot to have it tag along), `--search-test` (taps E once at each kind of search spot), `--port=N` (test beside a game that's already hosting), `--probe` (prints game state), `--screenshot=path.png --shot-delay=S` (with `--no-hud`: no words on screen; `--weapon=shotgun`: this in your hands; `--lit`: every lamp underground already on; the README's pictures in `docs/screenshots/`, which has a `.gdignore` so they aren't packed into the apps), `--open-panel=shop:gun_store|shop:trading_post|rest` (opens a menu after 4 s, for screenshots), `--goggles` (start with night-vision goggles on), `--face=<place>` (start looking at a place, for screenshots), `--pt-features` (with `--playthrough`: skip the story, only check the features and the shooting range), `--pt-trap` (only the steel trap checks), `--trap-demo` (an open and a sprung trap at your feet, for screenshots), `--pt-walk` (only walk over the footbridge, into the station house and up the trail to Granny Nell's cabin), `--pt-snipe=N` (only the head-shot sniping checks, N times over), `--showcase=bigfoot,deer --showcase-dist=4` (just these, this close; `--showcase-turn=90` side on, `--showcase-gap=M`, `--showcase-pose=7` the white doe standing up) with `--wound-test` (shots into every creature, for wound screenshots), `--gfx-tonemap=filmic|agx --gfx-exposure=X --gfx-sdfgi=0|1 --gfx-ssil=0|1` (compare looks), `--grass` (grass in headless runs), `--storm` (a thunderstorm now; `--strike-at=S` times the first lightning), `--witch-wound=arm_l` (Granny Nell already bandaged there), `--pt-stuck` (drop the player on every spot round the parked train and check they can walk away; `--stuck-ahead=M --stuck-behind=M --stuck-wide=M --stuck-step=M` set the area, and Godot's `--fixed-fps 30` before `--` makes it run faster than real time), `--exact` (with `--teleport`: right on the spot), `--census` (the player stands still and can't be hurt; prints how many monsters spawned, came within 45 m and within 12 m each game hour, then quits at `--census-until=H`, default 23), `--day=N`, `--exit-after=S`, `--seed=N`, `--pt-deep` (with `--playthrough`: only the Deep Line: the lift, the lamp room, chalk, the gas, the Beast, the iron rails, the fake train light, real walks through it; with `--part2` it also plays Cryptid Forest 2's first two chapters, the phone and the dynamite; `--pt-trace` prints each walk), `--start-at=deep` (start by the Deep Line's cage lift), `--part2` (run as Cryptid Forest 2: its own new campaign, menus, goals and network games; its own save folder only in the built app). `tools/build_mac.sh` builds both apps. Deep Line places for `--teleport`/`--face`: `deep_top`, `deep_top_view`, `deep_top_cage`, `deep_lamp`, `deep_cage`, `deep_junction`, `deep_gas`, `deep_cavern`, `deep_lunch`, `deep_cap`, `deep_gate`, `deep_phone`, `deep_rockfall`. `--cave=cinder` (a test: Hollow Creek's cage lift goes down to the cave under Cinder Gap instead of the Deep Line; its sinkhole and mine-shaft ways up come out in front of the big tunnel) with `--pt-cave` (with `--playthrough`: the robot walks the cave: the generator and the tour lights, the big stairs, the squeeze, the rope bridge over the Pit, the ladder, the boat ride, the burning workings, the knockers' hall, a Beast hunting across levels, frame times; `--follow` on a second computer checks the lights, the bridge and the boat there too). Cave places for `--teleport`/`--face`: `cave_entry`, `cave_stairs`, `cave_ballroom`, `cave_longhall`, `cave_squeeze`, `cave_pit_e`, `cave_pit_w`, `cave_shaft`, `cave_landing`, `cave_overlook`, `cave_beach`, `cave_danny`, `cave_workings`, `cave_seam`, `cave_gas`, `cave_breakthrough`, `cave_hall`.
 
 ## License
 
