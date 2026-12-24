@@ -169,7 +169,13 @@ func _strip(kind: String, h: float, motion: MOTION) -> void:
 		Mats.box(you, Vector3(0.15, 0.8, 0.17), Vector3(sx * 0.1, -0.68, 0), Mats.solid(Color(0.12, 0.14, 0.22), 0.9))
 		Mats.box(you, Vector3(0.1, 0.6, 0.12), Vector3(sx * 0.27, -0.05, 0), cloth)
 	sub.add_child(you)
-	var tall := 6.5 if MOTION.style_of(kind) == "carry" else maxf(h, 1.6)
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(2.5, 3.0, 4.0)
+	fill.omni_range = 14.0
+	fill.light_energy = 2.2
+	fill.light_color = Color(0.75, 0.82, 1.0)
+	sub.add_child(fill)
+	var tall := 4.6 if MOTION.style_of(kind) == "carry" else maxf(h, 1.6)
 	cam.fov = 50.0
 	cam.look_at_from_position(Vector3(tall * 1.25 + 0.6, tall * 0.55 + 0.3, tall * 0.8 + 0.9), Vector3(0, tall * 0.42, 0.35 + h * 0.15))
 	var small := CELL / 2
@@ -184,6 +190,7 @@ func _strip(kind: String, h: float, motion: MOTION) -> void:
 		sheet.blit_rect(img, Rect2i(Vector2i.ZERO, small), Vector2i((i % 4) * small.x, (i / 4) * small.y))
 	sheet.save_jpg("%s/fin_%s.jpg" % [out_dir, kind], 0.88)
 	you.queue_free()
+	fill.queue_free()
 
 
 func _grab() -> Image:

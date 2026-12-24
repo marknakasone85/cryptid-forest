@@ -733,8 +733,8 @@ void fragment() {
 	}
 	c = mix(c * ao, vec3(0.0125, 0.0014, 0.0009) * (0.6 + 0.4 * h), gore * 0.9);
 	ALBEDO = mix(c, blood_col * (0.35 + 0.35 * h), wet * 0.92);
-	ROUGHNESS = mix(mix(r_, 0.42, gore), 0.4, wet);
-	SPECULAR = mix(mix(0.2, mix(0.5, 0.08, smoothstep(0.45, 0.9, vc.a)), bare), 0.5, max(gore * 0.7, wet));
+	ROUGHNESS = mix(mix(r_, 0.66, gore), 0.4, wet);
+	SPECULAR = mix(mix(0.2, mix(0.5, 0.08, smoothstep(0.45, 0.9, vc.a)), bare), 0.5, max(gore * 0.4, wet));
 	BACKLIGHT = c * 0.1 * h;
 	EMISSION = c * glow;
 #else

@@ -538,27 +538,34 @@ func _stand(hy: float, hz: float, ln: float, yaw: float, roll: float, apart: flo
 func _kill_lift(t: float) -> void:
 	var leg := _hip.y
 	var grab := _s(0.05, 0.5, t)
-	var up := _s(0.7, 1.35, t) * (1.0 - _s(3.2, 3.36, t))
+	var up := _s(0.7, 1.35, t)
 	var w := _wrench(t)
 	var bite := _s(2.42, 2.62, t) * (1.0 - _s(3.0, 3.2, t))
+	var go := _s(3.2, 3.32, t)       # lets go
 	var roar := _s(3.3, 3.55, t)
-	var shake := sin(t * 47.0) * 0.02 * up
-	var ln := lerpf(lean0, 0.55, grab * (1.0 - up)) - 0.22 * up + 0.12 * bite - 0.3 * roar * (1.0 - up) - absf(w) * 0.1
-	_stand(leg - drop0 - 0.1 * leg * grab * (1.0 - up) - 0.05 * absf(w), 0.42 * grab * (1.0 - 0.5 * up), ln, w * 0.3, w * 0.12, leg * 0.3)
+	var shake := sin(t * 47.0) * 0.015 * up * (1.0 - go)
+	var ln := lerpf(lean0, 0.55, grab * (1.0 - up)) + 0.02 * up + 0.16 * bite - 0.3 * roar - absf(w) * 0.1
+	_stand(leg - drop0 - 0.1 * leg * grab * (1.0 - up) - 0.05 * absf(w), 0.35 * grab * (1.0 - 0.6 * up), ln, w * 0.3, w * 0.12, leg * 0.3)
+	# where its hands are: out for you, up in front of its face, hauled this way and that, in to its teeth
+	var face: float = body.position.y + _head_at.y * cos(ln)
+	var chin: float = body.position.z + _head_at.y * sin(ln) + 0.3
+	var hand := Vector2(0.9, 1.0).lerp(Vector2(1.2, 1.2), grab).lerp(Vector2(chin + 0.3, face - 0.36), up)   # (forward, up)
+	hand += Vector2(-0.16, 0.05) * bite + Vector2(-0.05 * absf(w), -0.16 * absf(w) + shake)
 	for i in range(arms.size()):
 		var s := -1.0 if i == 0 else 1.0
-		# reaching out, then holding them up in front of its face, then hauling both ways, then in to its teeth
-		var ax := -ln - lerpf(0.3, 1.45, grab) - 0.42 * up + 0.12 * bite + shake
-		ax = lerpf(ax, -ln - 0.7, roar)
-		var pull := w * s * 0.35 * up
 		var a: Node3D = arms[i]
-		a.rotation = Vector3(ax + pull, 0.0, s * (lerpf(splay0 + 0.3 * grab, -0.1, _s(0.45, 0.72, t)) + absf(w) * 0.32 + 0.85 * roar))
+		var at := body.transform * _arm_at[i]
 		if i < fores.size():
-			(fores[i] as Node3D).rotation.x = -(0.25 + 0.55 * up + 0.75 * bite) * (1.0 - roar) - 0.6 * roar - pull * 0.5
+			_reach(a, fores[i], _arm, i, maxf(hand.x - at.z + w * s * 0.14, 0.3), hand.y - at.y - w * s * 0.1, ln, -1.0)
+			(fores[i] as Node3D).rotation.x = lerp_angle((fores[i] as Node3D).rotation.x, -0.5, roar)
+		a.rotation.x = lerp_angle(a.rotation.x, -ln - 0.75, roar)
+		a.rotation.z = s * (lerpf(splay0 + 0.25 * grab, -0.12, _s(0.45, 0.72, t)) * (1.0 - go) + absf(w) * 0.22 + 0.9 * roar)
 	if neck > 0.0:
-		head.rotation = Vector3(-ln - 0.06 * up + 0.35 * bite - 0.55 * roar + shake, w * 0.35 + sin(t * 33.0) * 0.05 * roar, w * 0.4 * (1.0 + bite))
+		head.rotation = Vector3(-ln + 0.08 * up * (1.0 - go) + 0.3 * bite - 0.5 * roar + shake, w * 0.35 + sin(t * 33.0) * 0.05 * roar, w * 0.4 * (1.0 + bite))
 	set_gape(_kill_jaw(t))
-	_hold_at = _palms() if t < 3.2 else _hold_at
+	if t < 3.2:
+		_hold_at = _palms()
+		_hold_at.origin.y = maxf(_hold_at.origin.y, 1.05 * (1.0 - up))   # (still on their own feet)
 
 
 func _kill_maul(t: float) -> void:
@@ -598,16 +605,16 @@ func _kill_maul(t: float) -> void:
 
 
 func _kill_carry(t: float) -> void:
-	var tall := 5.0
+	var tall := 3.4
 	var rise := _s(0.55, 1.9, t)
 	var fall := _s(3.55, 4.0, t)
 	var w := _wrench(t)
 	var beat := sin(t * 11.0)
-	var y := tall * rise - 1.2 * fall + beat * 0.12 * rise
-	var base := 0.0 if type == "mothman" else 1.35
+	var y := tall * rise + (0.95 * _s(0.0, 0.35, t) if arms.is_empty() else 0.0) - 1.2 * fall + beat * 0.12 * rise
+	var base := _body_rest.origin.y
 	var ln := lerpf(0.75, 0.28, _s(0.3, 1.0, t)) - 0.35 * _s(3.25, 3.5, t)
 	body.rotation = Vector3(ln, w * 0.25, w * 0.15)
-	body.position = Vector3(0.0, base + (_hip.y if type == "mothman" else 0.0) + y - 0.25 * sin(PI * _s(0.0, 0.6, t)), 0.5 * _s(0.0, 0.5, t)) - body.basis * (_hip if type == "mothman" else Vector3.ZERO)
+	body.position = Vector3(0.0, base + y - 0.2 * sin(PI * _s(0.0, 0.6, t)), 0.5 * _s(0.0, 0.5, t))
 	var wings: Array = rig.get("sg_wings", rig.get("wings", []))
 	for i in range(wings.size()):
 		var s := -1.0 if i == 0 else 1.0
@@ -639,6 +646,7 @@ func _kill_carry(t: float) -> void:
 				var m := _leg[i * 4 + 2]
 				at += root.global_transform.affine_inverse() * ((shins[i] as Node3D).global_transform * Vector3(0.0, -m * 0.8, m * 0.2)) / legs.size()
 			at.y -= 0.35
+		at.y = maxf(at.y, 1.05 * (1.0 - _s(0.7, 1.0, t)))
 		_hold_at = Transform3D(Basis(Vector3.BACK, w * 0.5) * Basis(Vector3.RIGHT, 0.25 * w), at)
 
 
@@ -648,7 +656,7 @@ func _kill_quiet(t: float) -> void:
 	var wide := _s(1.5, 2.3, t) * (1.0 - _s(3.1, 3.5, t))
 	var hand := _s(0.7, 1.5, t)
 	var tall: float = maxf(float(rig.get("head_h", 1.4)), 0.5)
-	var at := Vector3(0.0, 1.15 + 0.25 * wide, 0.62 + 0.15 * tall)
+	var at := Vector3(0.0, 1.15 + 0.25 * wide, 0.75 + 0.15 * tall)
 	if kind == "fly":   # lights going round and round you, faster and faster
 		var a := t * (2.0 + t * 1.6)
 		body.position = Vector3(sin(a) * 0.8, 0.4 + 0.5 * sin(t * 2.2), 0.9 - cos(a) * 0.8)
@@ -667,7 +675,7 @@ func _kill_quiet(t: float) -> void:
 		var k := hand if i == 0 or type == "grey" else 0.55 * wide   # one hand first, slowly, then the other
 		(arms[i] as Node3D).rotation = Vector3(-ln - 0.2 - 1.35 * k, 0.0, s * (0.12 - 0.2 * k))
 		if i < fores.size():
-			(fores[i] as Node3D).rotation.x = -elbow0 * (1.0 - 0.7 * k)
+			(fores[i] as Node3D).rotation.x = -elbow0 * (1.0 - 0.7 * k) - (0.75 * k if type == "witch_crone" else 0.0)
 	var tip := 0.55 * _s(0.5, 1.4, t) - 1.0 * _s(3.2, 3.4, t)
 	head.rotation = Vector3(-ln + 0.05 + sin(t * 60.0) * 0.02 * wide, 0.0, tip)
 	set_gape(0.1 + 1.45 * wide)   # its mouth opens, and goes on opening
@@ -676,7 +684,7 @@ func _kill_quiet(t: float) -> void:
 			at.y = lerpf(1.15, -0.9, _s(1.2, 3.1, t))
 			_hold_at = Transform3D(Basis(Vector3.UP, sin(t * 9.0) * 0.15), at)
 		"grey":   # up, with nothing holding you
-			at.y = 1.15 + 1.5 * _s(0.9, 3.0, t) * (1.0 - _s(3.35, 3.75, t))
+			at.y = 1.15 + 1.1 * _s(0.9, 3.0, t) * (1.0 - _s(3.35, 3.75, t))
 			_hold_at = Transform3D(Basis(Vector3.UP, sin(t) * 0.3) * Basis(Vector3.RIGHT, -1.1 * _s(1.0, 2.6, t)), at)
 		_:   # off the ground by a hand's breadth, head back, emptied
 			at.y -= 1.0 * _s(3.2, 3.65, t)

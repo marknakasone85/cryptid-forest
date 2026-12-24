@@ -265,8 +265,8 @@ static func bobcat() -> Dictionary:
 ## with sabre fangs, a long tail and eyes that shine green-gold in a light. Down in the Deep Line its black coat
 ## vanishes in the dark and only its eyes show (they glow on their own).
 static func bladenboro() -> Dictionary:
-	var r := _cat({"len": 0.02, "density": 460.0, "droop": 0.5, "clump": 50.0, "bump": 0.4, "tint": Color(0.18, 0.23, 0.34), "rough": 0.6},
-		"bb_head", "slit", Color(0.62, 1.0, 0.25), Color(0.4, 0.5, 0.2), 1)
+	var r := _cat({"len": 0.02, "density": 460.0, "droop": 0.5, "clump": 50.0, "bump": 0.4, "tint": Color(0.17, 0.2, 0.27), "rough": 1.0},
+		"bb_head", "slit", Color(0.62, 1.0, 0.25), Color(0.4, 0.5, 0.2), 1, 0.0145)
 	(r["root"] as Node3D).scale = Vector3.ONE * 1.55
 	return r
 
@@ -577,7 +577,7 @@ static func grey() -> Dictionary:
 ## Hollow dwarf: a squat miner in a dark tunic with a long grey beard, an iron cap, glowing eyes and a pick.
 static func dwarf() -> Dictionary:
 	var root := Node3D.new()
-	var cloth := bare(S.skin(Color(0.17, 0.15, 0.14), 0.95, 0.9))
+	var cloth := bare(S.skin(Color(0.062, 0.05, 0.042), 0.97, 0.9))
 	var skin := S.skin(Color(0.4, 0.43, 0.34), 0.7, 0.8, 0.1)
 	var leather := bare(S.skin(Color(0.12, 0.08, 0.05), 0.6, 0.6))
 	var body := Node3D.new()
@@ -589,10 +589,11 @@ static func dwarf() -> Dictionary:
 	var head := Node3D.new()
 	head.position = Vector3(0, 0.95, 0.03)
 	body.add_child(head)
-	_c(head, "dw_head", clay({"bump": 0.4, "grain": 13.0}, false))
-	var beard := furry({"base": Color(0.46, 0.44, 0.41), "len": 0.035, "density": 260.0, "droop": 1.0})
+	var hide := clay({"bump": 0.4, "grain": 13.0}, false)
+	_c(head, "dw_head", hide)
+	var beard := furry({"base": Color(0.17, 0.145, 0.115), "back": Color(0.1, 0.08, 0.06), "len": 0.05, "density": 190.0, "droop": 1.0})
 	_p(head, "dw_beard", _v3([0, -0.11, 0.065, 0, -0.19, 0.1, 0, -0.31, 0.1, 0, -0.39, 0.06]), _v2([0.1, 0.045, 0.105, 0.05, 0.08, 0.045, 0.025, 0.02]), beard, Vector3.ZERO, Vector3.ZERO, 12)
-	Mats.cyl(head, 0.13, 0.15, 0.08, Vector3(0, 0.1, 0), Mats.solid(Color(0.3, 0.3, 0.28), 0.4, 0.8))
+	Mats.cyl(head, 0.13, 0.15, 0.08, Vector3(0, 0.1, 0), Mats.solid(Color(0.1, 0.075, 0.055), 0.75, 0.5))
 	var ey := _eyeballs(head, "round", Color(1.0, 0.8, 0.25), Color(0.5, 0.42, 0.3), Vector3(0.048, 0.011, 0.096), 0.0175, 0.12)
 	var skull := Mats.ball(head, 0.14, Vector3.ZERO, skin)
 	skull.visible = false
@@ -605,12 +606,12 @@ static func dwarf() -> Dictionary:
 		func(j: Node3D, end: Vector3) -> void:
 			_p(j, "dw_boot", _v3([0, -0.0, -0.05, 0, -0.03, 0.05, 0, -0.035, 0.11]), _v2([0.065, 0.05, 0.07, 0.04, 0.05, 0.03]), leather, end, Vector3.ZERO, 10),
 		func(j: Node3D, end: Vector3) -> void:
-			Mats.ball(j, 0.055, end + Vector3(0, -0.03, 0.0), skin))
+			_c(j, "dw_hand", hide, 1.0 if (j.get_parent() as Node3D).position.x > 0.0 else -1.0, end))
 	var pick := Node3D.new()
 	(lims["forearms"][1] as Node3D).add_child(pick)
 	pick.position = Vector3(0, -0.22, 0.05)
-	Mats.cyl(pick, 0.015, 0.015, 0.5, Vector3(0, 0, 0.12), Mats.solid(Color(0.3, 0.2, 0.1)), Vector3(PI * 0.5, 0, 0), 5)
-	Mats.box(pick, Vector3(0.32, 0.04, 0.04), Vector3(0, 0, 0.36), Mats.solid(Color(0.4, 0.4, 0.42), 0.4, 0.8))
+	Mats.cyl(pick, 0.015, 0.015, 0.5, Vector3(0, 0, 0.12), Mats.solid(Color(0.12, 0.08, 0.045)), Vector3(PI * 0.5, 0, 0), 5)
+	Mats.box(pick, Vector3(0.32, 0.04, 0.04), Vector3(0, 0, 0.36), Mats.solid(Color(0.16, 0.11, 0.08), 0.6, 0.6))
 	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
 		"forearms": lims["forearms"], "eyes": ey[0], "balls": ey[1], "kind": "biped", "head_h": 0.95, "skull": skull}
 
@@ -618,7 +619,7 @@ static func dwarf() -> Dictionary:
 # ------------------------------------------------------------------ the Hollow Witch
 ## By day: a white doe (no antlers) with a woman's eyes.
 static func witch_deer() -> Dictionary:
-	var r := deer({"base": Color(0.86, 0.85, 0.81), "back": Color(0.74, 0.72, 0.68), "belly": Color(0.95, 0.94, 0.91),
+	var r := deer({"base": Color(0.56, 0.55, 0.52), "back": Color(0.45, 0.44, 0.41), "belly": Color(0.66, 0.65, 0.62),
 		"len": 0.014, "density": 520.0, "droop": 0.15}, 0, true)
 	r["witch"] = "deer"
 	return r
