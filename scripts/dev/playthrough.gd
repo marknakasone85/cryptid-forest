@@ -2810,8 +2810,7 @@ func _head_shots() -> void:
 
 
 ## One scoped rifle shot at a creature that stands still. `turn` turns it away from you. `part`: head,
-## beside (8 cm past the side of the skull), chest, shoulder (half a metre to the side of the head and
-## a little lower) or rump (high on the body). Returns the damage done, whether the HUD counted a head shot and whether the crosshair
+## beside (8 cm past the side of the skull), chest, shoulder (the top of the arm you can see) or rump (high on the body). Returns the damage done, whether the HUD counted a head shot and whether the crosshair
 ## showed it in the scope.
 func _snipe(kind: String, dist: float, turn: float, part: String) -> Dictionary:
 	for c2 in game.creatures.keys():
@@ -2847,13 +2846,12 @@ func _snipe(kind: String, dist: float, turn: float, part: String) -> Dictionary:
 			"beside":
 				return c.head_center() + side * (c.skull_mean + 0.08)
 			"shoulder":
-				# half a metre out from the head, but always well inside the body's rounded top, so the normal
-				# spread (no aim help on Normal and Hard) can't make it a clean miss
-				var p0: Vector3 = c.head_center() + Vector3.DOWN * 0.15
-				var r := float(c.cfg["radius"])
-				var top_c := c.global_position.y + maxf(float(c.cfg["height"]), r * 2.0 + 0.01) - r
-				var dy := maxf(0.0, p0.y - top_c)
-				return p0 + side * minf(0.5, sqrt(maxf(r * r - dy * dy, 0.0)) - 0.12)
+				# the arm you can see: a hand's breadth down from the shoulder joint, on that side
+				var best: Node3D = null
+				for arm: Node3D in c.rig["arms"]:
+					if best == null or (arm.global_position - best.global_position).dot(side) > 0.0:
+						best = arm
+				return best.global_position - best.global_basis.y.normalized() * 0.12
 			"rump":   # a four-legged animal from behind: the shot mustn't count as going on into its head
 				return c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.85
 		return c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.45
