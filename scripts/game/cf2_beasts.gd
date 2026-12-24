@@ -27,111 +27,49 @@ static func _rod(parent: Node3D, a: Vector3, b: Vector3, r: float, mat: Material
 
 
 # ------------------------------------------------------------------ the Sheepsquatch
-## The Sheepsquatch (West Virginia): 2.5 m, walking upright, with a barrel of a body under thick, dirty-white
-## wool, a long goat's face (bare and grey, amber eyes with a glow), a ram's horns curled round its ears, a
-## goat's beard, woolly arms ending in heavy dark fingers, and goat legs: woolly thighs, bare shins, hooves.
+## The Sheepsquatch (West Virginia): 2.5 m, walking upright, a barrel of a body under filthy, matted wool with a
+## bare patch where its ribs show, a long goat's skull of a face with the hide shrunk onto it, amber eyes with a
+## goat's sideways pupils, yellow fangs, hanging ears (one torn), ridged ram's horns (one snapped), a bloody
+## beard, arms ending in three thick black-clawed fingers, and goat legs with cloven hooves.
 static func sheepsquatch() -> Dictionary:
 	var root := Node3D.new()
-	var wool := B.furry({"base": Color(0.84, 0.82, 0.76), "back": Color(0.7, 0.68, 0.64), "belly": Color(0.9, 0.88, 0.83),
-		"len": 0.1, "density": 70.0, "droop": 0.25, "rough": 1.0})
-	var face_m := S.skin(Color(0.3, 0.29, 0.27), 0.7, 1.0, 0.1)
-	var face := B.bare(face_m)
-	var shin := B.bare(S.skin(Color(0.22, 0.21, 0.2), 0.75, 1.2))
-	var horn := S.skin(Color(0.52, 0.46, 0.35), 0.5, 2.6)
-	var hoof := Mats.solid(Color(0.09, 0.075, 0.065), 0.4)
-	var dark := Mats.solid(Color(0.05, 0.045, 0.04), 0.3)
-	var body := Node3D.new()
-	root.add_child(body)
-	# a barrel of a body with heavy shoulders, stooped a little forward
-	B._p(body, "sq_torso", B._v3([0, 0.95, 0.0, 0, 1.2, 0.03, 0, 1.5, 0.05, 0, 1.8, 0.07, 0, 2.02, 0.06, 0, 2.15, 0.08]),
-		B._v2([0.3, 0.24, 0.36, 0.3, 0.4, 0.32, 0.43, 0.32, 0.36, 0.28, 0.2, 0.2]), wool, Vector3.ZERO, Vector3.ZERO, 18)
-	B._p(body, "sq_ruff", B._v3([-0.4, 1.98, 0.03, 0, 2.12, 0.05, 0.4, 1.98, 0.03]), B._v2([0.16, 0.14, 0.21, 0.18, 0.16, 0.14]), wool, Vector3.ZERO, Vector3.ZERO, 14)
-	B._p(body, "sq_neck", B._v3([0, 2.06, 0.08, 0, 2.18, 0.16, 0, 2.27, 0.22]), B._v2([0.15, 0.14, 0.13, 0.13, 0.12, 0.12]), wool)
-	B._p(body, "sq_tail", B._v3([0, 1.0, -0.26, 0, 0.94, -0.36, 0, 0.84, -0.4]), B._v2([0.08, 0.07, 0.07, 0.06, 0.04, 0.04]), wool, Vector3.ZERO, Vector3.ZERO, 10)
-	var head := Node3D.new()
-	head.position = Vector3(0, 2.3, 0.26)
-	body.add_child(head)
-	# a woolly crown and a long, bare goat's face
-	B._p(head, "sq_crown", B._v3([0, -0.06, -0.07, 0, 0.05, -0.02, 0, 0.13, 0.03]), B._v2([0.13, 0.13, 0.14, 0.14, 0.09, 0.1]), wool)
-	B._p(head, "sq_face", B._v3([0, 0.06, 0.02, 0, 0.0, 0.12, 0, -0.08, 0.24, 0, -0.13, 0.31]),
-		B._v2([0.1, 0.1, 0.085, 0.09, 0.06, 0.07, 0.045, 0.05]), face, Vector3.ZERO, Vector3.ZERO, 14)
-	Mats.ball(head, 0.034, Vector3(0, -0.115, 0.335), dark, Vector3(1.4, 0.8, 0.8), 8)   # nose
-	Mats.box(head, Vector3(0.07, 0.008, 0.02), Vector3(0, -0.165, 0.3), dark)          # mouth
-	B._p(head, "sq_beard", B._v3([0, -0.15, 0.24, 0, -0.26, 0.22, 0, -0.36, 0.17]), B._v2([0.05, 0.04, 0.045, 0.035, 0.015, 0.015]), wool, Vector3.ZERO, Vector3.ZERO, 10)
-	for sx: float in [-1.0, 1.0]:   # long ears sticking out sideways
-		B._spike(S.part(head, S.tube("sq_ear%s" % ("L" if sx < 0 else "R"), B._v3([sx * 0.09, 0.03, 0.02, sx * 0.2, 0.0, 0.0, sx * 0.29, -0.04, -0.01]),
-			B._v2([0.035, 0.015, 0.045, 0.014, 0.02, 0.01]), 8, 2), face_m))
-		_ram_horn(head, "sq_horn%s" % ("L" if sx < 0 else "R"), sx, horn)
-	var em := B._eyes(head, Color(1.0, 0.7, 0.22), 1.8, 0.088, Vector3(0, 0.05, 0.125), 0.022)
-	for sx: float in [-1.0, 1.0]:   # a goat's sideways pupils
-		Mats.box(head, Vector3(0.026, 0.007, 0.004), Vector3(sx * 0.088, 0.05, 0.148), dark)
-	var skull := Mats.ball(head, 0.17, Vector3(0, -0.01, 0.1), face_m, Vector3(0.95, 0.95, 1.35))
-	skull.visible = false
-	var lims := B._biped_limbs(body, "sq",
-		{"at": Vector3(0.18, 1.0, 0.0), "up_p": [0, 0.06, 0, 0, -0.22, 0.06, 0, -0.46, 0.08], "up_r": [0.2, 0.2, 0.17, 0.17, 0.11, 0.12],
-			"lo_p": [0, 0, 0, 0, -0.24, -0.06, 0, -0.48, -0.02], "lo_r": [0.085, 0.09, 0.065, 0.07, 0.05, 0.055]},
-		{"at": Vector3(0.46, 1.96, 0.04), "up_p": [0, 0.04, 0, 0, -0.26, 0.01, 0, -0.56, 0.02], "up_r": [0.16, 0.16, 0.14, 0.14, 0.1, 0.1],
-			"lo_p": [0, 0, 0, 0, -0.26, 0.04, 0, -0.5, 0.05], "lo_r": [0.1, 0.1, 0.08, 0.08, 0.06, 0.06]},
-		wool, shin,
-		func(j: Node3D, end: Vector3) -> void:   # cloven hooves
-			for hx: float in [-0.04, 0.04]:
-				B._hoof(j, end + Vector3(hx, -0.02, 0.04), 0.05, hoof),
-		func(j: Node3D, end: Vector3) -> void:   # heavy dark fingers with hoof-hard nails
-			for f in range(3):
-				var fx := (f - 1.0) * 0.04
-				var fin := S.part(j, S.tube("sq_finger", B._v3([0, 0, 0, 0, -0.08, 0.02, 0, -0.15, 0.05]), B._v2([0.025, 0.025, 0.022, 0.022, 0.016, 0.016]), 6, 2),
-					shin["skin"], end + Vector3(fx, -0.03, 0.02), Vector3(0, 0, fx * 2.0))
-				Mats.ball(fin, 0.02, Vector3(0, -0.155, 0.055), hoof, Vector3(1.0, 1.4, 0.8), 6))
-	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
-		"forearms": lims["forearms"], "eyes": em, "kind": "biped", "head_h": 2.3, "skull": skull}
-
-
-## A ram's horn: a thick, ridged spiral from the top of the head, back, down round the ear and forward to
-## a point by the cheek, widening outward as it curls.
-static func _ram_horn(head: Node3D, key: String, sx: float, mat: Material) -> void:
-	var pts: Array = []
-	var rads: Array = []
-	var n := 12
-	var c := Vector3(sx * 0.1, -0.005, -0.03)   # the middle of the curl, beside the crown
-	for i in range(n):
-		var t := float(i) / (n - 1)
-		var a := t * PI * 1.7 - 0.35
-		var rr := lerpf(0.155, 0.065, t)
-		pts.append(c + Vector3(sx * 0.115 * t, cos(a) * rr, -sin(a) * rr))
-		var w := lerpf(0.058, 0.012, t)
-		rads.append(Vector2(w, w * 0.85))
-	B._spike(S.part(head, S.tube(key, pts, rads, 9, 3), mat))
+	var wool := B.clay({"len": 0.1, "density": 150.0, "droop": 0.35, "clump": 17.0, "bump": 0.6, "rough": 1.0})
+	var hide := B.clay({"bump": 0.7, "grain": 7.0}, false)
+	var body := B._joint(root, Vector3.ZERO)
+	B._c(body, "ss_torso", wool)
+	var head := B._joint(body, Vector3(0, 2.3, 0.26))
+	B._c(head, "ss_head", wool)
+	B._spike(B._c(head, "ss_horns", hide))
+	var jaw := B._joint(head, Vector3(0, -0.06, 0.02))
+	B._c(jaw, "ss_jaw", wool)
+	var ey := B._eyeballs(head, "bar", Color(1.0, 0.62, 0.14), Color(0.55, 0.36, 0.12), Vector3(0.0735, 0.0435, 0.0975), 0.024, 0.55)
+	var skull := B._skull(head, 0.17, Vector3(0, -0.01, 0.1), Vector3(0.95, 0.95, 1.4))
+	var ar := B._clay_limbs(body, "ss_arm", Vector3(0.46, 1.96, 0.04), Vector3(0, -0.56, 0.02), wool)
+	var lg := B._clay_limbs(body, "ss_leg", Vector3(0.18, 1.04, 0.0), Vector3(0, -0.46, 0.08), wool, hide)
+	return {"root": root, "body": body, "head": head, "legs": lg[0], "shins": lg[1], "arms": ar[0],
+		"forearms": ar[1], "eyes": ey[0], "balls": ey[1], "jaw": jaw, "kind": "biped", "head_h": 2.3, "skull": skull}
 
 
 # ------------------------------------------------------------------ the Snallygaster
 ## The Snallygaster (Maryland's mountains): a huge flying reptile-bird, 9 m from wing tip to wing tip. Dark
-## green-grey scales, a shaggy ruff of feathers round the neck, leathery bat wings on long finger bones, a long
-## tail with a spade at the end, two thick legs with hooked talons, and a long, hooked beak under ONE big
-## glowing eye in the middle of its head (its head shot; a searchlight in it dazzles it). Its lower beak opens
+## green-grey scales, a ridge of black spines, a shaggy ruff of feathers round the neck, torn leathery bat wings on
+## long finger bones, a long tail with a spade at the end, two thick legs with hooked talons, and a long, hooked
+## beak crammed with teeth under ONE big glowing eye in the middle of its head (its head shot; a searchlight in it dazzles it). Its lower beak opens
 ## (rig "jaw") when it screams like a steam whistle; an eyelid (rig "lid") shuts it when it sleeps or is
 ## dazzled. Rig kind "moth" (legs tuck up in flight); its wings are "sg_wings", animated by the creature.
 static func snallygaster() -> Dictionary:
 	var root := Node3D.new()
-	var scales := S.skin(Color(0.19, 0.22, 0.17), 0.55, 2.6, 0.05)
+	var scales := S.skin(Color(0.13, 0.15, 0.12), 0.55, 2.6, 0.05)
 	var look := B.bare(scales)
-	var belly := B.bare(S.skin(Color(0.4, 0.36, 0.26), 0.6, 1.6))
-	var beak_m := S.skin(Color(0.6, 0.54, 0.38), 0.35, 0.8)
 	var claw := Mats.solid(Color(0.07, 0.06, 0.05), 0.35)
-	var ruff := B.furry({"base": Color(0.16, 0.15, 0.13), "back": Color(0.12, 0.11, 0.1), "len": 0.09, "density": 90.0, "droop": 0.6})
 	var mem := (S.skin(Color(0.24, 0.14, 0.11), 0.75, 1.2) as StandardMaterial3D).duplicate() as StandardMaterial3D
 	mem.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mem.backlight_enabled = true   # thin leather: a dull red glow through it against the sky
 	mem.backlight = Color(0.4, 0.12, 0.05)
-	var body := Node3D.new()
-	body.position = Vector3(0, 1.35, 0)
-	root.add_child(body)
-	B._p(body, "sg_torso", B._v3([0, 0.05, -0.95, 0, 0.0, -0.5, 0, 0.0, 0.1, 0, 0.1, 0.65, 0, 0.25, 0.95]),
-		B._v2([0.3, 0.3, 0.42, 0.42, 0.5, 0.48, 0.44, 0.44, 0.28, 0.3]), look, Vector3.ZERO, Vector3.ZERO, 18)
-	B._p(body, "sg_belly", B._v3([0, -0.2, -0.6, 0, -0.26, 0.05, 0, -0.14, 0.6]), B._v2([0.3, 0.2, 0.36, 0.24, 0.28, 0.2]), belly, Vector3.ZERO, Vector3.ZERO, 14)
-	for i in range(7):   # bony ridges down its back
-		B._spike(Mats.cyl(body, 0.0, 0.05, 0.18, Vector3(0, 0.46 - absf(i - 2.0) * 0.03, 0.6 - i * 0.24), claw, Vector3(-0.5, 0, 0), 5))
-	B._p(body, "sg_ruff", B._v3([0, 0.2, 0.75, 0, 0.32, 0.98, 0, 0.5, 1.15]), B._v2([0.36, 0.34, 0.3, 0.3, 0.2, 0.22]), ruff, Vector3.ZERO, Vector3.ZERO, 14)
-	B._p(body, "sg_neck", B._v3([0, 0.2, 0.85, 0, 0.45, 1.2, 0, 0.75, 1.4, 0, 0.95, 1.5]), B._v2([0.24, 0.26, 0.18, 0.19, 0.15, 0.16, 0.13, 0.14]), look)
+	var hide := B.clay({"len": 0.13, "density": 120.0, "droop": 0.9, "clump": 18.0, "bump": 0.8, "grain": 4.0})
+	var bare := B.clay({"bump": 0.8, "grain": 4.0}, false)
+	var body := B._joint(root, Vector3(0, 1.35, 0))
+	B._c(body, "sn_torso", hide)
 	# the tail: a pivot so it can sway (Creature._animate swings rig "tail")
 	var tail := Node3D.new()
 	tail.position = Vector3(0, 0.05, -0.85)
@@ -142,29 +80,14 @@ static func snallygaster() -> Dictionary:
 	var head := Node3D.new()
 	head.position = Vector3(0, 1.0, 1.55)
 	body.add_child(head)
-	B._p(head, "sg_skull", B._v3([0, 0.02, -0.18, 0, 0.07, 0.0, 0, 0.05, 0.18, 0, 0.0, 0.3]), B._v2([0.13, 0.14, 0.19, 0.2, 0.17, 0.16, 0.12, 0.1]), look)
-	for i in range(4):   # a crest of spines sweeping back
-		B._spike(Mats.cyl(head, 0.0, 0.035, 0.28 - i * 0.04, Vector3(0, 0.22 - i * 0.03, -0.02 - i * 0.09), claw, Vector3(-1.1, 0, 0), 5))
-	# the long, hooked beak
-	S.part(head, S.tube("sg_beak_up", B._v3([0, 0.03, 0.22, 0, 0.0, 0.5, 0, -0.04, 0.75, 0, -0.12, 0.92, 0, -0.25, 0.95]),
-		B._v2([0.11, 0.09, 0.08, 0.07, 0.05, 0.045, 0.03, 0.03, 0.008, 0.008]), 10, 3), beak_m)
-	var jaw := Node3D.new()
-	jaw.position = Vector3(0, -0.07, 0.2)
-	head.add_child(jaw)
-	S.part(jaw, S.tube("sg_beak_lo", B._v3([0, 0, 0, 0, -0.02, 0.3, 0, -0.03, 0.55]), B._v2([0.09, 0.05, 0.06, 0.035, 0.015, 0.012]), 10, 3), beak_m)
-	for sx: float in [-1.0, 1.0]:
-		Mats.ball(head, 0.016, Vector3(sx * 0.04, 0.02, 0.55), claw, Vector3(1.0, 0.6, 1.6), 6)   # nostrils
-	# ONE big eye in the middle of its head, under a heavy brow
-	var em := StandardMaterial3D.new()
-	em.albedo_color = Color(1.0, 0.78, 0.22)
-	em.roughness = 0.06
-	em.metallic_specular = 0.9
-	em.emission_enabled = true
-	em.emission = Color(1.0, 0.72, 0.18)
+	B._c(head, "sn_head", bare)
+	# its lower beak
+	var jaw := B._joint(head, Vector3(0, -0.07, 0.2))
+	B._c(jaw, "sn_jaw", bare)
+	# ONE big eye in the middle of its head, sunk under a heavy brow, with a snake's pupil
+	var ey := B._eyeballs(head, "slit", Color(1.0, 0.7, 0.16), Color(0.75, 0.45, 0.1), Vector3(0, 0.12, 0.192), 0.086, 0.0, Vector3(1.0, 0.92, 0.8))
+	var em: StandardMaterial3D = ey[0]
 	em.emission_energy_multiplier = 3.0
-	Mats.ball(head, 0.088, Vector3(0, 0.12, 0.21), em, Vector3(1.0, 0.92, 0.72), 14)
-	Mats.box(head, Vector3(0.014, 0.12, 0.01), Vector3(0, 0.12, 0.272), Mats.solid(Color(0.02, 0.015, 0.01), 0.1))   # slit pupil
-	B._p(head, "sg_brow", B._v3([-0.13, 0.17, 0.17, 0, 0.23, 0.23, 0.13, 0.17, 0.17]), B._v2([0.04, 0.035, 0.05, 0.045, 0.04, 0.035]), look, Vector3.ZERO, Vector3.ZERO, 10)
 	var lid := Mats.ball(head, 0.096, Vector3(0, 0.12, 0.205), scales, Vector3(1.05, 0.95, 0.76), 12)
 	lid.visible = false
 	var l := OmniLight3D.new()   # the eye's own glow on its beak and the ground under it
@@ -176,21 +99,7 @@ static func snallygaster() -> Dictionary:
 	var skull := Mats.ball(head, 0.24, Vector3(0, 0.06, 0.12), scales, Vector3(1.0, 0.9, 1.35))
 	skull.visible = false
 	# bird legs: the thigh forward, the shin back, three talons forward and one behind
-	var legs: Array = []
-	var shins: Array = []
-	for sx: float in [-1.0, 1.0]:
-		var lg: Array = B._limb(body, "sg_leg", Vector3(sx * 0.3, -0.05, -0.1), B._v3([0, 0.05, 0, 0, -0.3, 0.16, 0, -0.62, 0.22]),
-			B._v2([0.17, 0.19, 0.14, 0.15, 0.09, 0.1]), B._v3([0, 0, 0, 0, -0.35, -0.12, 0, -0.66, -0.16]),
-			B._v2([0.08, 0.08, 0.06, 0.06, 0.05, 0.05]), look)
-		var foot := Vector3(0, -0.68, -0.16)
-		for f in range(3):
-			var fx := (f - 1.0) * 0.07
-			S.part(lg[1], S.tube("sg_toe", B._v3([0, 0, 0, 0, -0.02, 0.16, 0, -0.05, 0.28]), B._v2([0.03, 0.03, 0.025, 0.025, 0.018, 0.018]), 6, 2), scales,
-				foot + Vector3(fx, 0, 0.02), Vector3(0, fx * 3.0, 0))
-			Mats.cyl(lg[1], 0.0, 0.022, 0.12, foot + Vector3(fx * 1.4, -0.08, 0.32), claw, Vector3(PI * 0.5 + 0.6, 0, 0), 5)
-		Mats.cyl(lg[1], 0.0, 0.02, 0.12, foot + Vector3(0, -0.04, -0.12), claw, Vector3(-PI * 0.5 - 0.4, 0, 0), 5)
-		legs.append(lg[0])
-		shins.append(lg[1])
+	var lg := B._clay_limbs(body, "sn_leg", Vector3(0.3, -0.05, -0.1), Vector3(0, -0.62, 0.22), bare)
 	var wings: Array = []
 	for sx: float in [-1.0, 1.0]:
 		var piv := Node3D.new()
@@ -198,8 +107,8 @@ static func snallygaster() -> Dictionary:
 		body.add_child(piv)
 		_sg_wing(piv, sx, mem, scales, claw)
 		wings.append(piv)
-	return {"root": root, "body": body, "head": head, "legs": legs, "shins": shins, "arms": [], "wings": [], "sg_wings": wings,
-		"eyes": em, "kind": "moth", "head_h": 2.35, "light": l, "air": false, "wing_k": 0.0, "flap_amp": 0.0, "flap_ph": 0.0,
+	return {"root": root, "body": body, "head": head, "legs": lg[0], "shins": lg[1], "arms": [], "wings": [], "sg_wings": wings,
+		"eyes": em, "balls": ey[1], "kind": "moth", "head_h": 2.35, "light": l, "air": false, "wing_k": 0.0, "flap_amp": 0.0, "flap_ph": 0.0,
 		"pitch": 0.0, "skull": skull, "jaw": jaw, "lid": lid, "tail": tail}
 
 

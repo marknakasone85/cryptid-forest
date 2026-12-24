@@ -814,9 +814,12 @@ func _sg_dazzled(from: Vector3) -> void:
 # ============================================================ looks and sounds (every computer)
 func _animate(delta: float) -> void:
 	var dead := state == DEAD or pose == POSE_DEAD
-	if type == "snallygaster" and not dead:
+	var killing := _finishing()
+	if type == "snallygaster" and not dead and not killing:
 		_sg_visuals_pre(delta)
 	super._animate(delta)
+	if killing:
+		return
 	if dead:
 		if _smoke:
 			_smoke.emitting = false
@@ -876,6 +879,7 @@ func _sg_visuals_post(delta: float) -> void:
 	var head: Node3D = rig["head"]
 	var body: Node3D = rig["body"]
 	var k := 1.0 - exp(-4.0 * delta)
+	motion.free_head = not asleep and not down and not dazed   # (awake, it follows you with its eye)
 	if asleep:   # head tucked down, slow breathing
 		head.rotation.x = lerpf(head.rotation.x, 0.65, k)
 		body.scale.y = 1.0 + sin(t * 1.2) * 0.025
@@ -907,28 +911,28 @@ func _sg_visuals_post(delta: float) -> void:
 
 
 func _sq_visuals(delta: float) -> void:
-	var body: Node3D = rig["body"]
 	var head: Node3D = rig["head"]
 	var dazed := _vis_bits() & 256 != 0
 	var lean := 0.0
 	var hd := 0.0
+	var pawing := 0.0
 	match state:
 		STALK:   # horns down at you, pawing the ground
-			lean = 0.25
-			hd = 0.55
-			var legs: Array = rig["legs"]
-			if legs.size() > 0:
-				(legs[0] as Node3D).rotation.x = -0.3 + sin(t * 9.0) * 0.4
+			lean = 0.1
+			hd = 0.4
+			pawing = 0.5 + 0.5 * sin(t * 9.0)
 		CHASE:   # head down, horns first
-			lean = 0.45
-			hd = 0.6
+			lean = 0.22
+			hd = 0.5
 	var k := 1.0 - exp(-8.0 * delta)
 	_sq_lean = lerpf(_sq_lean, lean, k)
 	_sq_head = lerpf(_sq_head, hd, k)
-	if _sq_lean > 0.01:
-		body.rotation.x = _sq_lean
-	head.rotation.x = _sq_head
-	head.rotation.z = sin(t * 5.0) * 0.25 if dazed else 0.0
+	motion.lean_add = _sq_lean   # (monster_motion.gd poses it from these next frame)
+	motion.head_add = _sq_head
+	motion.paw = lerpf(motion.paw, pawing, k * 2.0 if pawing > 0.0 else k)
+	motion.free_head = not dazed
+	if dazed:
+		head.rotation = Vector3(0.2, sin(t * 3.0) * 0.3, sin(t * 5.0) * 0.3)
 	if dazed:   # seeing stars
 		_sq_star -= delta
 		if _sq_star <= 0.0:

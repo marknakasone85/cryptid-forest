@@ -42,6 +42,7 @@ func _ready() -> void:
 	gens.merge(_trap_gens())   # steel traps (the section at the end)
 	gens["crunch"] = [_crunch, false]   # a monster finishing you off (death_scene.gd)
 	gens["rip"] = [_rip, false]
+	gens.merge(_monster_gens())   # breathing, clicking joints, the big scare (the section at the end)
 	for key in gens:
 		var path := "%s/%s.res" % [dir, key]
 		var s: AudioStreamWAV = null
@@ -1176,4 +1177,80 @@ func _rip() -> PackedFloat32Array:
 		b += (a - b) * 0.12
 		var env := smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.32, 0.6, t))
 		o[i] = tanh(((a - b) * 2.4 * g + b * 1.8) * 1.5) * env
+	return o
+
+
+# ------------------------------------------------------------ monsters close by
+func _monster_gens() -> Dictionary:
+	return {"mon_breath": [_mon_breath, false], "mon_click": [_mon_click, false], "mon_sting": [_mon_sting, false]}
+
+
+## Something big breathing: a long wet drag in through a torn throat, a catch, and a slow rattling breath out.
+func _mon_breath() -> PackedFloat32Array:
+	var o := _buf(3.4)
+	var lo := 0.0
+	var mid := 0.0
+	var bp := 0.0
+	var bq := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var e := 0.0
+		var f := 700.0
+		var rasp := 0.0
+		if t < 1.25:
+			e = pow(sin(PI * t / 1.25), 0.8) * 0.65
+			f = 520.0 + 620.0 * t
+			rasp = 0.35
+		elif t > 1.5 and t < 3.35:
+			var u := (t - 1.5) / 1.85
+			e = pow(sin(PI * pow(u, 0.6)), 1.1)
+			f = 760.0 - 430.0 * u
+			rasp = 0.75
+		var x := _nz()
+		# a throat: noise rung through one moving formant, broken up by a slow rattle
+		var w := TAU * f / RATE
+		bp += w * (x - bq - bp * 0.35)
+		bq += w * bp
+		lo += (x - lo) * 0.02
+		mid += (x - mid) * 0.12
+		var rate := 27.0 + 9.0 * sin(t * 5.3) + 4.0 * sin(t * 13.0)
+		var rattle := pow(0.5 + 0.5 * sin(TAU * rate * t), 3.0)
+		var v := bp * 0.5 * (1.0 - rasp + rasp * rattle * 1.7) + (mid - lo) * 0.25
+		o[i] = tanh(v * 1.3) * e
+	return o
+
+
+## Joints and teeth: a run of dry clicks, uneven, like knuckles.
+func _mon_click() -> PackedFloat32Array:
+	var o := _buf(0.9)
+	var at := [0.0, 0.07, 0.115, 0.15, 0.31, 0.36, 0.52, 0.555, 0.585, 0.61]
+	for k in range(at.size()):
+		var t0: float = at[k]
+		var f := 900.0 + 260.0 * float((k * 7) % 5)
+		var amp := 0.5 + 0.12 * float((k * 3) % 5)
+		for i in range(int(t0 * RATE), mini(o.size(), int((t0 + 0.05) * RATE))):
+			var d := float(i) / RATE - t0
+			o[i] += (_nz() * exp(-d * 900.0) + sin(TAU * f * d) * exp(-d * 190.0) * 0.8 + sin(TAU * f * 2.7 * d) * exp(-d * 320.0) * 0.4) * amp
+	return o
+
+
+## You looked right at it: breath sucked in, then a low bowed scrape that slides up out of tune.
+func _mon_sting() -> PackedFloat32Array:
+	var o := _buf(2.4)
+	var a := 0.0
+	var ph := [0.0, 0.0, 0.0, 0.0]
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		a += (_nz() - a) * 0.2
+		var v := a * smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.2, 0.26, t)) * 0.9
+		var d := t - 0.2
+		if d > 0.0:
+			var env := smoothstep(0.0, 0.015, d) * exp(-d * 1.9)
+			var s := 0.0
+			for k in range(4):
+				var f: float = [58.0, 61.5, 233.0, 247.5][k] * (1.0 + d * [0.0, 0.01, 0.07, 0.1][k])
+				ph[k] = fmod(float(ph[k]) + f / RATE, 1.0)
+				s += (2.0 * float(ph[k]) - 1.0) * [0.8, 0.8, 0.4, 0.4][k]
+			v += tanh(s * (1.1 + 0.5 * sin(TAU * 11.0 * d))) * env + sin(TAU * 44.0 * d) * exp(-d * 5.0)
+		o[i] = v
 	return o

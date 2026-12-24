@@ -21,6 +21,7 @@ var daylight := 1.0
 var fog_amount := 0.0
 var visibility := 1.0
 var threat := 0.0
+var hush := 0.0            # 0..1: a stalking monster is close, and the night has gone quiet (Creature.hush)
 var chase := 0.0
 var now := 0.0
 var aggression := 1.0
@@ -698,6 +699,7 @@ func _update_env(force: bool) -> void:
 func _update_threat() -> void:
 	var th := 0.0
 	var ch := 0.0
+	var hs := 0.0
 	if local_player:
 		var lp := local_player.global_position
 		for cid in creatures:
@@ -705,6 +707,7 @@ func _update_threat() -> void:
 			if c.group == "prey" or c.group == "tailypo" or c.state == Creature.DEAD:
 				continue   # (the Tailypo is spooky, not dangerous: no heartbeat)
 			var d := c.global_position.distance_to(lp)
+			hs = maxf(hs, c.hush())
 			var w := 1.0 if c.group == "stalker" else 0.55
 			th = maxf(th, clampf(1.0 - (d - 6.0) / 40.0, 0.0, 1.0) * w)
 			if c.state == Creature.CHASE or c.state == Creature.ATTACK:
@@ -712,6 +715,7 @@ func _update_threat() -> void:
 		if local_player.downed:
 			th = maxf(th, 0.6)
 	threat = lerpf(threat, th, 0.3)
+	hush = lerpf(hush, hs, 0.12)
 	chase = lerpf(chase, ch, 0.4)
 	var in_town := local_player != null and world.in_town(local_player.global_position)
 	var under := local_player != null and World.is_deep(local_player.global_position)
@@ -719,8 +723,8 @@ func _update_threat() -> void:
 	_heart.volume_db = linear_to_db(maxf(0.0005, threat * 0.6 + chase * 0.6)) - 4.0
 	_heart.pitch_scale = 1.0 + chase * 0.7 + threat * 0.2
 	var night := 1.0 - daylight
-	_crickets.volume_db = linear_to_db(maxf(0.0005, night * (1.0 - clampf(threat * 2.0, 0.0, 1.0)) * 0.35 * (1.0 - weather.rain)))
-	_wind.volume_db = -20.0 + fog_amount * 6.0 + (1.0 - daylight) * 2.0 + weather.rain * 5.0
+	_crickets.volume_db = linear_to_db(maxf(0.0005, night * (1.0 - clampf(threat * 2.0, 0.0, 1.0)) * 0.35 * (1.0 - weather.rain) * (1.0 - hush)))
+	_wind.volume_db = -20.0 + fog_amount * 6.0 + (1.0 - daylight) * 2.0 + weather.rain * 5.0 - hush * 22.0
 	if under:   # no wind and no crickets 48 m under the mountain
 		_wind.volume_db = -60.0
 		_crickets.volume_db = -80.0
@@ -729,7 +733,7 @@ func _update_threat() -> void:
 func _ambience(delta: float) -> void:
 	_scare_cd -= delta
 	_t_ambient -= delta
-	if _t_ambient > 0.0 or local_player == null:
+	if _t_ambient > 0.0 or local_player == null or hush > 0.35:
 		return
 	_t_ambient = randf_range(14.0, 35.0)
 	var lp := local_player.global_position

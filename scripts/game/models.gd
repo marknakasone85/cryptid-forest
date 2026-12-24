@@ -121,57 +121,27 @@ static func _fairy() -> Dictionary:
 		"head_h": 0.1, "light": l}
 
 
-## Mothman: 2.3 m, dark and gaunt, red eyes, feathery antennae and big moth wings. The creature sets
-## rig "air", "wing_k" (0 folded like a cloak, 1 spread), "flap_amp", "flap_ph" and "pitch" every frame.
+## Mothman: 2.3 m, dark and gaunt, no neck, feathered feelers (one bent), huge red eyes made of little lenses in
+## a sunken face with two slits to breathe through and a mouth of needles right across it, and big ragged moth
+## wings with an eyespot on each. The creature sets rig "air", "wing_k" (0 folded like a cloak, 1 spread),
+## "flap_amp", "flap_ph" and "pitch" every frame.
 static func _mothman() -> Dictionary:
 	var root := Node3D.new()
-	var fuzz := Mats.solid(Color(0.15, 0.13, 0.11), 1.0)
-	var claw := Mats.solid(Color(0.03, 0.03, 0.03), 0.5)
-	var wing_m := Mats.solid(Color(0.12, 0.1, 0.085), 0.95)
-	var band := Mats.solid(Color(0.065, 0.055, 0.045), 1.0)
-	var spot := Mats.solid(Color(0.34, 0.26, 0.15), 0.9)
+	var ruff := BEASTS.clay({"len": 0.075, "density": 210.0, "droop": 0.7, "clump": 30.0, "bump": 0.7, "grain": 7.0})
+	var bare := BEASTS.clay({"bump": 0.7, "grain": 7.0}, false)
 	# the body pivots at the hips so it can lean into a flight or a dive
-	var body := Node3D.new()
-	body.position = Vector3(0, 1.12, 0)
-	root.add_child(body)
-	# sculpted: a gaunt dark body, a shaggy ruff over the shoulders and head, long jointed legs and arms
-	var skin := BEASTS.bare(BEASTS.S.skin(Color(0.07, 0.062, 0.058), 0.7, 1.1, 0.05))
-	var ruff := BEASTS.furry({"base": Color(0.16, 0.14, 0.12), "back": Color(0.12, 0.105, 0.09), "len": 0.06, "density": 150.0, "droop": 0.5})
-	BEASTS._p(body, "mo_torso", BEASTS._v3([0, -0.05, 0.0, 0, 0.2, 0.01, 0, 0.5, 0.0, 0, 0.75, -0.02, 0, 0.86, 0.0]),
-		BEASTS._v2([0.14, 0.1, 0.12, 0.085, 0.19, 0.12, 0.2, 0.12, 0.1, 0.08]), skin, Vector3.ZERO, Vector3(0.1, 0, 0), 14)
-	BEASTS._p(body, "mo_ruff", BEASTS._v3([-0.24, 0.74, -0.02, 0, 0.82, -0.04, 0.24, 0.74, -0.02]), BEASTS._v2([0.12, 0.08, 0.15, 0.1, 0.12, 0.08]), ruff, Vector3.ZERO, Vector3.ZERO, 12)
-	var legs: Array = []
-	var shins: Array = []
-	for sx: float in [-0.1, 0.1]:
-		var l: Array = BEASTS._limb(body, "mo_leg", Vector3(sx, -0.02, 0), BEASTS._v3([0, 0.02, 0, 0, -0.28, 0.03, 0, -0.55, 0.02]),
-			BEASTS._v2([0.065, 0.065, 0.05, 0.05, 0.04, 0.04]), BEASTS._v3([0, 0, 0, 0, -0.3, -0.03, 0, -0.52, -0.01]),
-			BEASTS._v2([0.042, 0.042, 0.034, 0.036, 0.026, 0.026]), skin)
-		for f in range(3):
-			Mats.cyl(l[1], 0.0, 0.016, 0.16, Vector3((f - 1) * 0.04, -0.52, 0.07), claw, Vector3(PI * 0.5, 0, (f - 1) * 0.3), 4)
-		legs.append(l[0])
-		shins.append(l[1])
-	var arms: Array = []
-	for sx: float in [-0.25, 0.25]:
-		var a: Array = BEASTS._limb(body, "mo_arm", Vector3(sx, 0.7, 0.0), BEASTS._v3([0, 0.02, 0, 0, -0.25, 0.0, 0, -0.48, 0.0]),
-			BEASTS._v2([0.055, 0.055, 0.042, 0.042, 0.034, 0.034]), BEASTS._v3([0, 0, 0, 0, -0.26, 0.02, 0, -0.5, 0.02]),
-			BEASTS._v2([0.034, 0.034, 0.028, 0.028, 0.02, 0.02]), skin)
-		for f in range(3):
-			Mats.cyl(a[1], 0.014, 0.0, 0.2, Vector3((f - 1) * 0.025, -0.56, 0.03), claw, Vector3(0.25, 0, 0), 4)
-		arms.append(a[0])
-	var head := Node3D.new()
-	head.position = Vector3(0, 0.93, 0.06)
-	body.add_child(head)
-	BEASTS._p(head, "mo_head", BEASTS._v3([0, -0.1, 0.05, 0, -0.02, 0.02, 0, 0.06, -0.01, 0, 0.12, -0.03]),
-		BEASTS._v2([0.08, 0.06, 0.15, 0.12, 0.16, 0.13, 0.08, 0.07]), ruff, Vector3.ZERO, Vector3.ZERO, 14)
-	var skull := Mats.ball(head, 0.15, Vector3.ZERO, fuzz, Vector3(1.1, 0.88, 0.95))
-	skull.visible = false
-	for sx: float in [-1.0, 1.0]:
-		var ant := Mats.cyl(head, 0.004, 0.012, 0.38, Vector3(sx * 0.1, 0.27, -0.03), fuzz, Vector3(-0.35, 0, -sx * 0.45), 5)
-		for k in range(4):
-			Mats.cyl(ant, 0.002, 0.005, 0.12, Vector3(sx * 0.03, -0.1 + k * 0.07, 0.0), fuzz, Vector3(0, 0, -sx * 1.1), 3)
-	var em := Mats.unique_glow(Color(1.0, 0.06, 0.03), 1.6)
-	for sx: float in [-1.0, 1.0]:
-		Mats.ball(head, 0.055, Vector3(sx * 0.078, 0.02, 0.115), em, Vector3(1.25, 1.0, 0.6), 10)
+	var body := BEASTS._joint(root, Vector3(0, 1.12, 0))
+	BEASTS._c(body, "mo_torso", bare)
+	BEASTS._c(body, "mo_ruff", ruff)
+	var lg := BEASTS._clay_limbs(body, "mo_leg", Vector3(0.1, -0.02, 0), Vector3(0, -0.55, 0.02), bare)
+	var ar := BEASTS._clay_limbs(body, "mo_arm", Vector3(0.24, 0.7, 0), Vector3(0, -0.48, 0), bare)
+	var head := BEASTS._joint(body, Vector3(0, 0.93, 0.08))
+	BEASTS._c(head, "mo_head", bare)
+	BEASTS._c(head, "mo_crown", ruff)
+	var jaw := BEASTS._joint(head, Vector3(0, -0.075, 0.015))
+	BEASTS._c(jaw, "mo_jaw", bare)
+	var ey := BEASTS._eyeballs(head, "facet", Color(1.0, 0.06, 0.03), Color(0.3, 0.02, 0.02), Vector3(0.073, 0.018, 0.082), 0.05, 0.38, Vector3(1.05, 0.92, 0.7))
+	var skull := BEASTS._skull(head, 0.15, Vector3(0, -0.01, 0.0), Vector3(1.05, 0.95, 0.95))
 	# a red glow that only comes on when a flashlight catches its eyes
 	var l := OmniLight3D.new()
 	l.light_color = Color(1.0, 0.1, 0.05)
@@ -182,19 +152,12 @@ static func _mothman() -> Dictionary:
 	head.add_child(l)
 	var wings: Array = []
 	for sx: float in [-1.0, 1.0]:
-		var piv := Node3D.new()
-		piv.position = Vector3(sx * 0.12, 0.68, -0.12)
-		body.add_child(piv)
-		Mats.ball(piv, 1.0, Vector3(sx * 0.9, 0.0, 0.02), wing_m, Vector3(0.92, 0.022, 0.44), 16)
-		Mats.ball(piv, 1.0, Vector3(sx * 0.55, -0.006, -0.36), wing_m, Vector3(0.6, 0.02, 0.36), 14)
-		Mats.ball(piv, 1.0, Vector3(sx * 0.95, 0.0, 0.3), band, Vector3(0.8, 0.026, 0.1), 10)
-		Mats.ball(piv, 1.0, Vector3(sx * 1.12, 0.0, -0.02), spot, Vector3(0.15, 0.028, 0.12), 10)
-		Mats.ball(piv, 1.0, Vector3(sx * 1.12, 0.0, -0.02), band, Vector3(0.07, 0.032, 0.055), 8)
-		Mats.ball(piv, 1.0, Vector3(sx * 0.6, 0.0, -0.42), spot, Vector3(0.09, 0.026, 0.07), 8)
+		var piv := BEASTS._joint(body, Vector3(sx * 0.12, 0.68, -0.12))
+		BEASTS.S.part(piv, BEASTS.S.moth_wing(sx), BEASTS.S.moth_wing_material())
 		wings.append(piv)
-	return {"root": root, "body": body, "head": head, "legs": legs, "shins": shins, "arms": arms, "wings": wings, "eyes": em,
-		"kind": "moth", "head_h": 2.05, "light": l, "air": false, "wing_k": 0.0, "flap_amp": 0.0, "flap_ph": 0.0,
-		"pitch": 0.0, "skull": skull}
+	return {"root": root, "body": body, "head": head, "legs": lg[0], "shins": lg[1], "arms": ar[0], "forearms": ar[1], "wings": wings,
+		"eyes": ey[0], "balls": ey[1], "jaw": jaw, "kind": "moth", "head_h": 2.05, "light": l, "air": false, "wing_k": 0.0,
+		"flap_amp": 0.0, "flap_ph": 0.0, "pitch": 0.0, "skull": skull}
 
 
 static func animate_creature(rig: Dictionary, phase: float, speed: float, t: float, pose: int) -> void:

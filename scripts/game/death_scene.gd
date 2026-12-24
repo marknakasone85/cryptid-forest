@@ -13,7 +13,7 @@ const LIFT := 1.6        # lifted, or pinned to the ground
 const DROP := 3.2        # lets go
 const LEN := 4.3         # over
 const POV := 0.62        # you see it coming through your own eyes until here
-const HITS := [1.72, 2.12, 2.55, 2.95]   # each wrench and bite
+const HITS := [1.72, 2.18, 2.66, 2.98]   # each wrench and bite
 const CHEST := 1.35      # how high a standing person's chest is
 const SKIP_AFTER := 1.0
 const BODY_MASK := GameData.L_WORLD | GameData.L_DOOR
@@ -328,22 +328,12 @@ func _process(delta: float) -> void:
 
 
 # ------------------------------------------------------------ the body
-## Where the chest should be, and which way the body faces.
+## Where the chest is held, and which way the body faces (the monster's own idea of it: monster_motion.gd).
 func _grip() -> Array:
-	var hold: Vector3 = beast.finisher_hold().origin
-	var to := beast.global_position - hold
-	to.y = 0.0
-	to = to.normalized() if to.length() > 0.15 else _toward
-	var q: Quaternion
-	match _style:
-		"maul":   # on your back underneath it, head away from it
-			hold.y = maxf(hold.y, _floor + 0.17)
-			var y := -to
-			var z := Vector3.DOWN
-			q = Basis(y.cross(z).normalized(), y, z).orthonormalized().get_rotation_quaternion()
-		_:   # up in the air, looking it in the face
-			q = (Basis.looking_at(to, Vector3.UP) * Basis(Vector3.RIGHT, 0.18)).get_rotation_quaternion()
-	return [hold, q]
+	var hold: Transform3D = beast.finisher_hold()
+	if _style == "maul":   # on your back underneath it, not in the ground
+		hold.origin.y = maxf(hold.origin.y, _floor + 0.17)
+	return [hold.origin, (hold.basis * Basis(Vector3.UP, PI)).orthonormalized().get_rotation_quaternion()]   # (people face -Z)
 
 
 func _move_doll(real: float) -> void:
