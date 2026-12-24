@@ -185,7 +185,8 @@ func grip() -> Array:
 	var t: float = s.t
 	match kind:
 		"witch_crone":
-			o.y = s._floor + 1.35 - 0.1 * smoothstep(1.3, 2.0, t) + 0.06 * smoothstep(2.1, 2.5, t)   # your knees are going
+			# on a slope she may stand lower or higher than you: by the time her hands go in, you're level with them
+			o.y = lerpf(s._floor + 1.35, o.y, smoothstep(1.1, 2.0, t)) - 0.1 * smoothstep(1.3, 2.0, t) + 0.1 * smoothstep(2.0, 2.4, t)   # (your knees are going)
 			var sway := Vector3(sin(t * 9.0), 0.0, cos(t * 7.0)) * 0.03 * smoothstep(1.0, 1.5, t) * (1.0 - smoothstep(2.0, 2.2, t))
 			o += sway
 			q = q * Quaternion(Vector3.RIGHT, 0.12 * smoothstep(1.1, 1.8, t))
