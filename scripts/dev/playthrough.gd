@@ -3369,9 +3369,17 @@ func _follow() -> void:
 	var chalk_seen := false
 	var deep_told := false
 	var trap_told := false
+	var scenes_seen := {}
 	var cave := {"power": false, "planks": 0, "boat": 0.0, "rode": false, "told": false, "lit": 0}
 	while true:
 		await _wait(1.0)
+		# the host's --pt-death-lan: what this computer sees of it
+		for pid in game.death_scenes:
+			var ds = game.death_scenes[pid]
+			if is_instance_valid(ds) and not ds.ended and not scenes_seen.has(ds.get_instance_id()):
+				scenes_seen[ds.get_instance_id()] = true
+				_check(ds.mine == (pid == me.peer_id) and (ds._cam != null) == ds.mine and (me.camera.current != ds.mine),
+					"follower: %s death scene plays here too (%s)" % ["my" if ds.mine else "the host's", "torn apart" if ds.full else "mauled"])
 		# the cave under Cinder Gap (the host's --pt-cave): its lights, bridge and boat, here too (joining late too)
 		var cdp = game.world.deep
 		if cdp and cdp.layout_id == "cinder" and not cave["told"]:
@@ -3558,6 +3566,70 @@ func _death_check() -> void:
 	_check(n["why"] == "" and int(n["torn"]) == 0, "with Blood off nothing comes off (%d) %s" % [int(n["torn"]), n["why"]])
 	Settings.blood = blood0
 	godmode = was_god
+
+
+## Two computers (--host --pt-death-lan and --join --follow): what each sees when the other is caught.
+func _death_lan() -> void:
+	for i in range(120):
+		if game.players.size() > 1:
+			break
+		await _wait(0.5)
+	await _wait(3.0)
+	_check(game.players.size() == 2, "a friend joined")
+	for c0 in game.creatures.keys():
+		game.remove_creature(c0)
+	game._t_spawn = 99999.0
+	godmode = false
+	var fid := 0
+	for id in game.players:
+		if id != me.peer_id:
+			fid = id
+	var friend: Player = game.players[fid]
+	var spot: Vector3 = game.world.locations["cabin_1"]
+	me.global_position = spot + Vector3(0, 0.4, 0)
+	await _wait(3.0)   # (the follower comes along)
+	# you're caught, a friend is up: mauled, let go, not torn apart, and they can get you up again
+	var c: Creature = game.spawn_creature("bigfoot", me.global_position + Vector3(2, 0.2, 0))
+	await _wait(0.2)
+	me.hp = 1.0
+	game.damage_player(me.peer_id, 999.0, c.global_position, 0.0, c.cid)
+	await _wait(0.2)
+	var d = game.death_scenes.get(me.peer_id)
+	_check(is_instance_valid(d) and not d.full, "caught with a friend still up: it doesn't tear you apart")
+	await _wait(1.0)
+	game._revive_req.rpc_id(1, me.peer_id)
+	_check(me.downed, "nobody can pull you up while it has hold of you")
+	await _wait(4.5)
+	_check(me.downed and not me.in_scene and me.camera.current and me.bleed > 5.0, "it lets go and you wait for your friend (%.0f s left)" % me.bleed)
+	me.revive()
+	me.hp = me.max_hp
+	# your friend is caught: you see it, and shooting it makes it let go
+	game.damage_player(fid, 999.0, c.global_position, 0.0, c.cid)
+	await _wait(1.6)
+	var d2 = game.death_scenes.get(fid)
+	_check(is_instance_valid(d2) and not d2.mine and me.camera.current and c.finishing and not friend.body_root.visible, "your friend is caught: you see it happen from where you stand")
+	c.take_hit(c.max_hp * 0.2, me.peer_id, false, Vector3.RIGHT)
+	await _wait(0.8)
+	_check(not c.finishing, "you shoot it and it lets go of them")
+	await _wait(4.0)
+	_check(friend.downed and friend.body_root.visible, "they're lying there")
+	game._revive_req.rpc_id(1, fid)
+	me.global_position = friend.global_position + Vector3(1, 0.2, 0)
+	await _wait(0.3)
+	game._revive_req.rpc_id(1, fid)
+	await _wait(1.0)
+	_check(not friend.downed, "and you get them back on their feet")
+	# both down: the last one is torn apart, and wakes up in town
+	game.damage_player(fid, 999.0, c.global_position, 0.0, 0)
+	await _wait(1.0)
+	me.hp = 1.0
+	game.damage_player(me.peer_id, 999.0, c.global_position, 0.0, c.cid)
+	await _wait(0.2)
+	d = game.death_scenes.get(me.peer_id)
+	_check(is_instance_valid(d) and d.full, "nobody left standing: this time it tears you apart")
+	await _wait(6.0)
+	_check(not me.downed and me.global_position.distance_to(game.world.town_spawn) < 8.0, "and you wake up in town")
+	await _wait(2.0)
 
 
 func _die_to(kind: String, spot: Vector3, full: bool) -> Dictionary:
@@ -4678,6 +4750,8 @@ func _run() -> void:
 		await _gorge_check()
 	elif Settings.has_arg("pt-doors"):   # --pt-doors: really walk in through every building's door (both valleys)
 		await _doors_check()
+	elif Settings.has_arg("pt-death-lan"):   # --pt-death-lan: the same with a friend (another computer running --follow)
+		await _death_lan()
 	elif Settings.has_arg("pt-death"):   # --pt-death: every monster's way of finishing you off
 		await _death_check()
 	elif Settings.has_arg("pt-guns"):   # --pt-guns: hands, moving parts, spent cases, sights, friends' grip

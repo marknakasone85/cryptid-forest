@@ -926,6 +926,14 @@ void sky() {
 		vp.msaa_3d = Viewport.MSAA_DISABLED if Settings.quality >= 1 else Viewport.MSAA_2X
 
 
+## Still under 60 with the picture at its smallest (smooth.gd): no bounced light, simpler shadows, nearer.
+func apply_lighter() -> void:
+	env.ssil_enabled = false
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 75.0
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+
+
 ## The game was running slowly on this computer: Low graphics right now, without rebuilding anything
 ## (no bounced light or ambient occlusion, simpler shadows, no TAA, no grass).
 func apply_low() -> void:
@@ -948,8 +956,9 @@ func apply_lowest() -> void:
 	env.volumetric_fog_enabled = false
 	var vp := get_viewport()
 	if vp:
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
-		vp.scaling_3d_scale = 0.7
+		if vp.scaling_3d_scale > 0.99:
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		vp.scaling_3d_scale = minf(vp.scaling_3d_scale, 0.7)
 
 
 ## 0 = night, 1 = full day.

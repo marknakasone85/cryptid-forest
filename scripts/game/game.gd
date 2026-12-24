@@ -145,6 +145,9 @@ func _ready() -> void:
 	world = World.new()
 	world.name = "World"
 	add_child(world)
+	smooth = SMOOTH.new()
+	smooth.set("world", world)
+	add_child(smooth)
 	world.build(campaign_seed, Story.map_of(chapter) if Settings.part2 else "hollow")
 	fire = FireSystem.new()
 	add_child(fire)
@@ -219,6 +222,10 @@ func _ready() -> void:
 				hud.show_inv_tab("guide")
 			else:
 				hud.open_rest())
+	if Settings.has_arg("bench"):   # --bench=SECS: how fast it draws (scripts/dev/bench.gd)
+		var bn: Node = load("res://scripts/dev/bench.gd").new()
+		bn.set("game", self)
+		add_child(bn)
 	if Settings.has_arg("probe"):
 		var probe := Node.new()
 		probe.set_script(load("res://scripts/dev/probe.gd"))
@@ -509,6 +516,8 @@ func _watch_loading() -> void:
 ## first seconds), it switches to Low graphics on the spot (and from now on), and if it's still slow,
 ## draws the picture a little smaller. --fake-fps=N pretends (tests; nothing is saved then).
 const SLOW_FPS := 24.0
+const SMOOTH := preload("res://scripts/game/smooth.gd")
+var smooth: Node   # keeps it at 60 (draws the 3D picture smaller or bigger)
 var _fps_wait := 8.0
 var _fps_t := 0.0
 var _fps_frames := 0
@@ -539,6 +548,7 @@ func _watch_speed(delta: float) -> void:
 	if Settings.quality > 0:
 		world.apply_low()
 		Settings.quality = 0
+		smooth.refresh()
 		if not fake:
 			Settings.save()
 		hud.message("The game was running slowly on this computer, so it switched to simpler graphics (Low). You can change this in Settings.",

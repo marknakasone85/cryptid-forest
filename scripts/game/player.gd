@@ -48,6 +48,7 @@ var crouching := false
 var sprinting := false
 var ads := false
 var aim_toggled := false   # aiming switched on by a click (or Q), until the next click
+const LONG_GUNS := ["rifle", "shotgun", "lever", "crossbow"]   # held to the shoulder
 var scoped := false     # looking through the rifle scope: the HUD draws the scope, the gun model hides
 var _fire_buf := 0.0    # a click a moment too early still fires as soon as the gun is ready
 var _reload_more := false   # the shotgun goes back to loading shells after a shot that cut a reload short
@@ -1928,7 +1929,7 @@ func _local_view(delta: float) -> void:
 static func view_pos(id: String, aim: bool, sight_y: float) -> Vector3:
 	var kind := str((GameData.WEAPONS.get(id, {}) as Dictionary).get("kind", "melee"))
 	if aim:
-		return Vector3(0.0, -sight_y, -0.2 if id == "rifle" else (-0.42 if id in ["revolver", "derringer"] else (-0.52 if id == "bow" else -0.3)))
+		return Vector3(0.0, -sight_y, -0.2 if id in LONG_GUNS else (-0.42 if id in ["revolver", "derringer"] else (-0.52 if id == "bow" else -0.3)))
 	match kind:
 		"gun": return Vector3(0.13, -0.125, -0.37) if id in ["revolver", "derringer"] else Vector3(0.15, -0.155, -0.34)
 		"bow": return Vector3(0.05, -0.08, -0.5)
@@ -2006,6 +2007,11 @@ func _viewmodel(delta: float, w: Dictionary, hspeed: float) -> void:
 		lean = GUNS.animate(weapon_id, vm, {"cyc": cyc, "rel": rel, "since": since_shot, "shots": shots_fired, "mag": mag,
 			"draw": clampf(draw_t / float(w.get("draw_time", 1.0)), 0.0, 1.0)})
 		_empties(cyc, rel)
+	# with a long gun up at your eye, your trigger hand is below where you're looking
+	if not vm.has("hand_r"):
+		vm["hand_r"] = root.find_child("HandR", true, false)
+	if vm["hand_r"]:
+		(vm["hand_r"] as Node3D).visible = not (ads and not reloading and weapon_id in LONG_GUNS and absf(vm_root.position.x) < 0.035)
 	root.position = lean[0] + Vector3(_kick.z * 0.02, _kick.y * 0.02, _kick.x * 0.55)
 	root.rotation = lean[1] + Vector3(_kick.y, _kick.z * 0.35, _kick.z)
 	if _view_fill:

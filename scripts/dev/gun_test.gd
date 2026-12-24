@@ -111,6 +111,9 @@ func _photo(id: String, side: bool) -> Image:
 		cam.fov = 75.0
 		root.position = Player.view_pos(id, ads, float(v["sight_y"])) + lean[0]
 		root.rotation = Player.view_rot(id, ads) + lean[1]
+		var hr: Node = root.find_child("HandR", true, false)
+		if ads and id in Player.LONG_GUNS and hr:   # (as in the game)
+			(hr as Node3D).visible = false
 	for i in range(6):
 		await get_tree().process_frame
 	RenderingServer.force_draw(false, 1.0 / 60.0)
