@@ -89,7 +89,7 @@ const LIST := [
 		"gets": "It drags you down by the neck.",
 		"beat": "It can't stand light in its eyes. Drive it off with your headlamp, or shoot it while it's dazzled.",
 		"real_title": "The legend",
-		"real": "In the winter of 1953 something killed dogs in Bladenboro, North Carolina. The papers called it a vampire beast. Nobody ever found out what it was."},
+		"real": "In the winter of 1953 something killed dogs in Bladenboro, North Carolina. The papers called it a vampire beast. People still argue about what it was."},
 	{"kind": "sheepsquatch", "group": "part2", "name": "Sheepsquatch", "place": "beacon_0", "hour": 18.3, "dist": 5.0, "snd": "cf2_bellow", "pitch": 1.0,
 		"what": "A sheep the size of a bear, on two legs, with a ram's horns. It hides in the smoke round Cinder Gap.",
 		"gets": "It butts you off your feet, then those claws pick you up.",

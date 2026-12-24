@@ -156,6 +156,7 @@ var _tree_cd := 0.0
 var _peek_out := false          # leaning out to look at you
 var _peek_t := 0.0
 var _peek_seen := 0.0           # how long someone has been looking back at it
+var _slip_t := 0.0         # ducking back behind its tree
 var _seen_cd := 0.0
 var peeks := 0                  # times it has leaned out, and slipped back because someone looked (the robot checks)
 var slips := 0
@@ -243,7 +244,7 @@ func _add_body_hitboxes() -> void:
 ## Which parts get a hull, and what under each is left out.
 static func _hull_plan(rig: Dictionary, type: String) -> Array:
 	var plan: Array = []
-	if not rig.has("body") or type == "mothman":
+	if not rig.has("body") or type in ["mothman", "fairy"]:
 		return plan   # (it's all inside its capsule)
 	var skip: Array = [rig.get("head"), rig.get("tail")]
 	skip.append_array(rig.get("legs", []))
@@ -1138,6 +1139,9 @@ func _stalk(delta: float, tp: Player) -> void:
 	goal.y = global_position.y
 	stop_at = 0.14
 	var d := _flat_dist(goal)
+	_slip_t -= delta
+	if _slip_t > 0.0:   # ducking back, fast, light on it or not
+		want_speed = float(cfg["walk"]) * (2.2 if not lit else 5.0)
 	if d < stop_at:
 		want_speed = 0.0
 	_peek_t -= delta
@@ -1158,7 +1162,7 @@ func _stalk(delta: float, tp: Player) -> void:
 			_peek_out = false
 			_peek_seen = 0.0
 			_peek_t = randf_range(1.2, 2.6)
-			want_speed = float(cfg["walk"]) * 2.2
+			_slip_t = 0.8
 			_event("caught", tp.peer_id)
 		elif _peek_t <= 0.0:
 			_peek_out = false
@@ -1206,6 +1210,8 @@ func _find_tree(tp: Player) -> void:
 		var cs := b.shape_owner_get_owner(b.shape_find_owner(int(hit["shape"]))) as CollisionShape3D
 		var trunk := cs.shape as CylinderShape3D if cs else null
 		if trunk == null or trunk.height < 5.0 or trunk.radius < 0.16:   # (only trees are tall cylinders)
+			continue
+		if absf(cs.global_basis.y.normalized().y) < 0.9:   # (... and long fallen logs: nothing hides behind one)
 			continue
 		var at := cs.global_position
 		var to := at - tp.global_position
@@ -1461,7 +1467,10 @@ func _move(delta: float) -> void:
 		if out != global_position:
 			global_position = out
 	_face(delta, hv)
-	# stuck? side-step for a moment
+	# stuck? side-step for a moment (not while it means to stand still, or takes a short step round its own tree)
+	if spd <= 0.05 or to.length() <= stop_at or (stop_at < 0.6 and to.length() < 3.0 and unstick_t <= 0.0):
+		stuck_t = 0.0
+		last_pos = global_position
 	stuck_t += delta
 	if stuck_t > 1.2:
 		var moved := global_position.distance_to(last_pos)
@@ -2203,7 +2212,7 @@ func _body_parts() -> Array:
 		var m := mi as MeshInstance3D
 		if m.mesh == null or not m.is_visible_in_tree() or m.has_meta("wound_part") or m.has_meta("fur"):
 			continue
-		if m.mesh.get_aabb().size.length() < 0.12:
+		if m.mesh.get_aabb().size.length() < 0.12 or m.mesh == SCULPT.eye_mesh():   # (an eyeball turns: a wound on it would too)
 			continue
 		out.append(m)
 	return out
@@ -2528,6 +2537,7 @@ func _animate(delta: float) -> void:
 		if motion.gape < 0.35:   # its mouth falls open
 			motion.gape += delta
 			motion.set_gape(motion.gape)
+		motion.lie_down(delta)
 		var fall := -PI * 0.5 if rig["kind"] == "biped" else PI * 0.5
 		if rig["kind"] == "biped":
 			model.rotation.x = lerpf(model.rotation.x, fall, 1.0 - exp(-5.0 * delta))
@@ -2550,7 +2560,9 @@ func _animate(delta: float) -> void:
 		tl.rotation.x = sin(t * 0.9) * 0.08 + minf(vis_speed, 4.0) * 0.06
 	# lean in so the face sits at the window
 	if pose == POSE_PEEK:
-		var want := clampf(peek_head_y - global_position.y - float(rig["head_h"]), -1.6, 1.2)
+		# (where its head really is: it stoops now, and stands with its knees bent)
+		var head_y: float = model.to_local((rig["head"] as Node3D).global_position).y * model.scale.y
+		var want := clampf(peek_head_y - global_position.y - head_y, -1.6, 1.2)
 		model.position.y = lerpf(model.position.y, want, 1.0 - exp(-4.0 * delta))
 	elif group == "witch" and not _crone:
 		_rear_anim(delta)

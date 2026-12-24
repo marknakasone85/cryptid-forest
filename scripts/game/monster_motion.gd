@@ -687,6 +687,27 @@ func _kill_carry(t: float) -> void:
 		_hold_at = Transform3D(Basis(Vector3.BACK, w * 0.5) * Basis(Vector3.RIGHT, 0.25 * w), at)
 
 
+## Dead: whatever it was doing, it goes limp and straight, so it lies flat (killed at a run it used to freeze half
+## sitting up; a wendigo on all fours, half in the ground).
+func lie_down(delta: float) -> void:
+	if body == null:
+		return
+	var k := 1.0 - exp(-7.0 * delta)
+	fours = lerpf(fours, 0.0, k)
+	body.transform = body.transform.interpolate_with(_body_rest, k)
+	head.rotation = head.rotation.lerp(Vector3(0.0, 0.35, 0.12) if kind == "biped" else Vector3.ZERO, k)
+	if kind != "biped":
+		return
+	for i in range(legs.size()):
+		(legs[i] as Node3D).rotation = (legs[i] as Node3D).rotation.lerp(Vector3(0.05, 0.0, -0.1 if i == 0 else 0.14), k)
+		if i < shins.size():
+			(shins[i] as Node3D).rotation = (shins[i] as Node3D).rotation.lerp(Vector3(0.1 + 0.15 * i, 0.0, 0.0), k)
+	for i in range(arms.size()):
+		(arms[i] as Node3D).rotation = (arms[i] as Node3D).rotation.lerp(Vector3(0.1, 0.0, -0.7 if i == 0 else 0.5), k)
+		if i < fores.size():
+			(fores[i] as Node3D).rotation = (fores[i] as Node3D).rotation.lerp(Vector3(-0.3, 0.0, 0.0), k)
+
+
 ## The witch's walking stick: she needs both hands for this.
 func _stick(on: bool) -> void:
 	if type == "witch_crone":

@@ -27,6 +27,7 @@ var _way := Vector3.FORWARD
 var _t := 0.0
 var _turn := 0.0
 var _roar_t := 0.0
+var _soon := false          # Watch was pressed before the monster was there
 var _go := 0                # counts the changes: a newer one stops what an older one was still doing
 
 
@@ -42,6 +43,17 @@ func _ready() -> void:
 		if str(GUIDE.LIST[i]["kind"]) == first:
 			at = i
 	pick(at)
+	if Settings.has_arg("pt-show"):   # (the robot tries the whole page: scripts/dev/pt_show.gd)
+		var bot: Node = load("res://scripts/dev/pt_show.gd").new()
+		bot.set("show", self)
+		get_tree().root.add_child(bot)
+	if Settings.has_arg("show-shots"):   # --show-shots=/folder: a picture of every page (dev)
+		for i in range(GUIDE.LIST.size()):
+			pick(i)
+			await _wait(1.9)
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("%s/show_%02d_%s.png" % [Settings.arg("show-shots"), i, GUIDE.LIST[i]["kind"]])
+		get_tree().quit()
 
 
 ## Nothing else happens in this game: no spawns, no story, no weather, no words on the screen.
@@ -184,6 +196,7 @@ func pick(i: int) -> void:
 		return
 	at = posmod(i, GUIDE.LIST.size())
 	_go += 1
+	_soon = false
 	var mine := _go
 	var e: Dictionary = GUIDE.LIST[at]
 	_write(e)
@@ -201,14 +214,18 @@ func pick(i: int) -> void:
 	# (the grass grows in, the light settles)
 	for k in range(3):
 		await get_tree().process_frame
-	if mine != _go:
+	if mine != _go or not is_inside_tree():
 		return
 	_spawn(e)
 	await _wait(0.45)
-	if mine != _go:
+	if mine != _go or not is_inside_tree():
 		return
 	_black.create_tween().tween_property(_black, "color:a", 0.0, 0.45)
 	_roar_t = 0.5
+	if _soon:
+		_soon = false
+		watch()
+		return
 	if Settings.has_arg("show-watch"):   # (tests and pictures)
 		await _wait(float(Settings.arg("show-watch")))
 		if mine == _go:
@@ -235,7 +252,10 @@ func _spawn(e: Dictionary) -> void:
 
 ## Plays how it kills you, then comes back here.
 func watch() -> void:
-	if busy or beast == null:
+	if busy:
+		return
+	if beast == null:   # (pressed before it's there: as soon as it is)
+		_soon = true
 		return
 	busy = true
 	_go += 1
@@ -292,6 +312,7 @@ func leave() -> void:
 	Profile.frozen = false
 	Profile.load_profile()
 	Net.leave(true)
+	Net.campaign = {}   # (yours is read again from its file when you play)
 	Net.last_status = ""
 
 
@@ -380,9 +401,10 @@ func _sound(e: Dictionary) -> void:
 
 func _wait(s: float) -> void:
 	var t := 0.0
-	while t < s:
+	while t < s and is_inside_tree():
 		await get_tree().process_frame
-		t += get_process_delta_time()
+		if is_inside_tree():
+			t += get_process_delta_time()
 
 
 # ------------------------------------------------------------ where it stands
@@ -394,10 +416,10 @@ func _ground(p: Vector3) -> Vector3:
 func _place(e: Dictionary) -> void:
 	var p: Vector3 = game.world.locations.get(str(e["place"]), game.world.town_spawn)
 	var score := -INF
-	for k in range(90):
+	for k in range(150):
 		var a := k * 2.4
-		var q := _ground(p + Vector3(cos(a), 0, sin(a)) * (3.0 + k * 0.25))
-		if q.y < Terrain.WATER + 0.5 or game.world.building_at(q + Vector3.UP) != null:
+		var q := _ground(p + Vector3(cos(a), 0, sin(a)) * (4.0 + k * 0.24))
+		if q.y < Terrain.WATER + 0.5 or not _roomy(q):
 			continue
 		for j in range(12):
 			var w := Vector3(cos(j * TAU / 12.0), 0, sin(j * TAU / 12.0))
@@ -412,6 +434,20 @@ func _place(e: Dictionary) -> void:
 				score = s
 				_spot = q
 				_way = w
+
+
+## Nothing solid within a few steps (a tree, a tent, a porch), and no building near.
+func _roomy(q: Vector3) -> bool:
+	for b in game.world.buildings:
+		if Vector2((b as Node3D).global_position.x - q.x, (b as Node3D).global_position.z - q.z).length() < 13.0:
+			return false
+	var ball := SphereShape3D.new()
+	ball.radius = 2.3
+	var s := PhysicsShapeQueryParameters3D.new()
+	s.shape = ball
+	s.collision_mask = GameData.L_WORLD | GameData.L_DOOR
+	s.transform = Transform3D(Basis.IDENTITY, q + Vector3.UP * 3.4)
+	return game.get_world_3d().direct_space_state.intersect_shape(s, 1).is_empty()
 
 
 func _free(a: Vector3, b: Vector3) -> bool:

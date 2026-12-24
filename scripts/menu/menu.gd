@@ -59,7 +59,7 @@ func _add_app_menu() -> void:
 
 func _ready() -> void:
 	_add_app_menu()
-	if Settings.has_arg("screenshot") and not Settings.has_arg("solo") and not Settings.has_arg("host") and not Settings.has_arg("join"):   # (menu shots)
+	if Settings.has_arg("screenshot") and not Settings.has_arg("show") and not Settings.has_arg("solo") and not Settings.has_arg("host") and not Settings.has_arg("join"):   # (menu shots)
 		get_tree().create_timer(float(Settings.arg("shot-delay", "4")), true).timeout.connect(func() -> void:
 			get_viewport().get_texture().get_image().save_png(Settings.arg("screenshot"))
 			get_tree().quit())
