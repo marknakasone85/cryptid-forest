@@ -42,6 +42,9 @@ func _ready() -> void:
 	gens.merge(_trap_gens())   # steel traps (the section at the end)
 	gens["crunch"] = [_crunch, false]   # a monster finishing you off (death_scene.gd)
 	gens["rip"] = [_rip, false]
+	gens["glass_break"] = [_glass_break, false]   # the witch's flask, what was in it, and the Grey at work
+	gens["acid"] = [_acid, false]
+	gens["psi"] = [_psi, false]
 	gens.merge(_monster_gens())   # breathing, clicking joints, the big scare (the section at the end)
 	for key in gens:
 		var path := "%s/%s.res" % [dir, key]
@@ -1177,6 +1180,63 @@ func _rip() -> PackedFloat32Array:
 		b += (a - b) * 0.12
 		var env := smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.32, 0.6, t))
 		o[i] = tanh(((a - b) * 2.4 * g + b * 1.8) * 1.5) * env
+	return o
+
+
+## A thin flask breaking: a crack, then a scatter of bright splinters.
+func _glass_break() -> PackedFloat32Array:
+	var o := _buf(0.7)
+	var bits: Array = []
+	for k in range(16):
+		bits.append([pow(randf(), 1.8) * 0.32, randf_range(2600.0, 8200.0), randf_range(0.15, 0.6), randf_range(18.0, 60.0)])
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var v := _nz() * exp(-t * 85.0) * 0.9
+		for b in bits:
+			var d: float = t - float(b[0])
+			if d >= 0.0:
+				v += sin(TAU * float(b[1]) * d) * exp(-d * float(b[3])) * float(b[2]) * 0.4
+		o[i] = tanh(v)
+	return o
+
+
+## Something eating into you: a fierce fizz, bubbles popping up through it.
+func _acid() -> PackedFloat32Array:
+	var o := _buf(3.0)
+	var hi := 0.0
+	var pops: Array = []
+	for k in range(60):
+		pops.append([randf() * 2.7, randf_range(180.0, 620.0), randf_range(0.2, 0.7)])
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var n := _nz()
+		hi += (n - hi) * 0.45
+		var env := smoothstep(0.0, 0.08, t) * (0.35 + 0.65 * exp(-t * 0.9)) * (1.0 - smoothstep(2.3, 3.0, t))
+		o[i] = (n - hi) * 0.5 * env * (0.7 + 0.3 * sin(t * 71.0 + 3.0 * sin(t * 13.0)))
+	for p in pops:
+		var i0 := int(float(p[0]) * RATE)
+		for j in range(int(0.05 * RATE)):
+			if i0 + j < o.size():
+				var d := float(j) / RATE
+				o[i0 + j] += sin(TAU * (float(p[1]) + 5200.0 * d) * d) * exp(-d * 70.0) * float(p[2]) * 0.35
+	return o
+
+
+## Being held by a mind: two sour tones sliding slowly upward against each other, with a throb under them.
+func _psi() -> PackedFloat32Array:
+	var o := _buf(3.7)
+	var a := 0.0
+	var b := 0.0
+	var c := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		var up := 1.0 + 0.35 * pow(t / 3.7, 2.0)
+		a += TAU * 311.0 * up / RATE
+		b += TAU * (329.0 + 9.0 * sin(t * 5.0)) * up / RATE
+		c += TAU * 46.0 / RATE
+		var env := smoothstep(0.0, 0.6, t) * (1.0 - smoothstep(3.4, 3.7, t))
+		var beat := 0.55 + 0.45 * sin(TAU * (2.2 + 1.8 * t) * t * 0.5)
+		o[i] = tanh((sin(a) + sin(b) + 0.35 * sin(a * 2.01)) * 0.3 + sin(c) * 0.7 * beat) * env * (0.45 + 0.5 * t / 3.7)
 	return o
 
 

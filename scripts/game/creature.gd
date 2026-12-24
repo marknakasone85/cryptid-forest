@@ -554,7 +554,7 @@ func _finish_tick(delta: float) -> void:
 	global_position = global_position.lerp(rear, k)
 	prev_pos = global_position
 	rotation.y = lerp_angle(rotation.y, yaw, k)
-	if state == DEAD or finish_t >= FINISH_LEN:
+	if state == DEAD or finish_t >= (float(MOTION.OWN[motion.type][0]) + 0.1 if MOTION.OWN.has(motion.type) else FINISH_LEN):
 		stop_finisher()
 		return
 	_animate(delta)

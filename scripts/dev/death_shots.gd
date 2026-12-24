@@ -29,7 +29,10 @@ func _ready() -> void:
 		get_tree().quit()
 		return
 	var shots: Array[Image] = []
-	for at: float in AT:
+	var when: Array = AT
+	if d.special:   # (the witch, the dwarf, the Grey: longer, and their own moments)
+		when = [0.3, 0.52, 0.8, 1.0, 1.45, 1.9, 2.2, 2.5, 2.9, 3.05, 3.4, 3.8, 4.3, 5.0]
+	for at: float in when:
 		while is_instance_valid(d) and d.t < at and not d.ended:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw

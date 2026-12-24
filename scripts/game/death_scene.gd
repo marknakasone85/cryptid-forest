@@ -16,6 +16,7 @@ const POV := 0.62        # you see it coming through your own eyes until here
 const HITS := [1.72, 2.18, 2.66, 2.98]   # each wrench and bite
 const CHEST := 1.35      # how high a standing person's chest is
 const SKIP_AFTER := 1.0
+const KINDS := preload("res://scripts/game/death_kinds.gd")   # the witch, the dwarf and the Grey have their own ways
 const BODY_MASK := GameData.L_WORLD | GameData.L_DOOR
 
 ## Blood on the lens: drops that splash, run down and join up, thick and dark in the middle.
@@ -23,6 +24,7 @@ const LENS := """
 shader_type canvas_item;
 uniform vec4 spots[20];
 uniform int count = 0;
+uniform vec4 acid = vec4(-1.0);   // which of them are the witch's potion, not blood (up to four)
 uniform float now = 0.0;
 uniform float aspect = 1.6;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -34,20 +36,24 @@ void fragment() {
 	vec2 uv = UV * vec2(aspect, 1.0);
 	uv += (vec2(noise(uv * 22.0), noise(uv * 22.0 + 40.0)) - 0.5) * 0.022;
 	float f = 0.0;
+	float g = 0.0;
 	for (int i = 0; i < count; i++) {
 		vec4 s = spots[i];
 		float age = max(now - s.w, 0.0);
 		float r = s.z * smoothstep(-0.02, 0.06, age);
 		vec2 d = uv - s.xy * vec2(aspect, 1.0);
 		float ray = 0.75 + 0.5 * noise(vec2(atan(d.y, d.x) * 2.5 + float(i) * 9.0, float(i)));   // a splash, not a circle
+		float was = f;
 		f += r * r * ray * ray / max(dot(d, d), 1e-6);
 		float run = s.z * min(age * 0.9, 2.6) * step(0.5, fract(float(i) * 0.618));   // half of them run
 		vec2 e = vec2(d.x + 0.004 * sin(d.y * 60.0 + float(i)), d.y - clamp(d.y, 0.0, run));
 		f += r * r * 0.07 / max(dot(e, e), 1e-6) * step(0.0, d.y);
+		if (any(lessThan(abs(acid - vec4(float(i))), vec4(0.5)))) { g += f - was; }
 	}
 	float a = smoothstep(0.85, 1.25, f);
 	float thick = clamp((f - 1.0) * 0.45, 0.0, 1.0);
 	vec3 c = mix(vec3(0.26, 0.012, 0.01), vec3(0.075, 0.002, 0.002), thick);
+	c = mix(c, mix(vec3(0.2, 0.5, 0.04), vec3(0.05, 0.16, 0.01), thick), clamp(g / max(f, 0.001), 0.0, 1.0));
 	c += vec3(0.25, 0.1, 0.1) * smoothstep(0.25, 0.0, abs(f - 1.45)) * noise(uv * 30.0) * 0.35;   // a wet edge
 	COLOR = vec4(c, a * mix(0.72, 0.93, thick));
 }
@@ -67,6 +73,14 @@ var torn := 0                # how many parts have come off (the robot checks)
 var ended := false
 var skipped := false
 var _until := LEN
+var hits: Array = HITS
+var drop_at := DROP
+var long := LEN
+var special = null           # KINDS, for a monster with a way of its own
+var _limp: Array = [HITS[1], HITS[2]]   # when you stop fighting it
+var _acid := Vector4(-1, -1, -1, -1)
+var _lamp: SpotLight3D      # your flashlight, lying on the ground
+var _last_grip: Array = []
 
 var _style := "maul"
 var _rng := RandomNumberGenerator.new()
@@ -117,6 +131,14 @@ func setup(g, p: Player, c: Creature, all_out: bool, here: Vector3) -> void:
 func _ready() -> void:
 	_rng.seed = hash([victim.peer_id, beast.cid, int(game.now)])
 	_style = beast.finisher_style()
+	if beast.motion and KINDS.has(beast.motion.type):
+		special = KINDS.new()
+		special.setup(self, beast.motion.type)
+		hits = special.hits
+		drop_at = special.drop_at
+		long = special.long
+		_until = long
+		_limp = {"witch_crone": [1.5, 2.3], "dwarf": [2.1, 2.9], "grey": [2.3, 2.95]}[beast.motion.type]
 	_floor = _ground(_start + Vector3.UP * 0.8, _start.y)
 	_toward = beast.finish_at - _start
 	_toward.y = 0.0
@@ -128,6 +150,8 @@ func _ready() -> void:
 	victim.body_root.visible = false
 	if victim.name_tag:
 		victim.name_tag.visible = false
+	if special:
+		special.start()
 	if mine:
 		_build_view()
 	Sfx.play_at("growl", beast.global_position + Vector3.UP, 4.0, 0.8, 60.0)
@@ -187,6 +211,7 @@ func _drop_things() -> void:
 	lamp.spot_attenuation = 0.45
 	lamp.shadow_enabled = true
 	add_child(lamp)
+	_lamp = lamp
 	lamp.look_at_from_position(at, _start + _toward * 0.8 + Vector3.UP * (1.0 + float(beast.cfg["height"]) * 0.25 + (1.2 if _style == "carry" else 0.0)))
 	Mats.cyl(lamp, 0.028, 0.02, 0.2, Vector3(0, 0, 0.12), Mats.solid(Color(0.08, 0.08, 0.09), 0.4, 0.6), Vector3(PI * 0.5, 0, 0))
 	var rim := OmniLight3D.new()   # a little cold light from behind, so its outline shows against the dark
@@ -251,14 +276,20 @@ func _build_view() -> void:
 func _pick_side() -> void:
 	var h := float(beast.cfg["height"])
 	_cam_r = clampf(1.7 + h * 0.75, 2.5, 4.6) * (1.25 if _style == "carry" else 1.0)
+	if special:
+		_cam_r = maxf(_cam_r * special.wide(), 3.0)
 	var mid := _middle()
 	var best := -1.0
 	var flip := 1.0 if _rng.randf() < 0.5 else -1.0
 	var ideal := 58.0 if _style == "maul" else 78.0   # (pinned on the ground, you see it best from your end)
+	if special and special.angle(0.0) > 0.0:
+		ideal = special.angle(0.0)
 	for deg: float in [ideal, ideal + 25.0, ideal - 25.0, ideal + 50.0, 150.0]:
 		for s: float in [flip, -flip]:
 			var a := deg_to_rad(deg) * s
 			var clear := _clear(mid, mid + _cam_offset(a))
+			if special and special.angle(0.0) > 0.0:   # (and where it's going)
+				clear = minf(clear, _clear(mid, mid + _cam_offset(deg_to_rad(special.angle(9.0)) * s)))
 			var score := clear - absf(deg - ideal) * 0.004
 			if score > best + 0.01:
 				best = score
@@ -308,19 +339,21 @@ func _process(delta: float) -> void:
 		return
 	t += delta
 	if t > GRAB and _beast_ok():   # (before letting go: a slow frame mustn't skip the last hit)
-		while hits_done < HITS.size() and t >= HITS[hits_done] and not _dropped:
+		while hits_done < hits.size() and t >= float(hits[hits_done]) and not _dropped:
 			_hit(hits_done)
 			hits_done += 1
-	if not _dropped and (t >= DROP or not _beast_ok()):
+	if not _dropped and (t >= drop_at or not _beast_ok()):
 		_let_go()
 	_move_doll(delta)
 	_move_limbs(delta)
 	_move_bits(delta)
+	if special:
+		special.tick(delta)
 	if mine:
 		_move_camera(delta)
 		_overlay(delta)
 		# (only these: anyone still clicking away at it would skip without meaning to)
-		if t > SKIP_AFTER and _leaving < 0.0 and (Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("pause")):
+		if t > SKIP_AFTER and _leaving < 0.0 and not Settings.has_arg("death-sheet") and (Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("pause")):
 			skipped = true
 			game.scene_skipped(self)
 			_leaving = 0.0
@@ -335,6 +368,11 @@ func _process(delta: float) -> void:
 # ------------------------------------------------------------ the body
 ## Where the chest is held, and which way the body faces (the monster's own idea of it: monster_motion.gd).
 func _grip() -> Array:
+	if not _beast_ok() and not _last_grip.is_empty():
+		return _last_grip
+	if special:
+		_last_grip = special.grip()
+		return _last_grip
 	var hold: Transform3D = beast.finisher_hold()
 	if _style == "maul":   # on your back underneath it, not in the ground
 		hold.origin.y = maxf(hold.origin.y, _floor + 0.17)
@@ -347,7 +385,7 @@ func _move_doll(real: float) -> void:
 	_jerk += _jerk_v * delta
 	_twist_v += (-_twist * 200.0 - _twist_v * 10.0) * delta
 	_twist += _twist_v * delta
-	if not _dropped:
+	if not _dropped or (special and special.keeps()):
 		var k := smoothstep(GRAB - 0.15, GRAB + 0.35, t)
 		var g := _grip()
 		var back := Vector3(_start.x, _floor + CHEST, _start.z) - _toward * 0.35 * smoothstep(0.1, 0.6, t)   # you reel back from it
@@ -371,7 +409,7 @@ func _move_doll(real: float) -> void:
 			if _blood:
 				Mats.gore(game, next + Vector3.UP * 0.1, _vel.normalized(), 1.2)
 		_doll.global_position = next
-	if _dropped:   # it ends up flat on its back
+	if _dropped and not (special and special.keeps()):   # it ends up flat on its back
 		var y := -_toward
 		var flat := Basis(y.cross(Vector3.DOWN).normalized(), y, Vector3.DOWN).orthonormalized().get_rotation_quaternion()
 		_doll.quaternion = _doll.quaternion.slerp(flat, 1.0 - exp(-9.0 * delta))
@@ -387,7 +425,7 @@ var _vel_seen := Vector3.ZERO
 ## Arms, legs and head hang from the body like weights on strings. For as long as you're alive they kick.
 func _move_limbs(real: float) -> void:
 	var delta := minf(real, 0.045)
-	var alive := 1.0 - smoothstep(HITS[1], HITS[2], t)
+	var alive := 1.0 - smoothstep(_limp[0], _limp[1], t)
 	var pull := (Vector3.DOWN * 9.8 - _acc * 0.45).normalized()
 	for i in range(_limbs.size()):
 		var l: Dictionary = _limbs[i]
@@ -404,6 +442,10 @@ func _move_limbs(real: float) -> void:
 			want = pull * (1.0 - 0.55 * alive) + rest * 0.35 + kick * 0.95 * alive * smoothstep(0.15, 0.5, t)
 			if i % 2 == 0 and alive > 0.0:   # hands up in front of your face, then pushing at it
 				want += (_toward * 0.9 + Vector3.UP * 0.35) * alive * smoothstep(0.05, 0.4, t)
+		if special:
+			var own: Vector3 = special.limb(i, rest)
+			if own != Vector3.INF:
+				want = own
 		want = want.normalized()
 		var vel: Vector3 = l["vel"]
 		var dir: Vector3 = l["dir"]
@@ -411,7 +453,7 @@ func _move_limbs(real: float) -> void:
 		dir = (dir + vel * delta).normalized()
 		# never through the ground
 		var room := clampf((n.global_position.y - _floor - 0.07) / float(l["len"]), 0.0, 1.0)
-		if -dir.y > room:
+		if -dir.y > room and not (special and special.no_floor):
 			var out := Vector3(dir.x, 0, dir.z) + Vector3(rest.x, 0, rest.z) * 0.4
 			out = out.normalized() if out.length() > 0.02 else _toward.cross(Vector3.UP)
 			dir = out * sqrt(maxf(0.0, 1.0 - room * room)) + Vector3.DOWN * room
@@ -431,6 +473,9 @@ func _move_limbs(real: float) -> void:
 
 ## One wrench or bite.
 func _hit(i: int) -> void:
+	if special:
+		special.hit(i)
+		return
 	var side := _toward.cross(Vector3.UP) * (1.0 if i % 2 == 0 else -1.0)
 	var chest := _doll.global_position
 	_jerk_v += (side * 3.2 + Vector3.UP * (1.6 if _style != "maul" else 0.9) + _toward * _rng.randf_range(-1.5, 1.5)) * (0.7 if not full else 1.0)
@@ -441,14 +486,24 @@ func _hit(i: int) -> void:
 		Sfx.play("hurt", 0.0, 0.8)
 	Mats.gore(game, chest, (side + Vector3.UP * 0.6).normalized(), 1.3)
 	Mats.blood(game, chest + _toward * 0.1)
-	if _blood and mine:
-		for k in range(2 + i * 2):
-			if _spots.size() < 20:
-				var a := _rng.randf() * TAU   # (more of it toward the edges, so you still see what's happening)
-				var r := _rng.randf_range(0.3, 0.72)
-				_spots.append(Vector4(0.5 + cos(a) * r, 0.5 + sin(a) * r, _rng.randf_range(0.006, 0.022 + 0.01 * i), t))
+	for k in range(2 + i * 2):
+		_splash(0.022 + 0.01 * i, false)
 	if full and _blood and i >= 1:
 		_tear([1, 2, 4][i - 1] if _rng.randf() < 0.5 else [0, 3, 1][i - 1], side)
+
+
+## A drop on the lens (only yours). `green`: the witch's potion, which isn't blood.
+func _splash(big: float, green: bool) -> void:
+	if not mine or _spots.size() >= 20 or (not _blood and not green):
+		return
+	var a := _rng.randf() * TAU   # (more of it toward the edges, so you still see what's happening)
+	var r := _rng.randf_range(0.3, 0.72)
+	if green:
+		for k in range(4):
+			if _acid[k] < 0.0:
+				_acid[k] = float(_spots.size())
+				break
+	_spots.append(Vector4(0.5 + cos(a) * r, 0.5 + sin(a) * r, _rng.randf_range(0.006, big), t))
 
 
 ## Something comes off (`i`: which of _limbs).
@@ -526,8 +581,10 @@ func _spurt(on: Node3D, at: Vector3, dir: Vector3) -> void:
 
 func _let_go() -> void:
 	_dropped = true
-	if t < DROP - 0.05:   # it let go early (shot off you, or killed): a moment on the ground, and that's it
-		_until = minf(LEN, t + 1.3)
+	if special:
+		special.let_go()
+	if t < drop_at - 0.05:   # it let go early (shot off you, or killed): a moment on the ground, and that's it
+		_until = minf(long, t + 1.3)
 	_vel = -_toward * 1.6 + Vector3.UP * (1.4 if _style != "maul" else 0.2)
 
 
@@ -537,6 +594,14 @@ func _move_bits(delta: float) -> void:
 			continue
 		var n: Node3D = b["node"]
 		var vel: Vector3 = b["vel"]
+		if b.get("float", false):   # (hanging in the air: the Grey)
+			vel *= 1.0 - 0.7 * delta
+			b["vel"] = vel
+			var sp: Vector3 = b["spin"]
+			if sp.length() > 0.01:
+				n.global_basis = Basis(sp.normalized(), sp.length() * delta) * n.global_basis
+			n.global_position += vel * delta
+			continue
 		vel.y -= 11.0 * delta
 		var to := n.global_position + vel * delta
 		var hit := _ray(n.global_position, to + vel.normalized() * float(b["r"]))
@@ -588,14 +653,21 @@ func _move_camera(delta: float) -> void:
 	var aim := mid.lerp(_doll.global_position, 0.45)
 	if _style == "carry":   # up into the air with you, and down again
 		mid.y += maxf(_doll.global_position.y - mid.y, 0.0) * 0.45
-		aim = _doll.global_position + Vector3.UP * 0.4 * (1.0 - smoothstep(DROP, DROP + 0.3, t))
-	if t > DROP and _beast_ok():   # at the end: low by the body, looking up at it
-		aim = aim.lerp((_doll.global_position + face) * 0.5, smoothstep(DROP, DROP + 0.6, t))
+		aim = _doll.global_position + Vector3.UP * 0.4 * (1.0 - smoothstep(drop_at, drop_at + 0.3, t))
+	if special:
+		aim = mid.lerp(_doll.global_position, special.follow())
+		mid.y += maxf(_doll.global_position.y - mid.y, 0.0) * 0.5 * special.follow()
+	if t > drop_at and _beast_ok():   # at the end: low by the body, looking up at it
+		aim = aim.lerp((_doll.global_position + face) * 0.5, smoothstep(drop_at, drop_at + 0.6, t))
 	_look = aim if first else _look.lerp(aim, 1.0 - exp((-6.0 if _style != "carry" else -11.0) * delta))
 	if _fill:
 		_fill.global_position = aim + _cam_offset(_cam_side) * 0.7 + Vector3.UP * 0.6
-	var low := smoothstep(DROP - 0.2, LEN, t) * 0.8
-	var off := _cam_offset(_cam_side + u * 0.09 * signf(_cam_side)) * (1.0 - 0.07 * u) + Vector3.DOWN * 0.75 * low
+	aim.y = maxf(aim.y, _floor + 0.35)   # (the dwarf puts you under the ground)
+	var low := smoothstep(drop_at - 0.2, long, t) * 0.8
+	var round := _cam_side + u * 0.09 * signf(_cam_side)
+	if special and special.angle(t) > 0.0:
+		round = _cam_side + deg_to_rad(special.angle(t) - special.angle(0.0)) * signf(_cam_side)
+	var off := _cam_offset(round) * (1.0 - 0.07 * minf(u, 3.7)) + Vector3.DOWN * 0.75 * low
 	var at := mid + off
 	at = mid + (at - mid) * maxf(0.3, _clear(mid, at) - 0.06)
 	at.y = maxf(at.y, _ground(at + Vector3.UP * 1.2, at.y - 0.6) + 0.5)
@@ -624,6 +696,7 @@ func _overlay(_delta: float) -> void:
 		_lens.visible = true
 		m.set_shader_parameter("spots", _spots)
 		m.set_shader_parameter("count", _spots.size())
+		m.set_shader_parameter("acid", _acid)
 		m.set_shader_parameter("now", t)
 		m.set_shader_parameter("aspect", size.x / maxf(size.y, 1.0))
 

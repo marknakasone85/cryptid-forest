@@ -609,13 +609,54 @@ static func dwarf() -> Dictionary:
 			_p(j, "dw_boot", _v3([0, -0.0, -0.05, 0, -0.03, 0.05, 0, -0.035, 0.11]), _v2([0.065, 0.05, 0.07, 0.04, 0.05, 0.03]), leather, end, Vector3.ZERO, 10),
 		func(j: Node3D, end: Vector3) -> void:
 			_c(j, "dw_hand", hide, 1.0 if (j.get_parent() as Node3D).position.x > 0.0 else -1.0, end))
-	var pick := Node3D.new()
-	(lims["forearms"][1] as Node3D).add_child(pick)
-	pick.position = Vector3(0, -0.22, 0.05)
-	Mats.cyl(pick, 0.015, 0.015, 0.5, Vector3(0, 0, 0.12), Mats.solid(Color(0.12, 0.08, 0.045)), Vector3(PI * 0.5, 0, 0), 5)
-	Mats.box(pick, Vector3(0.32, 0.04, 0.04), Vector3(0, 0, 0.36), Mats.solid(Color(0.16, 0.11, 0.08), 0.6, 0.6))
+	# a miner's felling axe, near as long as he is: the haft along +Z, the edge down
+	var axe := Node3D.new()
+	(lims["forearms"][1] as Node3D).add_child(axe)
+	axe.position = Vector3(0, -0.23, 0.03)
+	Mats.cyl(axe, 0.015, 0.018, 0.74, Vector3(0, 0, 0.2), Mats.solid(Color(0.2, 0.13, 0.07), 0.7), Vector3(PI * 0.5, 0, 0), 8)
+	S.part(axe, _axe_head(), S.skin(Color(0.17, 0.165, 0.16), 0.42, 0.7, 0.55), Vector3(0, 0, 0.5))
+	S.part(axe, _axe_head(true), Mats.solid(Color(0.62, 0.62, 0.64), 0.25, 0.9), Vector3(0, 0, 0.5))
 	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
-		"forearms": lims["forearms"], "eyes": ey[0], "balls": ey[1], "kind": "biped", "head_h": 0.95, "skull": skull}
+		"forearms": lims["forearms"], "eyes": ey[0], "balls": ey[1], "kind": "biped", "head_h": 0.95, "skull": skull, "tool": axe}
+
+
+static var _axes := {}
+
+
+## A broad, bearded axe head: a thick eye and poll above the haft, flaring down to a curved edge. `edge`: only the
+## ground bright strip along it.
+static func _axe_head(edge: bool = false) -> ArrayMesh:
+	if _axes.has(edge):
+		return _axes[edge]
+	# across the blade from the poll (top) to the edge: how far down, half its thickness, how far it runs fore and aft
+	var rows: Array = [[0.06, 0.0, -0.03, 0.03], [0.06, 0.026, -0.03, 0.03], [0.0, 0.028, -0.034, 0.034], [-0.05, 0.02, -0.04, 0.036],
+		[-0.1, 0.012, -0.075, 0.05], [-0.145, 0.006, -0.115, 0.07]] if not edge else [[-0.144, 0.0066, -0.115, 0.07], [-0.172, 0.0004, -0.128, 0.082]]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for sx: float in [1.0, -1.0]:
+		for r in range(rows.size() - 1):
+			for k in range(6):
+				var q: Array = []
+				for c: Array in [[r, k], [r + 1, k], [r + 1, k + 1], [r, k + 1]]:
+					var w: Array = rows[c[0]]
+					var u := float(c[1]) / 6.0
+					var bow: float = 0.018 * (1.0 - pow(2.0 * u - 1.0, 2.0)) * smoothstep(-0.05, -0.15, w[0])   # the edge is curved
+					q.append(Vector3(sx * float(w[1]), float(w[0]) - bow, lerpf(w[2], w[3], u)))
+				for i: int in ([0, 1, 2, 0, 2, 3] if sx > 0.0 else [0, 2, 1, 0, 3, 2]):
+					st.add_vertex(q[i])
+	for r in range(rows.size() - 1):   # its two ends
+		for fore: bool in [true, false]:
+			var a: Array = rows[r]
+			var b: Array = rows[r + 1]
+			var za: float = a[3] if fore else a[2]
+			var zb: float = b[3] if fore else b[2]
+			var q := [Vector3(a[1], a[0], za), Vector3(-a[1], a[0], za), Vector3(-b[1], b[0], zb), Vector3(b[1], b[0], zb)]
+			for i: int in ([0, 1, 2, 0, 2, 3] if not fore else [0, 2, 1, 0, 3, 2]):
+				st.add_vertex(q[i])
+	st.index()
+	st.generate_normals()
+	_axes[edge] = st.commit()
+	return _axes[edge]
 
 
 # ------------------------------------------------------------------ the Hollow Witch

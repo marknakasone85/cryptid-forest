@@ -3740,7 +3740,7 @@ func _die_to(kind: String, spot: Vector3, full: bool) -> Dictionary:
 		why.append("never ended")
 	if not seen["cam"]:
 		why.append("no camera")
-	if int(seen["hits"]) != 4:
+	if is_instance_valid(d) and int(seen["hits"]) != d.hits.size():
 		why.append("%d hits" % int(seen["hits"]))
 	if float(seen["near"]) > 0.6:
 		why.append("you were %.1f m from its grip" % float(seen["near"]))

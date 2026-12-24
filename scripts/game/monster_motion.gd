@@ -34,6 +34,8 @@ const KILL := {"bear": "maul", "bobcat": "maul", "coyote": "maul", "chupacabra":
 	"bigfoot": "lift", "wendigo": "lift", "grafton": "lift", "sheepsquatch": "lift", "hidebehind": "lift",
 	"mothman": "carry", "snallygaster": "carry"}
 const KILL_LEN := 4.0
+## Three have a way of their own (death_kinds.gd does the rest): how long it takes, and when they let go.
+const OWN := {"witch_crone": [5.5, 4.2], "dwarf": [5.2, 3.9], "grey": [5.3, 4.0]}
 const TEARS := [1.72, 2.18, 2.66]   # when it wrenches at its victim (the last with a bite)
 
 var rig: Dictionary
@@ -256,6 +258,9 @@ func reset() -> void:
 		return
 	body.transform = _body_rest
 	head.rotation = Vector3.ZERO
+	if rig.has("tool"):
+		(rig["tool"] as Node3D).rotation = Vector3.ZERO
+	_stick(true)
 	for i in range(legs.size()):
 		(legs[i] as Node3D).position = _at[i]
 
@@ -531,9 +536,19 @@ static func _wrench(t: float) -> float:
 
 ## Poses the whole body for a kill, `t` seconds in (KILL_LEN long). Runs anywhere: it only moves the rig.
 func finisher(t: float) -> void:
-	t = clampf(t, 0.0, KILL_LEN)
+	t = clampf(t, 0.0, OWN[type][0] if OWN.has(type) else KILL_LEN)
 	if torso:
 		torso.scale = Vector3.ONE
+	match type:
+		"witch_crone":
+			_kill_witch(t)
+			return
+		"dwarf":
+			_kill_dwarf(t)
+			return
+		"grey":
+			_kill_grey(t)
+			return
 	match style_of(type):
 		"lift": _kill_lift(t)
 		"maul": _kill_maul(t)
@@ -669,6 +684,130 @@ func _kill_carry(t: float) -> void:
 			at.y -= 0.35
 		at.y = maxf(at.y, 1.05 * (1.0 - _s(0.7, 1.0, t)))
 		_hold_at = Transform3D(Basis(Vector3.BACK, w * 0.5) * Basis(Vector3.RIGHT, 0.25 * w), at)
+
+
+## The witch's walking stick: she needs both hands for this.
+func _stick(on: bool) -> void:
+	if type == "witch_crone":
+		var st := root.find_child("Stick", true, false) as Node3D
+		if st:
+			st.visible = on
+
+
+## A hand (0 left, 1 right) to `to` (its own space: x out to the side, y up, z forward).
+func _hand_to(i: int, to: Vector3, ln: float) -> void:
+	if i >= arms.size() or i >= fores.size():
+		return
+	var at := body.transform * _arm_at[i]
+	var d := to - at
+	_reach(arms[i], fores[i], _arm, i, d.z, d.y, ln, -1.0)
+	(arms[i] as Node3D).rotation.z = atan2(d.x, maxf(Vector2(d.y, d.z).length(), 0.05))
+	(arms[i] as Node3D).rotation.y = 0.0
+
+
+## Where a hand is now, in the world.
+func palm(i: int) -> Vector3:
+	if i >= fores.size():
+		return head.global_position
+	return (fores[i] as Node3D).global_transform * Vector3(0.0, -_arm[i * 4 + 2], 0.0)
+
+
+## The Hollow Witch: a green flask over her shoulder, thrown at 0.62 s; she watches it work on you; both hands
+## go in at 2.1 and out through your back; at 3.0 she pulls them apart, and you with them; then she cackles.
+func _kill_witch(t: float) -> void:
+	_stick(false)
+	var wind := _s(0.0, 0.42, t) * (1.0 - _s(0.48, 0.64, t))
+	var fling := _s(0.5, 0.66, t) * (1.0 - _s(0.9, 1.3, t))
+	var gloat := _s(1.0, 1.5, t) * (1.0 - _s(1.9, 2.08, t))
+	var back := _s(1.72, 1.98, t) * (1.0 - _s(2.02, 2.12, t))     # drawing her hands back
+	var into := _s(2.02, 2.14, t)
+	var apart := _s(2.95, 3.35, t)
+	var laugh := _s(4.0, 4.35, t)
+	var strain := sin(t * 52.0) * 0.012 * _s(2.5, 2.9, t) * (1.0 - _s(3.2, 3.4, t))
+	var ln := lean0 - 0.22 * wind + 0.3 * fling + 0.12 * gloat + 0.3 * into * (1.0 - apart) - 0.12 * back - 0.5 * laugh
+	_stand(_hip.y - drop0 * 0.6, 0.1 * fling + 0.34 * into * (1.0 - 0.5 * laugh), ln, 0.35 * wind - 0.3 * fling, 0.0, 0.08 * _hip.y)
+	for i in range(arms.size()):
+		var s := -1.0 if i == 0 else 1.0
+		var low := Vector3(s * 0.3, 0.92, 0.42)
+		var to := low.lerp(Vector3(s * 0.26, 1.28 + 0.03 * sin(t * 7.0 + i), 0.55), gloat)
+		if i == 1:   # the one that throws
+			to = to.lerp(Vector3(0.24, 1.82, -0.05), wind).lerp(Vector3(0.05, 1.42, 0.85), fling)
+		to = to.lerp(Vector3(s * 0.2, 1.3, 0.2), back)
+		to = to.lerp(Vector3(s * 0.07, 1.36, 1.2), into)
+		to = to.lerp(Vector3(s * 0.62, 1.42, 0.95), apart) + Vector3(strain, strain, 0.0)
+		to = to.lerp(Vector3(s * 0.62, 1.95, 0.35), laugh)
+		_hand_to(i, to, ln)
+	var tip := 0.45 * gloat * sin(t * 2.6)
+	head.rotation = Vector3(-ln + 0.1 * gloat - 0.55 * laugh + sin(t * 24.0) * 0.06 * laugh, 0.0, tip)
+	set_gape(0.12 + 0.9 * _s(0.05, 0.4, t) * (1.0 - _s(0.7, 1.0, t)) + 0.35 * gloat + 1.0 * into * (1.0 - _s(2.5, 2.8, t)) + (0.8 + 0.25 * sin(t * 24.0)) * laugh)
+	_hold_at = Transform3D(Basis.IDENTITY, Vector3(0.0, 1.35, 1.02))
+
+
+## The dwarf: he goes for your legs with his teeth (0.85 and 1.4), then it's the axe: up over his head and down on
+## yours, three times (2.15, 2.8, 3.45), like a man driving a fence post.
+const AXE := [2.15, 2.8, 3.45]
+
+
+func _kill_dwarf(t: float) -> void:
+	var bite := 0.0
+	var tug := 0.0
+	for k in range(2):
+		var at: float = [0.85, 1.4][k]
+		bite += _s(at - 0.24, at - 0.03, t) * (1.0 - _s(at + 0.16, at + 0.34, t))
+		tug += (1.0 if k == 0 else -1.0) * _s(at + 0.0, at + 0.12, t) * (1.0 - _s(at + 0.2, at + 0.36, t))
+	var up := 0.0
+	var down := 0.0
+	for at: float in AXE:
+		up += _s(at - 0.42, at - 0.12, t) * (1.0 - _s(at - 0.1, at, t))
+		down += _s(at - 0.09, at, t) * (1.0 - _s(at + 0.12, at + 0.3, t))
+	var rest := _s(3.9, 4.3, t)       # leaning on it, looking down at what he's done
+	var ln := 0.1 + 0.62 * bite - 0.3 * up + 0.5 * down + 0.12 * rest
+	_stand(_hip.y - 0.1 * bite - 0.05 * down + 0.06 * up, 0.16 * bite + 0.1 * down, ln, 0.5 * tug, 0.2 * tug, 0.35 * _hip.y)
+	for i in range(arms.size()):
+		var s := -1.0 if i == 0 else 1.0
+		var grab := Vector3(s * 0.12, 0.5, 0.62)      # holding on to your leg
+		var hang := Vector3(s * 0.2, 0.5, 0.3)
+		var to := hang.lerp(grab, bite)
+		to = to.lerp(Vector3(s * 0.05 * (1.0 if i == 1 else 0.6), 1.42, -0.06), up)
+		to = to.lerp(Vector3(s * 0.05, 0.72, 0.52), down)
+		to = to.lerp(Vector3(s * 0.05, 0.62, 0.36), rest)
+		_hand_to(i, to, ln)
+	var tool: Node3D = rig.get("tool")
+	if tool and fores.size() > 1:   # the haft: hanging, back over his head, then straight down on you
+		var want := 0.35                                  # its pitch from level, up positive
+		want = lerpf(want, 2.3, up)
+		want = lerpf(want, -0.12, down)
+		want = lerpf(want, -1.25, rest)
+		var chain: float = body.rotation.x + (arms[1] as Node3D).rotation.x + (fores[1] as Node3D).rotation.x
+		tool.rotation = Vector3(-want - chain, 0.0, 0.0)
+	head.rotation = Vector3(-ln + 0.75 * bite - 0.25 * up + 0.45 * down + 0.5 * rest + sin(t * 46.0) * 0.07 * absf(tug), 0.6 * tug, 0.35 * tug)
+	_hold_at = Transform3D(Basis.IDENTITY, Vector3(0.0, 1.35, 0.72))
+
+
+## The Grey: it never hurries. One hand comes up and you go up with it (0.5 to 1.7); you're brought down to it; one
+## finger goes through you (2.2); you come apart round it (2.95) and hang there in pieces until it lowers its hand.
+func _kill_grey(t: float) -> void:
+	var up := _s(0.15, 0.75, t)
+	var near := _s(1.6, 2.1, t)
+	var poke := _s(2.02, 2.2, t)
+	var spread := _s(2.85, 3.05, t)
+	var drop := _s(3.92, 4.06, t)
+	var hover := 0.42 * _s(0.9, 1.9, t) * (1.0 - _s(4.2, 4.8, t))
+	var bob := sin(t * 1.9) * 0.02 * up
+	_stand(_hip.y, 0.0, 0.0, 0.0, 0.0, 0.0)
+	body.position.y += hover + bob
+	for i in range(legs.size()):   # its feet hang
+		(legs[i] as Node3D).rotation.x = 0.12 * up
+		if i < shins.size():
+			(shins[i] as Node3D).rotation.x = 0.25 * up
+	var o := Vector3(0.0, hover + bob, 0.0)
+	_hand_to(1, Vector3(0.12, 0.5, 0.08).lerp(Vector3(0.12, 1.08, 0.46), up).lerp(Vector3(0.03, 0.86, 0.5), near).lerp(Vector3(0.14, 0.45, 0.2), drop) + o, 0.0)
+	_hand_to(0, Vector3(-0.12, 0.5, 0.08).lerp(Vector3(-0.3, 1.0, 0.34), spread).lerp(Vector3(-0.14, 0.45, 0.2), drop) + o, 0.0)
+	head.rotation = Vector3(0.05 - 0.25 * up * (1.0 - near) + 0.12 * poke, 0.0, 0.38 * near * (1.0 - spread) - 0.2 * spread * (1.0 - drop))
+	# you: up over its head, arms and legs dragged out wide, then down to where its hand is
+	var h := lerpf(1.35, 2.15, _s(0.5, 1.6, t))
+	h = lerpf(h, 0.92 + hover, near)
+	_hold_at = Transform3D(Basis(Vector3.RIGHT, -0.35 * _s(0.7, 1.5, t) * (1.0 - near)), Vector3(0.0, maxf(h, 1.2), lerpf(1.05, 0.86, near)))
 
 
 ## Nothing you could call a wound. It comes close, tips its head over, and the rest is just wrong.

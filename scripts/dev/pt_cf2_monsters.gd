@@ -365,6 +365,10 @@ func _head_shot(c) -> void:
 			if game.line_of_sight(p + Vector3.UP * 1.6, c.global_position + Vector3.UP * (eye_at.y - c.global_position.y)):
 				await pt._walk_to(p)
 				break
+		if not game.line_of_sight(me.eye_pos(), c.head_center()):   # (its head came down inside a rock or a trunk)
+			c.global_position = _ground(pt._clear_spot(13.0))
+			c.prev_pos = c.global_position
+			await _wait(0.2)
 		print("PT   something stood between the robot and its eye: it stepped round (%s now)" % ("clear" if game.line_of_sight(me.eye_pos(), c.head_center()) else "still blocked"))
 	var to: Vector3 = me.global_position - c.global_position
 	c.yaw = atan2(to.x, to.z)
