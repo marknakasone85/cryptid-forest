@@ -88,6 +88,9 @@ func _sheepsquatch() -> void:
 		return
 	# it notices you, lowers its horns and paws the ground, then charges in a straight line and butts you
 	var b0: int = c.butts
+	var r0: int = c.rams
+	var charges := 0
+	var was := false
 	var saw_windup := false
 	var saw_charge := false
 	var windup_t := 0.0
@@ -101,11 +104,13 @@ func _sheepsquatch() -> void:
 			windup_t += 1.0 / 60.0
 		if c._sq_charging:
 			saw_charge = true
+			charges += 0 if was else 1
+		was = c._sq_charging
 	for i in range(30):
 		max_knock = maxf(max_knock, me.knock.length())
 		await game.get_tree().physics_frame
 	_check(saw_windup and saw_charge and windup_t > 0.6, "it lowers its horns and paws the ground first (%.1f s), then charges" % windup_t)
-	_check(c.butts > b0 and max_knock > 4.0, "the charge butts you and knocks you back (knock %.1f, after %.1f s)" % [max_knock, t])
+	_check(c.butts > b0 and max_knock > 4.0, "the charge butts you and knocks you back (knock %.1f, after %.1f s, %d charges, ran into a tree %d times)" % [max_knock, t, charges, c.rams - r0])
 	# step aside as it charges and it thunders past you
 	await _wait(0.5)
 	c.global_position = pt._clear_spot(13.0) + Vector3.UP * 0.3
