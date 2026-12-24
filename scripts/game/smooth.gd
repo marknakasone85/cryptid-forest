@@ -8,6 +8,7 @@ extends Node
 
 const STEPS := [1.0, 0.86, 0.75, 0.67, 0.59, 0.5]
 const START_PIXELS := 2.45e6      # about 1920 x 1275
+const START_OLDER := 1.75e6       # on a plain M1, M2 or M3 (no Pro or Max): smooth from the first second
 const LOOK := 2.5                 # seconds of play it judges by
 
 var world
@@ -41,7 +42,7 @@ func _ready() -> void:
 ## The size to start from on this screen.
 func _fit() -> void:
 	var px := Vector2(get_window().size)
-	var want := sqrt(START_PIXELS / maxf(px.x * px.y, 1.0))
+	var want := sqrt((START_OLDER if older_chip(RenderingServer.get_video_adapter_name()) else START_PIXELS) / maxf(px.x * px.y, 1.0))
 	step = 0
 	while step < STEPS.size() - 1 and float(STEPS[step]) > want + 0.03:
 		step += 1
@@ -49,6 +50,10 @@ func _fit() -> void:
 	_before = 0.0
 	_raised = false
 	_apply()
+
+
+static func older_chip(chip: String) -> bool:
+	return (chip.contains("M1") or chip.contains("M2") or chip.contains("M3")) and not (chip.contains("Pro") or chip.contains("Max") or chip.contains("Ultra"))
 
 
 func scale_now() -> float:

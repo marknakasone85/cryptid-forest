@@ -236,8 +236,15 @@ func _add_head_hitbox() -> void:
 ## ball and the skull make head shots).
 func _add_body_hitboxes() -> void:
 	body_hits.clear()
+	for h: Array in _hull_plan(rig, type):
+		_hull(h[0], h[1])
+
+
+## Which parts get a hull, and what under each is left out.
+static func _hull_plan(rig: Dictionary, type: String) -> Array:
+	var plan: Array = []
 	if not rig.has("body") or type == "mothman":
-		return   # (it's all inside its capsule)
+		return plan   # (it's all inside its capsule)
 	var skip: Array = [rig.get("head"), rig.get("tail")]
 	skip.append_array(rig.get("legs", []))
 	skip.append_array(rig.get("arms", []))
@@ -248,13 +255,23 @@ func _add_body_hitboxes() -> void:
 			skip.append(w)
 	var lips: Array = rig.get("lips", [])
 	skip.append_array(lips)
-	_hull(rig["body"], skip)
+	plan.append([rig["body"], skip])
 	for l: Node3D in lips:
-		_hull(l, [])
+		plan.append([l, []])
 	if type == "snallygaster":   # its beak is far longer than its skull
-		_hull(rig["head"], [])
+		plan.append([rig["head"], []])
 	for a: Node3D in rig.get("arms", []):
-		_hull(a, rig.get("forearms", []))
+		plan.append([a, rig.get("forearms", [])])
+	return plan
+
+
+## While the game loads: working the hulls out takes up to a tenth of a second for each kind, and that must not
+## happen the moment one jumps out at you.
+static func warm_hulls(rig: Dictionary, type: String) -> void:
+	for h: Array in _hull_plan(rig, type):
+		var area := Area3D.new()
+		_hull_shapes(area, h[0], Transform3D.IDENTITY, h[1])
+		area.free()
 
 
 func _hull(at: Node3D, skip: Array) -> void:

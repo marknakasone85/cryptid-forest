@@ -425,15 +425,30 @@ func _load_game(c: Dictionary) -> void:
 
 
 ## A computer that's building the valley says nothing for a while (half a minute on a busy or older Mac), and
-## the connection used to take it for gone: the friend was dropped while the game loaded. So wait up to three
-## minutes for it, and go back to noticing a lost friend quickly (5 to 30 s) once it's in.
+## the connection used to take it for gone: the friend was dropped while the game loaded, or in the first seconds
+## after it, when a slow computer stalls again. So wait up to three minutes for it, for the first minute of play
+## too, and then notice a lost friend after 12 to 40 s.
 func be_patient(id: int, on: bool) -> void:
+	_patience[id] = int(_patience.get(id, 0)) + 1
+	if on:
+		_set_patience(id, 120000, 180000)
+		return
+	var turn: int = _patience[id]
+	get_tree().create_timer(60.0, true, false, true).timeout.connect(func() -> void:
+		if _patience.get(id, 0) == turn:   # (not if it's loading again: a new chapter, the other valley)
+			_set_patience(id, 12000, 40000))
+
+
+var _patience := {}   # peer id -> counts be_patient's calls, so only the last one counts
+
+
+func _set_patience(id: int, least: int, most: int) -> void:
 	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	if peer == null or not (id in multiplayer.get_peers()) or (not multiplayer.is_server() and id != 1):
 		return   # (friends only have a line to the host)
 	var p := peer.get_peer(id)
 	if p:
-		p.set_timeout(32, 120000 if on else 5000, 180000 if on else 30000)
+		p.set_timeout(32, least, most)
 
 
 func show_loading() -> void:

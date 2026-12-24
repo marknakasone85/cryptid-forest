@@ -391,6 +391,8 @@ func _world_state(s: Dictionary) -> void:
 
 func _begin() -> void:
 	started = true
+	if Settings.has_arg("slow-start"):   # --slow-start=SECS: a slow computer stalls again just after loading (tests)
+		_later(1.5, func() -> void: OS.delay_msec(int(float(Settings.arg("slow-start")) * 1000.0)))
 	if Settings.has_arg("probe"):
 		print("PROBE start: chapter=%d (%s) flags=%s" % [chapter, chapter_title(), str(flags.keys())])
 	# A save made mid-ride (or a host who quit mid-ride): blow the whistle again.
@@ -3333,6 +3335,7 @@ func _warm_bodies() -> void:
 	for k in kinds:
 		for v in range(2):
 			var r := Models.creature(str(k), v)
+			Creature.warm_hulls(r, "witch" if k == "witch_crone" else str(k))
 			(r["root"] as Node).free()
 	print("Built creature bodies in %d ms" % (Time.get_ticks_msec() - t0))
 	t0 = Time.get_ticks_msec()
