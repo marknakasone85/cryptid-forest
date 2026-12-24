@@ -4488,6 +4488,8 @@ func _run() -> void:
 		await _doors_check()
 	elif Settings.has_arg("pt-trap"):   # --pt-trap: only the steel trap checks (quick)
 		await _trap_check()
+	elif Settings.has_arg("pt-monsters"):   # --pt-monsters: how the monsters stalk, look and kill (scripts/dev/pt_monsters.gd)
+		await load("res://scripts/dev/pt_monsters.gd").new().run(self)
 	elif Settings.has_arg("pt-cf2-monsters"):   # --pt-cf2-monsters: Cryptid Forest 2's new monsters (scripts/dev/pt_cf2_monsters.gd)
 		await load("res://scripts/dev/pt_cf2_monsters.gd").new().run(self)
 	elif Settings.has_arg("pt-cf2"):   # --pt-cf2 --part2 --chapter=13: Cryptid Forest 2 from "All Aboard" to the end
