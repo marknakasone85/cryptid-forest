@@ -15,8 +15,8 @@ static func build(type: String, variant: int = 0) -> Dictionary:
 		"bobcat": return bobcat()
 		"bladenboro": return bladenboro()
 		"bear": return bear()
-		"coyote": return canine(false)
-		"chupacabra": return canine(true)
+		"coyote": return coyote()
+		"chupacabra": return chupacabra()
 		"bigfoot": return bigfoot()
 		"wendigo": return wendigo()
 		"grey": return grey()
@@ -109,6 +109,13 @@ static func _clay_limbs(body: Node3D, key: String, at: Vector3, mid: Vector3, lo
 		up.append(p)
 		lo.append(j)
 	return [up, lo]
+
+
+## Four clay legs: `key`_fl_u, _fl_l (front) and _hl_u, _hl_l (hind), right one first, in _quad_rig's order.
+static func _clay_legs(root: Node3D, key: String, front: Vector3, fmid: Vector3, hind: Vector3, hmid: Vector3, look: Dictionary) -> Array:
+	var f := _clay_limbs(root, key + "_fl", front, fmid, look)
+	var h := _clay_limbs(root, key + "_hl", hind, hmid, look)
+	return [[f[0][0], f[1][0]], [f[0][1], f[1][1]], [h[0][0], h[1][0]], [h[0][1], h[1][1]]]
 
 
 ## Wet eyeballs with pupils (see S.eye_material), `r` metres in radius, `turn` radians outward. Returns
@@ -249,61 +256,46 @@ static func deer(coat: Dictionary = {}, buck: int = -1, human_eyes: bool = false
 	return _quad_rig(root, body, head, legs, em, 1.55)
 
 
-## Bobcat: a compact cat with long hind legs, a spotted tawny coat, ear tufts and a stub of a tail.
+## Bobcat: a lean cat with long hind legs, a spotted tawny coat, a torn ear, ear tufts and a stub of a tail.
 static func bobcat() -> Dictionary:
-	return _cat(furry({"base": Color(0.6, 0.47, 0.32), "back": Color(0.48, 0.36, 0.23), "belly": Color(0.88, 0.84, 0.76),
-		"len": 0.02, "density": 420.0, "droop": 0.25, "spots": 0.5}), Color(0.9, 0.85, 0.3), 1.5, false)
+	return _cat({"len": 0.024, "density": 420.0, "droop": 0.45, "clump": 46.0, "bump": 0.4}, "cat_head", "slit", Color(0.9, 0.8, 0.25), Color(0.6, 0.52, 0.3), 0)
 
 
-## The Beast of Bladenboro (North Carolina, 1953-54): a sleek black cat about 1.5 m long, with a long tail and
-## eyes that shine green-gold in a light. Down in the Deep Line its black coat vanishes in the dark and only its
-## eyes show (they glow on their own).
+## The Beast of Bladenboro (North Carolina, 1953-54): a gaunt black cat about 1.5 m long that drank its victims dry,
+## with sabre fangs, a long tail and eyes that shine green-gold in a light. Down in the Deep Line its black coat
+## vanishes in the dark and only its eyes show (they glow on their own).
 static func bladenboro() -> Dictionary:
-	var r := _cat(furry({"base": Color(0.05, 0.047, 0.05), "back": Color(0.028, 0.026, 0.03), "belly": Color(0.075, 0.07, 0.07),
-		"len": 0.022, "density": 460.0, "droop": 0.3}), Color(0.72, 1.0, 0.35), 16.0, true, 0.032)
+	var r := _cat({"len": 0.02, "density": 460.0, "droop": 0.5, "clump": 50.0, "bump": 0.4, "tint": Color(0.18, 0.23, 0.34), "rough": 0.6},
+		"bb_head", "slit", Color(0.62, 1.0, 0.25), Color(0.4, 0.5, 0.2), 1)
 	(r["root"] as Node3D).scale = Vector3.ONE * 1.55
 	return r
 
 
-## A cat's body (the bobcat's, and the Beast's): `long_tail` for a big cat's tail instead of a bobcat's stub.
-static func _cat(look: Dictionary, eye_c: Color, eye_e: float, long_tail: bool, eye_r: float = 0.017) -> Dictionary:
+## A cat's body (the bobcat's, the Beast's and the Tailypo's). `tail_kind`: 0 a bobcat's stub, 1 a big cat's long
+## tail, 2 none (the Tailypo's comes off, so it's made separately). `er`: how big its eyes are.
+static func _cat(coat: Dictionary, head_key: String, eye: String, iris: Color, white: Color, tail_kind: int, er: float = 0.0165) -> Dictionary:
 	var root := Node3D.new()
-	var dark := Mats.solid(Color(0.06, 0.05, 0.045), 0.8)
-	var body := Node3D.new()
-	root.add_child(body)
-	var t := _rows([[-0.36, 0.50, 0.41, 0.05], [-0.30, 0.55, 0.33, 0.1], [-0.18, 0.56, 0.31, 0.12], [0.0, 0.53, 0.33, 0.112],
-		[0.16, 0.55, 0.31, 0.12], [0.27, 0.56, 0.33, 0.11], [0.34, 0.52, 0.39, 0.07]])
-	_p(body, "cat_torso", t[0], t[1], look, Vector3.ZERO, Vector3.ZERO, 16)
-	_p(body, "cat_neck", _v3([0, 0.48, 0.27, 0, 0.54, 0.35, 0, 0.58, 0.4]), _v2([0.08, 0.09, 0.07, 0.072, 0.06, 0.06]), look)
-	if long_tail:
+	var look := clay(coat)
+	var body := _joint(root, Vector3.ZERO)
+	_c(body, "cat_torso", look)
+	var tc: Color = (coat.get("tint", Color.WHITE) as Color)
+	var tail := furry({"base": Color(0.42, 0.32, 0.22) * tc, "back": Color(0.3, 0.22, 0.15) * tc, "len": 0.022, "density": 420.0, "droop": 0.3})
+	if tail_kind == 1:
 		_p(body, "bigcat_tail", _v3([0, 0.5, -0.34, 0, 0.46, -0.5, 0, 0.34, -0.66, 0, 0.24, -0.76, 0, 0.22, -0.86]),
-			_v2([0.03, 0.03, 0.026, 0.026, 0.022, 0.022, 0.018, 0.018, 0.012, 0.012]), look)
-	else:
-		_p(body, "cat_tail", _v3([0, 0.52, -0.34, 0, 0.55, -0.41, 0, 0.55, -0.46]), _v2([0.03, 0.03, 0.026, 0.026, 0.02, 0.02]), look)
-	var head := Node3D.new()
-	head.position = Vector3(0, 0.58, 0.42)
-	body.add_child(head)
-	_p(head, "cat_head", _v3([0, 0.0, -0.06, 0, 0.01, 0.02, 0, -0.01, 0.08, 0, -0.02, 0.11]),
-		_v2([0.07, 0.065, 0.088, 0.07, 0.06, 0.05, 0.034, 0.03]), look)
-	for sx: float in [-1.0, 1.0]:
-		_p(head, "cat_ruff", _v3([0, 0.02, 0, 0, -0.06, 0.02]), _v2([0.03, 0.04, 0.02, 0.03]), look, Vector3(sx * 0.07, -0.01, 0.0), Vector3(0, 0, sx * 0.3), 8)
-		var ear := _spike(_p(head, "cat_ear", _v3([0, 0, 0, 0, 0.04, 0, 0, 0.075, 0]), _v2([0.026, 0.008, 0.018, 0.006, 0.004, 0.003]),
-			look, Vector3(sx * 0.05, 0.06, -0.02), Vector3(-0.1, 0, -sx * 0.3), 8))
-		_spike(Mats.cyl(ear, 0.0, 0.006, 0.05, Vector3(0, 0.095, 0), dark, Vector3.ZERO, 4))
-	Mats.ball(head, 0.016, Vector3(0, -0.005, 0.118), Mats.solid(Color(0.3, 0.16, 0.14), 0.4))
-	var em := _eyes(head, eye_c, eye_e, 0.036, Vector3(0, 0.02, 0.083), eye_r)
-	var legs: Array = []
-	for sx: float in [-1.0, 1.0]:
-		var l := _limb(root, "cat_fl", Vector3(sx * 0.07, 0.45, 0.24), _v3([0, 0.04, 0, 0, -0.12, -0.02, 0, -0.24, 0.0]),
-			_v2([0.045, 0.06, 0.035, 0.045, 0.025, 0.03]), _v3([0, 0, 0, 0, -0.17, 0.0, 0, -0.19, 0.03]),
-			_v2([0.024, 0.028, 0.02, 0.024, 0.026, 0.03]), look)
-		legs.append(l)
-	for sx: float in [-1.0, 1.0]:
-		var l := _limb(root, "cat_hl", Vector3(sx * 0.07, 0.47, -0.24), _v3([0, 0.03, 0.01, 0, -0.08, 0.05, 0, -0.18, 0.03, 0, -0.26, -0.06]),
-			_v2([0.055, 0.08, 0.05, 0.07, 0.03, 0.04, 0.022, 0.028]), _v3([0, 0, 0, 0, -0.18, 0.03, 0, -0.2, 0.06]),
-			_v2([0.02, 0.024, 0.019, 0.022, 0.025, 0.03]), look)
-		legs.append(l)
-	return _quad_rig(root, body, head, legs, em, 0.58)
+			_v2([0.03, 0.03, 0.024, 0.024, 0.019, 0.019, 0.016, 0.016, 0.01, 0.01]), tail)
+	elif tail_kind == 0:
+		_p(body, "cat_tail", _v3([0, 0.52, -0.34, 0, 0.55, -0.41, 0, 0.55, -0.46]), _v2([0.03, 0.03, 0.026, 0.026, 0.02, 0.02]), tail)
+	var head := _joint(body, Vector3(0, 0.58, 0.42))
+	_c(head, head_key, look)
+	_spike(_c(head, "cat_ears", look))
+	var jaw := _joint(head, Vector3(0, -0.026, 0.012))
+	_spike(_c(jaw, "cat_jaw", look))
+	var ey := _eyeballs(head, eye, iris, white, Vector3(0.0355 + (er - 0.0165) * 0.6, 0.0185, 0.079 - er * (1.0 if er < 0.02 else 0.72)), er, 0.3)
+	var legs := _clay_legs(root, "cat", Vector3(0.075, 0.45, 0.24), Vector3(0, -0.24, 0), Vector3(0.075, 0.47, -0.27), Vector3(0, -0.27, -0.06), look)
+	var rig := _quad_rig(root, body, head, legs, ey[0], 0.58)
+	rig["jaw"] = jaw
+	rig["balls"] = ey[1]
+	return rig
 
 
 ## The Tailypo (an Appalachian tale): a low, dark varmint about the size of a big cat, with pointed ears,
@@ -314,42 +306,13 @@ const TAILYPO_COAT := {"base": Color(0.2, 0.18, 0.17), "back": Color(0.13, 0.12,
 
 
 static func tailypo() -> Dictionary:
-	var root := Node3D.new()
-	var look := furry(TAILYPO_COAT)
-	var dark := Mats.solid(Color(0.05, 0.045, 0.04), 0.7)
-	var body := Node3D.new()
-	root.add_child(body)
-	var t := _rows([[-0.42, 0.42, 0.33, 0.05], [-0.36, 0.46, 0.27, 0.1], [-0.2, 0.47, 0.25, 0.12], [0.0, 0.45, 0.27, 0.11],
-		[0.18, 0.46, 0.25, 0.115], [0.3, 0.47, 0.27, 0.1], [0.37, 0.44, 0.32, 0.06]])
-	_p(body, "typo_torso", t[0], t[1], look, Vector3.ZERO, Vector3.ZERO, 16)
-	_p(body, "typo_neck", _v3([0, 0.42, 0.3, 0, 0.47, 0.38, 0, 0.5, 0.43]), _v2([0.075, 0.08, 0.065, 0.068, 0.058, 0.06]), look)
-	var head := Node3D.new()
-	head.position = Vector3(0, 0.52, 0.46)
-	body.add_child(head)
-	_p(head, "typo_head", _v3([0, 0.0, -0.06, 0, 0.01, 0.01, 0, -0.01, 0.07, 0, -0.025, 0.12]),
-		_v2([0.07, 0.065, 0.085, 0.072, 0.055, 0.048, 0.026, 0.024]), look)
-	Mats.ball(head, 0.015, Vector3(0, -0.02, 0.13), Mats.solid(Color(0.08, 0.06, 0.06), 0.3))
-	for sx: float in [-1.0, 1.0]:
-		var ear := _spike(_p(head, "typo_ear", _v3([0, 0, 0, 0, 0.05, 0, 0, 0.11, 0]), _v2([0.035, 0.01, 0.025, 0.008, 0.004, 0.003]),
-			look, Vector3(sx * 0.05, 0.05, -0.03), Vector3(-0.1, 0, -sx * 0.38), 8))
-		_spike(Mats.cyl(ear, 0.0, 0.008, 0.05, Vector3(0, 0.13, 0), dark, Vector3.ZERO, 4))
-	# big round eyes that shine yellow in the dark
-	var em := _eyes(head, Color(1.0, 0.82, 0.2), 2.2, 0.05, Vector3(0, 0.025, 0.07), 0.024)
-	var legs: Array = []
-	for sx: float in [-1.0, 1.0]:
-		legs.append(_limb(root, "typo_fl", Vector3(sx * 0.07, 0.37, 0.24), _v3([0, 0.04, 0, 0, -0.1, -0.02, 0, -0.19, 0.0]),
-			_v2([0.04, 0.05, 0.03, 0.04, 0.022, 0.026]), _v3([0, 0, 0, 0, -0.14, 0.0, 0, -0.16, 0.03]),
-			_v2([0.02, 0.024, 0.018, 0.02, 0.024, 0.028]), look))
-	for sx: float in [-1.0, 1.0]:
-		legs.append(_limb(root, "typo_hl", Vector3(sx * 0.07, 0.39, -0.28), _v3([0, 0.03, 0.01, 0, -0.07, 0.05, 0, -0.15, 0.03, 0, -0.22, -0.05]),
-			_v2([0.05, 0.07, 0.045, 0.06, 0.028, 0.035, 0.02, 0.025]), _v3([0, 0, 0, 0, -0.14, 0.03, 0, -0.16, 0.06]),
-			_v2([0.018, 0.022, 0.017, 0.02, 0.022, 0.026]), look))
-	var rig := _quad_rig(root, body, head, legs, em, 0.52)
-	var tail := Node3D.new()
-	tail.position = Vector3(0, 0.44, -0.4)
-	body.add_child(tail)
+	var rig := _cat({"len": 0.034, "density": 360.0, "droop": 0.6, "clump": 40.0, "bump": 0.4, "tint": Color(0.4, 0.5, 0.68)},
+		"cat_head", "round", Color(1.0, 0.8, 0.15), Color(0.75, 0.6, 0.2), 2, 0.023)   # big round eyes that shine yellow in the dark
+	(rig["root"] as Node3D).scale = Vector3.ONE * 0.88
+	var tail := _joint(rig["body"], Vector3(0, 0.49, -0.36))
 	tailypo_tail(tail)
 	rig["tail"] = tail
+	rig["head_h"] = 0.52
 	return rig
 
 
@@ -365,45 +328,25 @@ static func tailypo_tail(parent: Node3D) -> MeshInstance3D:
 		_v2([0.055, 0.055, 0.08, 0.08, 0.095, 0.095, 0.09, 0.09, 0.08, 0.08, 0.062, 0.062, 0.024, 0.024]), furry(coat), Vector3.ZERO, Vector3.ZERO, 12, 3)
 
 
-## Black bear: heavy, a hump over the shoulders, a big round head with a tan muzzle and round ears,
-## thick legs on wide paws with claws. Long, glossy black fur.
+## Black bear: a hump over the shoulders, a broad head with a tan muzzle wrinkled up off yellow teeth, small eyes
+## set close, a scar down its face and three more along its ribs where the fur never grew back, half an ear gone,
+## thick legs on wide paws with long hooked claws. Long, matted black fur.
 static func bear() -> Dictionary:
 	var root := Node3D.new()
-	var look := furry({"base": Color(0.075, 0.065, 0.058), "back": Color(0.06, 0.052, 0.047), "belly": Color(0.1, 0.085, 0.072),
-		"len": 0.06, "density": 210.0, "droop": 0.55, "rough": 0.72})
-	var tan := furry({"base": Color(0.3, 0.23, 0.17), "back": Color(0.22, 0.17, 0.13), "len": 0.012, "density": 500.0, "droop": 0.1})
-	var claw := Mats.solid(Color(0.1, 0.09, 0.08), 0.4)
-	var body := Node3D.new()
-	root.add_child(body)
-	var t := _rows([[-0.85, 0.95, 0.72, 0.12], [-0.75, 1.04, 0.53, 0.3], [-0.5, 1.07, 0.46, 0.37], [-0.15, 1.06, 0.45, 0.39],
-		[0.2, 1.1, 0.44, 0.4], [0.45, 1.17, 0.47, 0.37], [0.65, 1.09, 0.56, 0.29], [0.78, 1.0, 0.69, 0.17]])
-	_p(body, "bear_torso", t[0], t[1], look, Vector3.ZERO, Vector3.ZERO, 18)
-	_p(body, "bear_neck", _v3([0, 0.86, 0.6, 0, 0.91, 0.79, 0, 0.95, 0.92]), _v2([0.26, 0.26, 0.21, 0.21, 0.18, 0.18]), look)
-	var head := Node3D.new()
-	head.position = Vector3(0, 0.98, 0.98)
-	body.add_child(head)
-	_p(head, "bear_head", _v3([0, 0.02, -0.14, 0, 0.05, 0.0, 0, 0.03, 0.12, 0, -0.02, 0.2]),
-		_v2([0.18, 0.17, 0.22, 0.2, 0.17, 0.15, 0.11, 0.1]), look)
-	_p(head, "bear_muzzle", _v3([0, -0.02, 0.15, 0, -0.04, 0.27, 0, -0.05, 0.35]), _v2([0.09, 0.08, 0.065, 0.058, 0.048, 0.044]), tan)
-	Mats.ball(head, 0.03, Vector3(0, -0.03, 0.385), Mats.solid(Color(0.03, 0.03, 0.03), 0.25), Vector3(1.3, 0.85, 0.8))
-	for sx: float in [-1.0, 1.0]:
-		_spike(_p(head, "bear_ear", _v3([0, 0, 0, 0, 0.05, 0, 0, 0.08, 0]), _v2([0.05, 0.022, 0.048, 0.02, 0.02, 0.01]),
-			look, Vector3(sx * 0.15, 0.17, -0.05), Vector3(0, 0, -sx * 0.4), 8))
-	var em := _eyes(head, Color(0.6, 0.35, 0.1), 0.8, 0.085, Vector3(0, 0.08, 0.15), 0.019)
-	var legs: Array = []
-	for sx: float in [-1.0, 1.0]:
-		var l := _limb(root, "bear_fl", Vector3(sx * 0.24, 0.92, 0.52), _v3([0, 0.1, 0, 0, -0.15, -0.03, 0, -0.4, 0.0]),
-			_v2([0.17, 0.22, 0.15, 0.17, 0.11, 0.12]), _v3([0, 0, 0, 0, -0.36, 0.02, 0, -0.43, 0.08]),
-			_v2([0.11, 0.12, 0.1, 0.11, 0.11, 0.085]), look)
-		_claws(l[1], Vector3(0, -0.47, 0.17), 4, 0.045, 0.07, claw)
-		legs.append(l)
-	for sx: float in [-1.0, 1.0]:
-		var l := _limb(root, "bear_hl", Vector3(sx * 0.24, 0.92, -0.58), _v3([0, 0.1, 0, 0, -0.1, 0.06, 0, -0.38, 0.02]),
-			_v2([0.2, 0.25, 0.18, 0.2, 0.12, 0.13]), _v3([0, 0, 0, 0, -0.38, -0.02, 0, -0.45, 0.08]),
-			_v2([0.11, 0.12, 0.1, 0.1, 0.11, 0.085]), look)
-		_claws(l[1], Vector3(0, -0.49, 0.17), 4, 0.045, 0.06, claw)
-		legs.append(l)
-	return _quad_rig(root, body, head, legs, em, 1.1)
+	var look := clay({"len": 0.07, "density": 220.0, "droop": 0.7, "clump": 24.0, "bump": 0.45, "rough": 0.7})
+	var body := _joint(root, Vector3.ZERO)
+	_c(body, "be_torso", look)
+	var head := _joint(body, Vector3(0, 0.98, 0.98))
+	_c(head, "be_head", look)
+	_spike(_c(head, "be_ears", look))
+	var jaw := _joint(head, Vector3(0, -0.045, 0.06))
+	_spike(_c(jaw, "be_jaw", look))
+	var ey := _eyeballs(head, "round", Color(0.62, 0.32, 0.08), Color(0.25, 0.16, 0.1), Vector3(0.081, 0.066, 0.148), 0.0205, 0.25)
+	var legs := _clay_legs(root, "be", Vector3(0.24, 0.92, 0.52), Vector3(0, -0.4, 0), Vector3(0.24, 0.94, -0.58), Vector3(0, -0.38, 0.02), look)
+	var rig := _quad_rig(root, body, head, legs, ey[0], 1.1)
+	rig["jaw"] = jaw
+	rig["balls"] = ey[1]
+	return rig
 
 
 ## Grey squirrel: a small hunched body and a big bushy tail curled up over its back.
@@ -439,75 +382,70 @@ static func squirrel() -> Dictionary:
 	return _quad_rig(root, body, head, legs, em, 0.17)
 
 
-## A dog-shaped body: the coyote (tawny fur, big ears, bushy tail), and the chupacabra built on it:
-## gaunt and hairless with grey, wrinkled skin, a ridge of spines down its back, long fangs, a thin
-## rat's tail and red eyes.
-static func canine(chupa: bool) -> Dictionary:
+## Coyote: tawny fur, big ears, a bushy tail, a long narrow muzzle.
+static func coyote() -> Dictionary:
 	var root := Node3D.new()
-	var key := "chupa" if chupa else "coy"
-	var look: Dictionary
-	if chupa:
-		look = bare(S.skin(Color(0.3, 0.31, 0.33), 0.55, 1.2, 0.15))
-	else:
-		look = furry({"base": Color(0.5, 0.44, 0.37), "back": Color(0.32, 0.28, 0.23), "belly": Color(0.82, 0.79, 0.73),
-			"len": 0.028, "density": 300.0, "droop": 0.35})
-	var w := 0.82 if chupa else 1.0
+	var look := furry({"base": Color(0.36, 0.31, 0.26), "back": Color(0.23, 0.2, 0.165), "belly": Color(0.6, 0.57, 0.52),
+		"len": 0.028, "density": 300.0, "droop": 0.45})
 	var body := Node3D.new()
 	root.add_child(body)
-	var t := _rows([[-0.42, 0.6, 0.51, 0.05 * w], [-0.36, 0.64, 0.43, 0.1 * w], [-0.22, 0.64, 0.43, 0.11 * w],
-		[-0.05, 0.62, 0.47 if chupa else 0.45, 0.095 * w], [0.12, 0.64, 0.38, 0.115 * w], [0.28, 0.67, 0.37, 0.11 * w],
-		[0.38, 0.64, 0.44, 0.08 * w], [0.43, 0.58, 0.5, 0.05 * w]])
-	_p(body, key + "_torso", t[0], t[1], look, Vector3.ZERO, Vector3.ZERO, 16)
-	_p(body, key + "_neck", _v3([0, 0.6, 0.33, 0, 0.68, 0.44, 0, 0.73, 0.5]), _v2([0.08 * w, 0.1, 0.065 * w, 0.07, 0.055, 0.06]), look)
-	var head := Node3D.new()
-	head.position = Vector3(0, 0.75, 0.52)
-	body.add_child(head)
-	var snout := 1.25 if chupa else 1.0
-	_p(head, key + "_head", _v3([0, 0.01, -0.07, 0, 0.02, 0.0, 0, 0.0, 0.08 * snout, 0, -0.02, 0.15 * snout, 0, -0.03, 0.2 * snout]),
-		_v2([0.06, 0.06, 0.07, 0.065, 0.045, 0.045, 0.03, 0.03, 0.022, 0.022]), look)
-	Mats.ball(head, 0.02, Vector3(0, -0.025, 0.21 * snout), Mats.solid(Color(0.03, 0.03, 0.03), 0.3), Vector3(1.1, 0.8, 0.9))
-	var ear_h := 0.15 if chupa else 0.1
+	var t := _rows([[-0.42, 0.6, 0.51, 0.05], [-0.36, 0.64, 0.43, 0.095], [-0.22, 0.64, 0.45, 0.1],
+		[-0.05, 0.62, 0.47, 0.085], [0.12, 0.64, 0.39, 0.105], [0.28, 0.67, 0.37, 0.1],
+		[0.38, 0.64, 0.44, 0.08], [0.43, 0.58, 0.5, 0.05]])
+	_p(body, "coy_torso", t[0], t[1], look, Vector3.ZERO, Vector3.ZERO, 16)
+	_p(body, "coy_neck", _v3([0, 0.6, 0.33, 0, 0.68, 0.44, 0, 0.73, 0.5]), _v2([0.08, 0.1, 0.065, 0.07, 0.055, 0.06]), look)
+	var head := _joint(body, Vector3(0, 0.75, 0.52))
+	_p(head, "coy_head", _v3([0, 0.01, -0.07, 0, 0.02, 0.0, 0, 0.002, 0.08, 0, -0.008, 0.15, 0, -0.012, 0.2]),
+		_v2([0.06, 0.06, 0.07, 0.062, 0.042, 0.036, 0.026, 0.021, 0.018, 0.016]), look)
+	Mats.ball(head, 0.018, Vector3(0, -0.006, 0.21), Mats.solid(Color(0.03, 0.03, 0.03), 0.3), Vector3(1.1, 0.8, 0.9))
+	var tooth := Mats.solid(Color(0.62, 0.55, 0.38), 0.3)
+	var gum := Mats.solid(Color(0.14, 0.03, 0.035), 0.2)
+	var jaw := _joint(head, Vector3(0, -0.025, 0.03))
+	_p(jaw, "coy_jaw", _v3([0, -0.006, 0.0, 0, -0.014, 0.08, 0, -0.012, 0.155]), _v2([0.035, 0.018, 0.022, 0.011, 0.012, 0.009]), look, Vector3.ZERO, Vector3.ZERO, 10)
+	_spike(S.part(jaw, S.tube("coy_gum", _v3([0, 0.004, 0.02, 0, -0.004, 0.09, 0, -0.003, 0.15]), _v2([0.026, 0.006, 0.018, 0.005, 0.009, 0.004]), 8, 2), gum))
 	for sx: float in [-1.0, 1.0]:
-		_spike(_p(head, key + "_ear", _v3([0, 0, 0, 0, ear_h * 0.45, 0, 0, ear_h, 0]), _v2([0.032, 0.008, 0.026, 0.007, 0.003, 0.003]),
-			look, Vector3(sx * 0.045, 0.06, -0.03), Vector3(-0.15, 0, -sx * (0.55 if chupa else 0.3)), 8))
-	var em: StandardMaterial3D
-	if chupa:
-		em = _eyes(head, Color(1.0, 0.08, 0.04), 2.5, 0.042, Vector3(0, 0.03, 0.06), 0.019)
-		var fang := Mats.solid(Color(0.85, 0.82, 0.72), 0.4)
-		for sx: float in [-1.0, 1.0]:
-			_spike(Mats.cyl(head, 0.0, 0.007, 0.06, Vector3(sx * 0.018, -0.055, 0.21), fang, Vector3(PI, 0, 0), 5))
-		# the ridge of spines from the neck to the tail
-		var spine := S.skin(Color(0.16, 0.15, 0.15), 0.5, 0.3)
-		for i in range(11):
-			var k := float(i) / 10.0
-			var z := lerpf(0.42, -0.38, k)
-			var y := lerpf(0.7, 0.63, k) + sin(k * PI) * 0.03
-			var hgt := 0.05 + 0.07 * sin(k * PI)
-			_spike(Mats.cyl(body, 0.0, 0.016, hgt, Vector3(0, y + hgt * 0.4, z), spine, Vector3(-0.5, 0, 0), 5))
-		_p(body, "chupa_tail", _v3([0, 0.6, -0.4, 0, 0.5, -0.5, 0, 0.36, -0.58, 0, 0.24, -0.62]), _v2([0.022, 0.022, 0.016, 0.016, 0.01, 0.01, 0.004, 0.004]), look, Vector3.ZERO, Vector3.ZERO, 8)
-	else:
-		em = _eyes(head, Color(0.85, 0.7, 0.25), 1.4, 0.04, Vector3(0, 0.03, 0.06), 0.015)
-		var tail := {"base": Color(0.45, 0.39, 0.32), "back": Color(0.3, 0.26, 0.21), "len": 0.055, "density": 260.0, "droop": 0.6}
-		_p(body, "coy_tail", _v3([0, 0.6, -0.4, 0, 0.52, -0.5, 0, 0.4, -0.56, 0, 0.3, -0.56]), _v2([0.03, 0.03, 0.028, 0.028, 0.024, 0.024, 0.012, 0.012]), furry(tail), Vector3.ZERO, Vector3.ZERO, 8)
+		_spike(_p(head, "coy_ear", _v3([0, 0, 0, 0, 0.045, 0, 0, 0.1, 0]), _v2([0.032, 0.008, 0.026, 0.007, 0.003, 0.003]),
+			look, Vector3(sx * 0.045, 0.06, -0.03), Vector3(-0.15, 0, -sx * 0.3), 8))
+		_spike(Mats.cyl(head, 0.0, 0.0045, 0.026, Vector3(sx * 0.014, -0.034, 0.18), tooth, Vector3(PI, 0, 0), 5))
+		_spike(Mats.cyl(jaw, 0.0, 0.004, 0.022, Vector3(sx * 0.009, 0.006, 0.143), tooth, Vector3.ZERO, 5))
+	var ey := _eyeballs(head, "round", Color(0.85, 0.62, 0.15), Color(0.3, 0.2, 0.1), Vector3(0.043, 0.034, 0.061), 0.0145, 0.6)
+	var tail := {"base": Color(0.32, 0.28, 0.23), "back": Color(0.21, 0.18, 0.15), "len": 0.055, "density": 260.0, "droop": 0.6}
+	_p(body, "coy_tail", _v3([0, 0.6, -0.4, 0, 0.52, -0.5, 0, 0.4, -0.56, 0, 0.3, -0.56]), _v2([0.03, 0.03, 0.028, 0.028, 0.024, 0.024, 0.012, 0.012]), furry(tail), Vector3.ZERO, Vector3.ZERO, 8)
 	var legs: Array = []
-	var claw := Mats.solid(Color(0.08, 0.07, 0.06), 0.4)
 	for sx: float in [-1.0, 1.0]:
-		var l := _limb(root, key + "_fl", Vector3(sx * 0.065, 0.6, 0.3), _v3([0, 0.02, 0, 0, -0.14, -0.02, 0, -0.32, 0.0]),
-			_v2([0.045 * w, 0.07, 0.035 * w, 0.045, 0.022, 0.026]), _v3([0, 0, 0, 0, -0.22, 0.0, 0, -0.26, 0.03]),
-			_v2([0.02, 0.022, 0.016, 0.018, 0.021, 0.028]), look)
-		if chupa:
-			_claws(l[1], Vector3(0, -0.28, 0.06), 3, 0.014, 0.04, claw)
-		legs.append(l)
+		legs.append(_limb(root, "coy_fl", Vector3(sx * 0.065, 0.6, 0.3), _v3([0, 0.02, 0, 0, -0.14, -0.02, 0, -0.32, 0.0]),
+			_v2([0.045, 0.07, 0.035, 0.045, 0.022, 0.026]), _v3([0, 0, 0, 0, -0.22, 0.0, 0, -0.26, 0.03]),
+			_v2([0.02, 0.022, 0.016, 0.018, 0.021, 0.028]), look))
 	for sx: float in [-1.0, 1.0]:
-		var l := _limb(root, key + "_hl", Vector3(sx * 0.065, 0.62, -0.3), _v3([0, 0.01, 0.01, 0, -0.1, 0.06, 0, -0.24, 0.04, 0, -0.34, -0.06]),
-			_v2([0.055 * w, 0.085, 0.05 * w, 0.075, 0.028, 0.038, 0.019, 0.025]), _v3([0, 0, 0, 0, -0.24, 0.03, 0, -0.27, 0.06]),
-			_v2([0.018, 0.021, 0.016, 0.018, 0.021, 0.028]), look)
-		if chupa:
-			_claws(l[1], Vector3(0, -0.29, 0.09), 3, 0.014, 0.04, claw)
-		legs.append(l)
-	if chupa:
-		root.scale = Vector3.ONE * 1.12
-	return _quad_rig(root, body, head, legs, em, 0.75)
+		legs.append(_limb(root, "coy_hl", Vector3(sx * 0.065, 0.62, -0.3), _v3([0, 0.01, 0.01, 0, -0.1, 0.06, 0, -0.24, 0.04, 0, -0.34, -0.06]),
+			_v2([0.055, 0.085, 0.05, 0.075, 0.028, 0.038, 0.019, 0.025]), _v3([0, 0, 0, 0, -0.24, 0.03, 0, -0.27, 0.06]),
+			_v2([0.018, 0.021, 0.016, 0.018, 0.021, 0.028]), look))
+	var rig := _quad_rig(root, body, head, legs, ey[0], 0.75)
+	rig["jaw"] = jaw
+	rig["balls"] = ey[1]
+	return rig
+
+
+## The chupacabra: a starved, hairless thing the size of a dog, grey wrinkled hide drawn tight over every rib, a
+## ridge of long spines from its neck to its tail, a bat's torn ears, sunken red eyes, a rat's tail, and a long
+## muzzle with the lips shrunk back from two great fangs and a tongue made for drinking.
+static func chupacabra() -> Dictionary:
+	var root := Node3D.new()
+	var hide := clay({"bump": 0.7, "grain": 9.0}, false)
+	var body := _joint(root, Vector3.ZERO)
+	_c(body, "ch_torso", hide)
+	var head := _joint(body, Vector3(0, 0.75, 0.52))
+	_c(head, "ch_head", hide)
+	_spike(_c(head, "ch_ears", hide))
+	var jaw := _joint(head, Vector3(0, -0.028, 0.02))
+	_spike(_c(jaw, "ch_jaw", hide))
+	var ey := _eyeballs(head, "slit", Color(1.0, 0.1, 0.04), Color(0.4, 0.06, 0.03), Vector3(0.039, 0.0275, 0.0535), 0.0155, 0.5)
+	var legs := _clay_legs(root, "ch", Vector3(0.068, 0.6, 0.3), Vector3(0, -0.32, 0), Vector3(0.068, 0.62, -0.3), Vector3(0, -0.34, -0.06), hide)
+	root.scale = Vector3.ONE * 1.12
+	var rig := _quad_rig(root, body, head, legs, ey[0], 0.75)
+	rig["jaw"] = jaw
+	rig["balls"] = ey[1]
+	return rig
 
 
 # ------------------------------------------------------------------ two-legged

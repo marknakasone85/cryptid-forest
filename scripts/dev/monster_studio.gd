@@ -6,7 +6,7 @@ extends Node3D
 ##     [--pose=1] [--state=chase|stalk|peek|idle] [--fin] (the kill scene, a strip of moments) [--count] (numbers only)
 
 const CELL := Vector2i(800, 600)
-const CF2 := preload("res://scripts/game/cf2_monsters.gd")
+const MOTION := preload("res://scripts/game/monster_motion.gd")
 
 var out_dir := ""
 var kinds: Array = []
@@ -106,15 +106,23 @@ func _run() -> void:
 			continue
 		var h := float((GameData.CREATURES.get(str(kind).replace("witch_crone", "witch"), {}) as Dictionary).get("height", 1.6))
 		var pose := int(opts.get("pose", "0"))
-		for i in range(30):
-			Models.animate_creature(rig, float(opts.get("phase", "0.4")), float(opts.get("speed", "0")), 1.0 + i / 60.0, pose)
+		var motion := MOTION.new(rig, str(kind), 1)
+		motion.chasing = opts.get("state", "") == "chase"
+		motion.stalking = opts.get("state", "") == "stalk"
+		motion.tree_lean = float(opts.get("lean", "0"))
+		var look := Vector3(0.15, 1.62, 3.0)
+		for i in range(90):
+			Models.animate_creature(rig, float(opts.get("phase", "0.4")), float(opts.get("speed", "0")), 1.0 + i / 60.0, 0)
+			motion.update(1.0 / 60.0, 1.0 + i / 60.0, float(opts.get("speed", "0")), pose if i > 60 or pose != 1 else 0, look)
+		if opts.has("hit"):   # so far into its blow
+			motion.hit_t = float(opts["hit"])
+			for i in range(8):
+				motion.hit_t = float(opts["hit"])
+				motion.update(0.02, 2.0, 0.0, 1, look)
 		if rig.has("eyes"):
 			(rig["eyes"] as StandardMaterial3D).emission_energy_multiplier *= float(opts.get("glow", "1.0"))
-		if rig.has("lips"):
-			for i in range(2):
-				(rig["lips"][i] as Node3D).rotation.y = (-1.0 if i == 0 else 1.0) * float(opts.get("jaw", "0.12")) * 1.8
-		if rig.has("jaw"):
-			(rig["jaw"] as Node3D).rotation.x = float(opts.get("jaw", "0.12"))
+		if opts.has("jaw"):
+			motion.set_gape(float(opts["jaw"]))
 		if opts.has("skull") and rig.has("skull"):   # where head shots count, as a see-through ball
 			var gm := StandardMaterial3D.new()
 			gm.albedo_color = Color(0.2, 1.0, 0.3, 0.3)
@@ -123,7 +131,7 @@ func _run() -> void:
 			(rig["skull"] as MeshInstance3D).material_override = gm
 			(rig["skull"] as MeshInstance3D).visible = true
 		if opts.has("fin"):
-			await _strip(str(kind), h, root)
+			await _strip(str(kind), h, motion)
 			root.queue_free()
 			continue
 		await get_tree().process_frame
@@ -141,6 +149,7 @@ func _run() -> void:
 		for i in range(shots.size()):
 			cam.fov = 55.0 if i < 3 else 24.0
 			cam.look_at_from_position(shots[i][0], shots[i][1])
+			lamp.position = Vector3(0.22, -0.18, 0.0) * (0.35 if i == 0 or i == 2 else 1.0)
 			sheet.blit_rect(await _grab(), Rect2i(Vector2i.ZERO, CELL), Vector2i((i % 2) * CELL.x, (i / 2) * CELL.y))
 		sheet.convert(Image.FORMAT_RGB8)
 		sheet.save_jpg("%s/%s.jpg" % [out_dir, kind], 0.88)
@@ -148,9 +157,33 @@ func _run() -> void:
 	get_tree().quit()
 
 
-## The kill scene, eight moments in one picture (needs a real Creature, so this builds one without a game).
-func _strip(_kind: String, _h: float, _root: Node3D) -> void:
-	pass
+## The kill scene, twelve moments in one picture, with a stand-in for the victim where it holds them.
+func _strip(kind: String, h: float, motion: MOTION) -> void:
+	var you := Node3D.new()
+	var cloth := Mats.solid(Color(0.3, 0.12, 0.1), 0.9)
+	var skin := Mats.solid(Color(0.6, 0.45, 0.36), 0.7)
+	Mats.box(you, Vector3(0.4, 0.55, 0.24), Vector3(0, 0, 0), cloth)
+	Mats.ball(you, 0.12, Vector3(0, 0.44, 0), skin)
+	Mats.ball(you, 0.03, Vector3(0, 0.44, 0.12), skin)   # (its nose: which way it faces)
+	for sx: float in [-1.0, 1.0]:
+		Mats.box(you, Vector3(0.15, 0.8, 0.17), Vector3(sx * 0.1, -0.68, 0), Mats.solid(Color(0.12, 0.14, 0.22), 0.9))
+		Mats.box(you, Vector3(0.1, 0.6, 0.12), Vector3(sx * 0.27, -0.05, 0), cloth)
+	sub.add_child(you)
+	var tall := 6.5 if MOTION.style_of(kind) == "carry" else maxf(h, 1.6)
+	cam.fov = 50.0
+	cam.look_at_from_position(Vector3(tall * 1.25 + 0.6, tall * 0.55 + 0.3, tall * 0.8 + 0.9), Vector3(0, tall * 0.42, 0.35 + h * 0.15))
+	var small := CELL / 2
+	var sheet := Image.create(small.x * 4, small.y * 3, false, Image.FORMAT_RGB8)
+	var at := [0.25, 0.6, 1.0, 1.5, 1.79, 2.05, 2.25, 2.6, 2.74, 3.15, 3.5, 3.8]
+	for i in range(at.size()):
+		motion.finisher(at[i])
+		you.global_transform = motion.hold(at[i])
+		var img := await _grab()
+		img.resize(small.x, small.y, Image.INTERPOLATE_LANCZOS)
+		img.convert(Image.FORMAT_RGB8)
+		sheet.blit_rect(img, Rect2i(Vector2i.ZERO, small), Vector2i((i % 4) * small.x, (i / 4) * small.y))
+	sheet.save_jpg("%s/fin_%s.jpg" % [out_dir, kind], 0.88)
+	you.queue_free()
 
 
 func _grab() -> Image:

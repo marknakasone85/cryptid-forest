@@ -144,6 +144,29 @@ var river_v := INF    # the Grafton Monster: the stretch of river it keeps to (i
 var heard_t := -100.0 # the Grafton Monster: game.now when it last heard someone (it can't see)
 var _gf_charged := -100.0   # when it last started a charge
 var trapped_t := 0.0        # host: caught in a steel trap for this long (scripts/game/traps.gd): it can't walk
+# stalking from tree to tree (host), and how it moves (everyone: monster_motion.gd)
+var motion: MOTION
+var _tree := Vector3.INF        # the tree it's hiding behind
+var _tree_r := 0.4
+var _tree_side := 1.0
+var _tree_cd := 0.0
+var _peek_out := false          # leaning out to look at you
+var _peek_t := 0.0
+var _peek_seen := 0.0           # how long someone has been looking back at it
+var _seen_cd := 0.0
+var peeks := 0                  # times it has leaned out, and slipped back because someone looked (the robot checks)
+var slips := 0
+var stop_at := 0.6              # how close to its goal is close enough
+var lean_side := 0.0            # everyone: which side of the tree it leans out of
+var _watcher: Player            # everyone: whoever its eyes are on
+var _watch_cd := 0.0
+var _near_t := 0.0              # how long it has been stalking close by, for the breathing
+var _breath_cd := 0.0
+var _fin_ms := -1000            # when pose_finisher last ran, and how far into the kill it was
+var _fin_t := 0.0
+var _fin_was := false
+var _cap: CapsuleShape3D
+var _cap_at: CollisionShape3D
 var deep_born := false      # spawned down in the Deep Line (set by Game._spawn_c): only these use its floor and rules
 
 
@@ -163,6 +186,7 @@ func setup(id: int, kind: String, g: Game, hp_mult: float) -> void:
 
 
 const SCULPT := preload("res://scripts/game/sculpt.gd")
+const MOTION := preload("res://scripts/game/monster_motion.gd")
 const SKULL_GROW := 1.1   # a head shot may be this much bigger than the skull (eyes, jaw, a kid's aim)
 
 
@@ -290,11 +314,15 @@ func _ready() -> void:
 	cs.shape = cap
 	cs.position = Vector3(0, cap.height * 0.5, 0)
 	add_child(cs)
+	_cap = cap
+	_cap_at = cs
+	SCULPT.show_blood(Settings.blood)
 	if group == "witch":
 		_crone = game.daylight < 0.35 or game.flags.has("witch_skin")
 	rig = Models.creature("witch_crone" if _crone else type, cid)
 	model = rig["root"]
 	add_child(model)
+	motion = MOTION.new(rig, "witch_crone" if _crone else type, cid)
 	if type == "tailypo":
 		# while its tail lies in the woods or someone has it, every Tailypo is the one that lost it
 		tailless = game.flags.has("tail_at") or game.flags.has("tailypo_tail")
@@ -763,6 +791,9 @@ func hear_noise(pos: Vector3, radius: float) -> void:
 func _act(delta: float) -> void:
 	var tp := _target()
 	want_speed = float(cfg["walk"])
+	stop_at = 0.6
+	if state != STALK and _tree != Vector3.INF:
+		_leave_tree()
 	match state:
 		IDLE:
 			want_speed = 0.0
@@ -802,6 +833,8 @@ func _act(delta: float) -> void:
 				var dist := 16.0 if group == "stalker" else (13.0 if group == "witch" else 10.0)
 				goal = tp.global_position + (side - tp.look_dir() * 0.8).normalized() * dist
 				face_point = tp.global_position
+				if group == "stalker":
+					_stalk(delta, tp)
 		CHASE:
 			if tp and tp.alive():
 				want_speed = float(cfg["run"]) * (0.92 + 0.08 * game.aggression)
@@ -839,7 +872,8 @@ func _act(delta: float) -> void:
 				var fz := game.fire_zone_at(tp.global_position, 3.0)
 				if not fz.is_empty():
 					var c: Vector3 = fz["pos"]
-					var ang := atan2(global_position.z - c.z, global_position.x - c.x) + 0.35
+					# round the edge of the light it goes, and every few seconds it stops there and looks at you
+					var ang := atan2(global_position.z - c.z, global_position.x - c.x) + (0.35 if fmod(st, 7.0) < 3.5 else 0.0)
 					var r := float(fz["r"]) + 5.0
 					goal = c + Vector3(cos(ang) * r, 0, sin(ang) * r)
 					face_point = tp.global_position
@@ -857,6 +891,119 @@ func _act(delta: float) -> void:
 			_event("howl" if type == "wendigo" else "growl")
 		elif type == "grey" and state != FLEE and randf() < 0.7:
 			_event("chitter")
+
+
+# ---------- stalking from tree to tree
+## Works out where a stalker goes while it's watching someone: behind a tree, out to one side for a look, and
+## back when they look at it. With no tree about it stands at the edge of their flashlight's beam. How long it
+## stalks and when it attacks are unchanged (_think_stalker).
+func _stalk(delta: float, tp: Player) -> void:
+	_tree_cd -= delta
+	if _tree != Vector3.INF:
+		var far := Vector2(_tree.x - tp.global_position.x, _tree.z - tp.global_position.z).length()
+		if far < 9.5 or far > 26.0:
+			_leave_tree()
+	if _tree == Vector3.INF and _tree_cd <= 0.0:
+		_tree_cd = 1.2
+		_find_tree(tp)
+	if _tree == Vector3.INF:
+		# not one step into the beam: it stands just outside it, looking in
+		if tp.light_on() and not lit:
+			var to := global_position - tp.eye_pos()
+			if to.length() < 34.0 and tp.look_dir().dot(to.normalized()) > 0.8:
+				want_speed = 0.0
+		return
+	var away := _tree - tp.global_position
+	away.y = 0.0
+	away = away.normalized()
+	var side := Vector3(-away.z, 0.0, away.x) * _tree_side
+	var r := float(cfg["radius"])
+	goal = _tree + away * (_tree_r + r + 0.12)
+	if _peek_out:
+		goal = _tree + away * (_tree_r * 0.5 + r) + side * (_tree_r + r * 0.7)
+	goal.y = global_position.y
+	stop_at = 0.14
+	var d := _flat_dist(goal)
+	if d < stop_at:
+		want_speed = 0.0
+	_peek_t -= delta
+	_seen_cd -= delta
+	if d > 1.6 and not _peek_out:
+		_peek_t = maxf(_peek_t, 0.4)   # still on its way there
+		return
+	if _peek_out:
+		if _seen_cd <= 0.0:   # does anyone see it? (ten times a second)
+			_seen_cd = 0.1
+			_peek_seen = _peek_seen + 0.1 if _hb_seen_at(global_position) else maxf(0.0, _peek_seen - 0.05)
+		if _peek_seen > 0.7:   # looked at for a moment: back it goes
+			slips += 1
+			_peek_out = false
+			_peek_seen = 0.0
+			_peek_t = randf_range(1.2, 2.6)
+			want_speed = float(cfg["walk"]) * 2.2
+			_event("caught", tp.peer_id)
+		elif _peek_t <= 0.0:
+			_peek_out = false
+			_peek_t = randf_range(0.8, 2.0)
+			_event("lean", 0.0)
+	elif _peek_t <= 0.0:   # and out again, often on the other side
+		if randf() < 0.5:
+			_tree_side = -_tree_side
+		peeks += 1
+		_peek_out = true
+		_peek_seen = 0.0
+		_peek_t = randf_range(2.5, 5.0)
+		_event("lean", _tree_side)
+
+
+func _leave_tree() -> void:
+	_tree = Vector3.INF
+	_tree_cd = 0.6
+	_peek_seen = 0.0
+	if _peek_out:
+		_peek_out = false
+		_event("lean", 0.0)
+
+
+static var _tree_q: PhysicsShapeQueryParameters3D
+
+
+## The best tree to watch `tp` from: 11-19 m from them, not far to go, and rather out of the way they're looking.
+func _find_tree(tp: Player) -> void:
+	if deep_born or game.ride_on:
+		return
+	if _tree_q == null:
+		_tree_q = PhysicsShapeQueryParameters3D.new()
+		var ball := SphereShape3D.new()
+		ball.radius = 11.0
+		_tree_q.shape = ball
+		_tree_q.collision_mask = GameData.L_WORLD
+	_tree_q.transform = Transform3D(Basis.IDENTITY, global_position.lerp(goal, 0.4) + Vector3.UP * 1.5)
+	var best := INF
+	var look := tp.look_dir()
+	for hit in get_world_3d().direct_space_state.intersect_shape(_tree_q, 48):
+		var b := hit["collider"] as StaticBody3D
+		if b == null:
+			continue
+		var cs := b.shape_owner_get_owner(b.shape_find_owner(int(hit["shape"]))) as CollisionShape3D
+		var trunk := cs.shape as CylinderShape3D if cs else null
+		if trunk == null or trunk.height < 5.0 or trunk.radius < 0.16:   # (only trees are tall cylinders)
+			continue
+		var at := cs.global_position
+		var to := at - tp.global_position
+		to.y = 0.0
+		var d := to.length()
+		if d < 11.0 or d > 19.0 or game.world.in_town(at, 3.0) or not game.fire_zone_at(at, 2.0).is_empty():
+			continue
+		var score := _flat_dist(at) + (5.0 if look.dot(to / d) > 0.8 else 0.0) - minf(trunk.radius, 0.6) * 8.0
+		if score < best:
+			best = score
+			_tree = at
+			_tree_r = trunk.radius
+	if _tree != Vector3.INF:
+		_tree_side = 1.0 if randf() < 0.5 else -1.0
+		_peek_out = false
+		_peek_t = randf_range(0.3, 1.2)
 
 
 # ---------- harassing a building
@@ -1042,9 +1189,12 @@ func _move(delta: float) -> void:
 	var to := dest - global_position
 	to.y = 0.0
 	var dir := Vector3.ZERO
-	if to.length() > 0.6 and spd > 0.05:
+	if to.length() > stop_at and spd > 0.05:
 		dir = to.normalized()
-		dir = _avoid(dir)
+		if stop_at >= 0.6 or to.length() > 3.0:   # (the last step round its own tree needs no way round)
+			dir = _avoid(dir)
+		else:
+			spd = minf(spd, maxf(to.length() * 5.0, 0.4))
 	var hv := Vector3(velocity.x, 0, velocity.z).lerp(dir * spd, 1.0 - exp(-8.0 * delta))
 	velocity.x = hv.x
 	velocity.z = hv.z
@@ -1077,7 +1227,7 @@ func _move(delta: float) -> void:
 	stuck_t += delta
 	if stuck_t > 1.2:
 		var moved := global_position.distance_to(last_pos)
-		if spd > 0.8 and moved < 0.25 * spd:
+		if spd > 0.8 and moved < 0.25 * spd and to.length() > stop_at:
 			var sgn := 1.0 if randf() < 0.5 else -1.0
 			var side := Vector3(-dir.z, 0, dir.x) * sgn
 			unstick = global_position + side * 4.0 - dir * 1.5
@@ -1593,8 +1743,27 @@ func on_event(ev: String, data: Variant) -> void:
 		"revealed":
 			game.on_revealed(int(data))
 		"creak":
-			Sfx.play_at("snap", global_position + Vector3.UP, -3.0, randf_range(0.7, 1.2), 45.0)
+			var me: Player = game.local_player
+			if me and me.global_position.distance_to(global_position) < 24.0 and randf() < 0.4:
+				# right behind you, where there's nothing (each computer decides for itself: it's only a noise)
+				var back := -me.look_dir()
+				back.y = 0.0
+				Sfx.play_at("snap", me.global_position + back.normalized().rotated(Vector3.UP, randf_range(-0.7, 0.7)) * randf_range(4.0, 7.0), -5.0, randf_range(0.75, 1.1), 30.0)
+			else:
+				Sfx.play_at("snap", global_position + Vector3.UP, -3.0, randf_range(0.7, 1.2), 45.0)
+		"lean":
+			lean_side = float(data)
+		"caught":
+			# you looked straight at it, and it slid back behind its tree. Now and then that's worth a scare
+			lean_side = 0.0
+			Sfx.play_at("snap", global_position + Vector3.UP * 0.4, -8.0, randf_range(0.5, 0.65), 30.0)
+			if int(data) == multiplayer.get_unique_id() and Time.get_ticks_msec() - _stung_ms > STING_EVERY * 1000.0:
+				_stung_ms = Time.get_ticks_msec()
+				Sfx.play("mon_sting", -5.0)
 
+
+const STING_EVERY := 150.0        # seconds between the big ones, so they stay big
+static var _stung_ms := -1000000
 
 const MAX_WOUNDS := 14
 
@@ -1945,6 +2114,7 @@ static func surface_gap(m: MeshInstance3D, lp: Vector3) -> float:
 
 ## The Blood setting turned off (or on): hide (or show) the wounds already on this body.
 func show_wounds(on: bool) -> void:
+	SCULPT.show_blood(on)   # the old blood round their mouths and on their claws
 	for n in model.find_children("*", "Node3D", true, false):
 		if n.has_meta("wound"):
 			(n as Node3D).visible = on
@@ -2103,8 +2273,13 @@ func _animate(delta: float) -> void:
 					and Mats.drip(game, global_position + Vector3.UP * 0.3, blood_color()):
 				drips += 1
 				_drops_left -= 1
+	if _finishing():
+		return   # (a kill scene is posing it: pose_finisher)
 	if state == DEAD or pose == POSE_DEAD:
 		_loot_marker()
+		if motion.gape < 0.35:   # its mouth falls open
+			motion.gape += delta
+			motion.set_gape(motion.gape)
 		var fall := -PI * 0.5 if rig["kind"] == "biped" else PI * 0.5
 		if rig["kind"] == "biped":
 			model.rotation.x = lerpf(model.rotation.x, fall, 1.0 - exp(-5.0 * delta))
@@ -2119,6 +2294,8 @@ func _animate(delta: float) -> void:
 	if type == "mothman":
 		_moth_visuals(delta)
 	Models.animate_creature(rig, anim_phase, vis_speed, t, pose)
+	if motion.ok:
+		_pose_body(delta)
 	if rig.has("tail"):
 		var tl: Node3D = rig["tail"]
 		tl.rotation.y = sin(t * 1.3 + cid) * 0.25
@@ -2151,10 +2328,108 @@ func _animate(delta: float) -> void:
 		el.visible = el.light_energy > 0.02
 		return
 	var chasing := state == CHASE or state == ATTACK or pose == POSE_PEEK
+	# close up you see the eye itself, and its pupil; from far off, only the shine (more of it in a flashlight)
+	var cam := get_viewport().get_camera_3d()
+	var far := smoothstep(2.5, 13.0, cam.global_position.distance_to(global_position)) if cam else 1.0
 	var base := 4.0 if group == "stalker" or type == "dwarf" else 1.5
 	if type == "fairy":
 		base = 5.0
-	eyes.emission_energy_multiplier = lerpf(eyes.emission_energy_multiplier, base * (2.2 if chasing else 1.0) * (0.3 if lit else 1.0), 1.0 - exp(-6.0 * delta))
+	eyes.emission_energy_multiplier = lerpf(eyes.emission_energy_multiplier, base * (2.2 if chasing else 1.0) * (1.25 if lit else 1.0) * lerpf(0.22, 1.0, far), 1.0 - exp(-6.0 * delta))
+
+
+## Everyone: how it stands and moves, where it looks, and its breathing when it's close (monster_motion.gd).
+func _pose_body(delta: float) -> void:
+	_watch_cd -= delta
+	if _watch_cd <= 0.0:
+		_watch_cd = 0.25
+		_watcher = null
+		var best := 45.0 if state == STALK or state == CHASE or state == ATTACK or state == HARASS or pose == POSE_PEEK else (12.0 if group == "prey" else 18.0)
+		for id in game.players:
+			var p: Player = game.players[id]
+			var d := p.global_position.distance_to(global_position) * (1.0 if p.alive() else 1.6)
+			if d < best:
+				best = d
+				_watcher = p
+	var look := Vector3.INF
+	if _watcher and is_instance_valid(_watcher):
+		look = _watcher.eye_pos()
+	motion.chasing = state == CHASE or state == ATTACK
+	motion.stalking = state == STALK or state == PERIMETER or state == HARASS
+	motion.wounds = _wounds
+	motion.tree_lean = lean_side if state == STALK and vis_speed < 2.0 else 0.0
+	motion.update(delta, t, vis_speed, POSE_NONE if pose == POSE_REAR else pose, look)
+	if type == "wendigo":   # on all fours it's a lower target
+		var h := float(cfg["height"]) * lerpf(1.0, 0.68, motion.fours)
+		if absf(_cap.height - h) > 0.05:
+			_cap.height = h
+			_cap_at.position.y = h * 0.5
+	if group == "stalker" or group == "hidebehind" or group == "witch":
+		_breathing(delta)
+
+
+## How much the woods hold their breath for the local player because of this one: 0..1. Game quietens the
+## crickets, the wind and the owls by it (Game._update_threat).
+func hush() -> float:
+	if state != STALK and state != PERIMETER and state != SEARCH and state != INVESTIGATE and state != HARASS:
+		return 0.0
+	if (group != "stalker" and group != "hidebehind" and group != "witch") or type == "mothman" or (group == "witch" and not _crone):
+		return 0.0
+	var lp: Player = game.local_player
+	if lp == null:
+		return 0.0
+	return 1.0 - smoothstep(16.0, 27.0, lp.global_position.distance_to(global_position))
+
+
+## Once it has been quiet for a few seconds: something breathing, out there.
+func _breathing(delta: float) -> void:
+	_near_t = _near_t + delta if hush() > 0.6 else 0.0
+	_breath_cd -= delta
+	if _near_t > 3.5 and _breath_cd <= 0.0:
+		_breath_cd = randf_range(4.5, 8.0)
+		Sfx.play_at("mon_breath", global_position + Vector3.UP * float(cfg["height"]) * 0.8, 3.0,
+			{"bigfoot": 0.72, "wendigo": 0.9, "grafton": 0.62, "witch": 1.25, "hidebehind": 1.1}.get(type, 1.0) * randf_range(0.95, 1.05), 34.0)
+		if type == "wendigo" or type == "hidebehind" or group == "witch":
+			Sfx.play_at("mon_click", global_position + Vector3.UP * float(cfg["height"]) * 0.8, -4.0, randf_range(0.8, 1.2), 24.0)
+
+
+# ------------------------------------------------------------ killing someone (death_scene.gd plays it)
+## Poses the body for a kill, `at` seconds in (4 s: 0-0.7 it lunges and grabs, to 1.6 it lifts or pins them, to
+## 3.2 it tears at them, then it drops them and roars). Runs on every computer: no AI, no physics, no sounds. While
+## this is called every frame nothing else moves the body; when the calls stop it goes back to normal by itself.
+func pose_finisher(at: float) -> void:
+	_fin_ms = Time.get_ticks_msec()
+	_fin_t = at
+	if motion == null or rig.is_empty():
+		return
+	if not _fin_was:
+		_fin_was = true
+		model.position = Vector3.ZERO
+		model.rotation = Vector3.ZERO
+	motion.finisher(at)
+	(rig["eyes"] as StandardMaterial3D).emission_energy_multiplier = 1.4 + (2.5 if at > 3.2 else 0.0)
+
+
+## Where the victim's chest is held right now (global): Y from their hips to their head, Z out of their chest
+## (they face it). When it lets go at 3.2 s this falls to the ground in front of it and lies on its back.
+func finisher_hold() -> Transform3D:
+	if motion == null:
+		return global_transform
+	return motion.hold(_fin_t)
+
+
+## "maul": pinned to the ground and torn. "lift": held up and torn. "carry": taken up into the air and dropped.
+## "quiet": no wound at all, only something eerie.
+func finisher_style() -> String:
+	return MOTION.style_of("witch_crone" if _crone else type)
+
+
+## Being posed by a kill scene right now?
+func _finishing() -> bool:
+	var on := Time.get_ticks_msec() - _fin_ms < 160
+	if _fin_was and not on:
+		_fin_was = false
+		motion.reset()
+	return on
 
 
 # ------------------------------------------------------------ the Hidebehind
@@ -2402,6 +2677,7 @@ func _set_form(crone: bool, force: bool = false) -> void:
 	rig = Models.creature("witch_crone" if crone else "witch")
 	model = rig["root"]
 	add_child(model)
+	motion = MOTION.new(rig, "witch_crone" if crone else type, cid)
 	_add_head_hitbox()
 	if state == DEAD:
 		_hitbox_off()

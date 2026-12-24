@@ -711,18 +711,15 @@ void fragment() {
 		// hairs lean together into tufts, more towards their ends
 		vec2 tc = (floor(q * clump) + 0.5 + (vec2(hash(floor(q * clump)), hash(floor(q * clump) + 5.3)) - 0.5) * 0.7) / clump;
 		float lean = 0.62 * h * h * (0.55 + 0.45 * vf.x);
-		vec2 g = mix(q, tc + (q - tc) / (1.0 - lean), 1.0) * density;
+		// further off the hairs get thicker and fewer, so each stays a pixel or two wide: no shimmer, no bands
+		float lod = max(0.0, ceil(log2(length(fwidth(q * density)) * 1.5)));
+		vec2 g = (tc + (q - tc) / (1.0 - lean)) * density / exp2(lod);
 		vec2 cell = floor(g);
-		float rnd = hash(cell);
+		float rnd = hash(cell + lod * 13.0);
 		float strand = mix(0.35, 1.0, rnd);
-		float aa = length(fwidth(q * density));
 		if (vf.x < 0.03) discard;
-		if (aa > 0.9) {
-			if (h > 0.45 + 0.5 * vnoise(q * clump * 1.7)) discard;
-		} else {
-			float rad = 0.55 * (1.0 - h / strand);
-			if (h > strand || length(fract(g) - 0.5) > rad + 0.06) discard;
-		}
+		float rad = 0.55 * (1.0 - h / strand);
+		if (h > strand || length(fract(g) - 0.5) > rad + 0.06) discard;
 		ao = mix(0.28, 1.1, h);
 		c *= 0.8 + 0.4 * rnd;
 		c *= 0.8 + 0.4 * hash(floor(q * clump));
@@ -734,7 +731,7 @@ void fragment() {
 		NORMAL = normalize(NORMAL - (VIEW_MATRIX * MODEL_MATRIX * vec4(t, 0.0)).xyz * bump * bare);
 		c *= 0.82 + 0.36 * vnoise(q * 60.0) * bare + 0.18 * (1.0 - bare);
 	}
-	c = mix(c * ao, vec3(0.02, 0.0022, 0.0014) * (0.5 + 0.5 * h), gore * 0.9);
+	c = mix(c * ao, vec3(0.0125, 0.0014, 0.0009) * (0.6 + 0.4 * h), gore * 0.9);
 	ALBEDO = mix(c, blood_col * (0.35 + 0.35 * h), wet * 0.92);
 	ROUGHNESS = mix(mix(r_, 0.42, gore), 0.4, wet);
 	SPECULAR = mix(mix(0.2, mix(0.5, 0.08, smoothstep(0.45, 0.9, vc.a)), bare), 0.5, max(gore * 0.7, wet));

@@ -132,16 +132,17 @@ static func _fairy() -> Dictionary:
 ## "flap_amp", "flap_ph" and "pitch" every frame.
 static func _mothman() -> Dictionary:
 	var root := Node3D.new()
-	var look := BEASTS.clay({"len": 0.075, "density": 210.0, "droop": 0.7, "clump": 30.0, "bump": 0.7, "grain": 7.0})
-	var hide := BEASTS.clay({"len": 0.05, "density": 260.0, "droop": 0.7, "clump": 36.0, "bump": 0.7, "grain": 7.0})
+	var ruff := BEASTS.clay({"len": 0.075, "density": 210.0, "droop": 0.7, "clump": 30.0, "bump": 0.7, "grain": 7.0})
 	var bare := BEASTS.clay({"bump": 0.7, "grain": 7.0}, false)
 	# the body pivots at the hips so it can lean into a flight or a dive
 	var body := BEASTS._joint(root, Vector3(0, 1.12, 0))
-	BEASTS._c(body, "mo_torso", look)
+	BEASTS._c(body, "mo_torso", bare)
+	BEASTS._c(body, "mo_ruff", ruff)
 	var lg := BEASTS._clay_limbs(body, "mo_leg", Vector3(0.1, -0.02, 0), Vector3(0, -0.55, 0.02), bare)
-	var ar := BEASTS._clay_limbs(body, "mo_arm", Vector3(0.24, 0.7, 0), Vector3(0, -0.48, 0), hide, bare)
+	var ar := BEASTS._clay_limbs(body, "mo_arm", Vector3(0.24, 0.7, 0), Vector3(0, -0.48, 0), bare)
 	var head := BEASTS._joint(body, Vector3(0, 0.93, 0.08))
-	BEASTS._c(head, "mo_head", look)
+	BEASTS._c(head, "mo_head", bare)
+	BEASTS._c(head, "mo_crown", ruff)
 	var jaw := BEASTS._joint(head, Vector3(0, -0.075, 0.015))
 	BEASTS._c(jaw, "mo_jaw", bare)
 	var ey := BEASTS._eyeballs(head, "facet", Color(1.0, 0.06, 0.03), Color(0.3, 0.02, 0.02), Vector3(0.073, 0.018, 0.082), 0.05, 0.38, Vector3(1.05, 0.92, 0.7))

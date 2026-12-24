@@ -139,6 +139,11 @@ class Clay:
         self.steps.append(('rough', amp, freq, octaves, where, ridge, np.array(stretch, float)))
         return self
 
+    def relief(self, fn, amp):
+        """Raised where fn(points) is above 0, by up to `amp` metres (the rings on a horn)."""
+        self.steps.append(('relief', fn, amp))
+        return self
+
     def crease(self, c, axis, n, amp, r, sym=False, wob=0.6):
         """A patch of wrinkles round `c` (radius r), `n` of them to the metre along `axis`."""
         self.steps.append(('crease', v(*c), v(*axis) / np.linalg.norm(axis), n, amp, r, sym, wob))
@@ -214,6 +219,10 @@ class Clay:
                     if where is not None:
                         nz = nz * where(Q)
                     d[near] += amp * nz * (1 - smoothstep(amp * 2.5, amp * 4 + .02, np.abs(d[near])))
+            elif s[0] == 'relief':
+                near = np.abs(d) < .04
+                if near.any():
+                    d[near] -= s[2] * s[1](P[near])
             else:
                 _, c, ax, n, amp, r, sym, wob = s
                 Q = self._m(P, sym)
