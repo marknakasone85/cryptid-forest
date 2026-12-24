@@ -267,9 +267,19 @@ class Clay:
             V = V - u * np.clip(d / np.maximum(np.linalg.norm(g, axis=1), .3), -step * .6, step * .6)[:, None]
         V, T = _biggest(V, T)
         # a claw or a tooth whose clay was cut off by the box, or too thin for the grid, would float in the air
-        loose = [h for h in self.hard if np.min(np.linalg.norm(V - h[0], axis=1)) > h[2] * 2.5 + step * 2]
-        if loose:
-            print('   !! %d of %d spikes touch nothing, first at (%.3f, %.3f, %.3f)' % (len(loose), len(self.hard), *loose[0][0]), flush=True)
+        # (a barb may grow from another spike, as on the mothman's feelers)
+        def rooted(h):
+            deep = max(0., -float(self.field(h[0][None])[0]))   # (well inside the flesh is fine, if that flesh is there)
+            if np.min(np.linalg.norm(V - h[0], axis=1)) < h[2] * 2.5 + step * 2 + deep * 1.5:
+                return True
+            for g in self.hard:
+                if g is not h:
+                    u = g[1] - g[0]
+                    k = np.clip(np.dot(h[0] - g[0], u) / max(np.dot(u, u), 1e-9), 0, 1)
+                    if np.linalg.norm(g[0] + u * k - h[0]) < g[2] + h[2] + step * 2:
+                        return True
+            return False
+        self.loose = [h[0] for h in self.hard if not rooted(h)]
         W = np.ones(len(V))
         for shape, more, soft, sym in self.keeps:
             W = np.maximum(W, 1 + (more - 1) * (1 - smoothstep(0, soft, shape(self._m(V, sym)))))

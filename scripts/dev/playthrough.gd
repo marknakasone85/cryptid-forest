@@ -2842,7 +2842,13 @@ func _snipe(kind: String, dist: float, turn: float, part: String) -> Dictionary:
 			"beside":
 				return c.head_center() + side * (c.skull_mean + 0.08)
 			"shoulder":
-				# half a metre out from the head, but always well inside the body's rounded top, so the normal
+				# the shoulder itself: it stands with its weight on one leg, so that's not always as far from the head
+				var arms: Array = c.rig.get("arms", [])
+				if arms.size() == 2:
+					var a0: Vector3 = (arms[0] as Node3D).global_position
+					var a1: Vector3 = (arms[1] as Node3D).global_position
+					return (a0 if (a0 - a1).dot(side) > 0.0 else a1) + Vector3.DOWN * 0.05
+				# (no arms) half a metre out from the head, but always well inside the body's rounded top, so the normal
 				# spread (no aim help on Normal and Hard) can't make it a clean miss
 				var p0: Vector3 = c.head_center() + Vector3.DOWN * 0.15
 				var r := float(c.cfg["radius"])

@@ -224,7 +224,7 @@ func _fours() -> void:
 func _watching() -> void:
 	# (a noise from somewhere, and nothing else out there)
 	await pt._wait(1.5)
-	var loud := db_to_linear(game._crickets.volume_db)
+	var windy: float = game._wind.volume_db
 	var c: Creature = null
 	for go in range(6):
 		var fwd := Vector3(sin(go * 1.05), 0.0, cos(go * 1.05))
@@ -282,11 +282,13 @@ func _watching() -> void:
 	_check(c.slips > slips0, "look straight at it and it slips back behind the tree (%.1f s)" % took)
 	_check(me.hp >= hp0 and not me.downed, "being watched does you no harm")
 	# the quiet
-	for i in range(80):
+	for i in range(240):
 		_hunt(c)
 		await pt._wait(0.05)
-	var quiet := db_to_linear(game._crickets.volume_db)
-	_check(game.hush > 0.6 and quiet < maxf(loud, 0.01) * 0.6, "the crickets and the wind stop while it's near (hush %.2f)" % game.hush)
+		if i >= 80 and c._near_t > 3.6:
+			break
+	_check(game.hush > 0.6 and game._wind.volume_db < windy - 10.0 and game._crickets.volume_db < -45.0,
+		"the crickets and the wind stop while it's near (wind %.0f dB, then %.0f)" % [windy, game._wind.volume_db])
 	_check(c._near_t > 3.5 and Sfx.streams.has("mon_breath") and Sfx.streams.has("mon_click") and Sfx.streams.has("mon_sting"),
 		"and then you can hear it breathing")
 	# it comes when its time is up, exactly as before
@@ -301,7 +303,8 @@ func _watching() -> void:
 		me.revive()
 	me.hp = me.max_hp
 	await pt._wait(4.0)
-	_check(game.hush < 0.2, "with it gone the night comes back (hush %.2f)" % game.hush)
+	_check(game.hush < 0.2 and game._wind.volume_db > windy - 6.0 and game._crickets.volume_db > -45.0,
+		"with it gone the night comes back (wind %.0f dB, crickets %.0f)" % [game._wind.volume_db, game._crickets.volume_db])
 
 
 ## Keeps it stalking for the length of a check (its own clock is 6 to 13 s).

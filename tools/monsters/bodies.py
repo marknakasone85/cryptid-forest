@@ -206,7 +206,10 @@ def wendigo():
             if (i, sx) in ((1, 1), (4, -1)):
                 continue
             x, y = .021 + (.3 - z) * .2, -.075 + (.3 - z) * .17
-            h.spike((x * sx, y, z), (x * sx * 1.12, y - .036 * k, z + .008 * (1 if i % 2 else -1)), .0068, '#a99c74', '#3d2314', bend=(0, 0, -.004), sides=5)
+            root = y
+            while root < y + .045 and h.field(v(x * sx, root, z)[None])[0] > -.002:
+                root += .003   # long bared roots, up into the bone
+            h.spike((x * sx, root, z), (x * sx * 1.12, y - .036 * k, z + .008 * (1 if i % 2 else -1)), .0068, '#a99c74', '#3d2314', bend=(0, 0, -.004), sides=5)
     h.keep(ell((0, .0, .12), (.11, .1, .18)), 6, .05)
     h.gore(ell((0, -.075, .24), (.05, .035, .09)), .04, 1.0)
     out['wd_head'] = (h, (-.14, -.16, -.22), (.14, .17, .37), .0045, 2400)
@@ -1202,6 +1205,8 @@ JOBS = {}
 def _one(key):
     c, lo, hi, step, tris = JOBS[key]
     m = c.mesh(lo, hi, step, tris)
+    if c.loose:
+        print('   !! %s: %d of %d spikes touch nothing, the first at (%.3f, %.3f, %.3f)' % (key, len(c.loose), len(c.hard), *c.loose[0]), flush=True)
     save(os.path.join(sys.argv[1], key + '.bin'), m)
     return key, len(m[4])
 
