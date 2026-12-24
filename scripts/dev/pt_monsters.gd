@@ -28,6 +28,7 @@ func run(p) -> void:
 	await _solid()
 	await _heads()
 	await _fours()
+	await _flat_and_faces()
 	await _watching()
 	await pt._clear_creatures()
 	game.hour = h0
@@ -248,11 +249,14 @@ func _watching() -> void:
 	var worst := 0.0
 	var notes := "never got there"
 	var peeked := false
+	var darts := 0
 	for i in range(200):
 		_hunt(c)
 		await pt._wait(0.05)
 		if c._tree == Vector3.INF:
 			continue
+		if c.unstick_t > 0.0 and c._flat_dist(c.goal) < 2.0:
+			darts += 1
 		var gap := Vector2(c.global_position.x - c._tree.x, c.global_position.z - c._tree.z).length()
 		if gap < 1.6:
 			worst = maxf(worst, gap)
@@ -269,6 +273,7 @@ func _watching() -> void:
 					break
 	_check(hid, "it stands behind the tree, out of sight (%s)" % notes)
 	_check(peeked and c.peeks > 0, "it leans out to look at you when you're not looking (%d times)" % c.peeks)
+	_check(darts == 0, "and it doesn't dart out from behind it for nothing (%d)" % darts)
 	# look back at it
 	var slips0 := c.slips
 	var took := 0.0
@@ -318,3 +323,44 @@ func _hunt(c: Creature) -> void:
 		c._set_state(Creature.STALK, 60.0)
 	c.st = 0.0
 	c.state_len = 60.0
+
+
+## Killed at a run (or on all fours) they lie flat, not half sitting up or in the ground; and at a cabin window the
+## face is at the glass.
+func _flat_and_faces() -> void:
+	var odd: Array = []
+	for kind: String in ["wendigo", "bigfoot", "grafton", "dwarf"]:
+		var c: Creature = game.spawn_creature(kind, _at(9.0))
+		if c == null:
+			continue
+		await pt._wait(0.3)
+		c._set_state(Creature.CHASE, 9.0)
+		c.target_id = me.peer_id
+		await pt._wait(0.8)
+		c.motion.fours = 1.0 if kind == "wendigo" else 0.0
+		c.take_hit(99999.0, me.peer_id, false, Vector3.FORWARD)
+		await pt._wait(2.6)
+		var y: float = game.world.terrain.sample(c.global_position.x, c.global_position.z)
+		var head := (c.rig["head"] as Node3D).global_position
+		var hips := (c.rig["body"] as Node3D).to_global(c.motion._hip)
+		var hy: float = head.y - game.world.terrain.sample(head.x, head.z)
+		if hy > 0.95 or hy < -0.35 or hips.y - y > 0.8 or hips.y - y < -0.3:
+			odd.append("%s: head %.2f m, hips %.2f m over the ground" % [kind, hy, hips.y - y])
+		game.remove_creature(c.cid)
+	_check(odd.is_empty(), "killed at a run, they lie flat on the ground %s" % str(odd))
+	var off: Array = []
+	for kind: String in ["wendigo", "bigfoot", "grey", "dwarf"]:
+		var c: Creature = game.spawn_creature(kind, _at(9.0))
+		if c == null:
+			continue
+		c.frozen = true
+		c.pose = Creature.POSE_PEEK
+		c.peek_head_y = c.global_position.y + 1.45
+		for i in range(30):
+			await pt._wait(0.1)
+			c.pose = Creature.POSE_PEEK
+		var gap: float = (c.rig["head"] as Node3D).global_position.y - c.peek_head_y
+		if absf(gap) > 0.22:
+			off.append("%s %.2f m" % [kind, gap])
+		game.remove_creature(c.cid)
+	_check(off.is_empty(), "looking in at a window, its face is at the glass %s" % str(off))
