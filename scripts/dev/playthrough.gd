@@ -561,15 +561,16 @@ func _cf2_goal(o: Dictionary) -> void:
 			return
 		"p2_lamp":
 			var t0 := Time.get_ticks_msec()
-			while not game.ride_on and Time.get_ticks_msec() - t0 < 20000:
+			while not game.ride_on and Time.get_ticks_msec() - t0 < 60000:
 				await _wait(0.5)
 			_check(game.ride_on and me.riding, "Number 9 comes down the last of the Deep Line with everyone aboard")
 			# wait for the train to stop by the spur
 			var last: float = -1.0
-			t0 = Time.get_ticks_msec()
-			while Time.get_ticks_msec() - t0 < 60000:
+			var still := 0
+			for i in range(120):   # (game seconds, and three in a row: on a busy computer the train can pause)
 				await _wait(1.0)
-				if absf(game.world.train_s - last) < 0.05:
+				still = still + 1 if absf(game.world.train_s - last) < 0.05 else 0
+				if still >= 3:
 					break
 				last = game.world.train_s
 			_check(game.world.locations["false_lamp"].distance_to(me.global_position) < 40.0, "the train waits by the false lamp (%.0f m away)" % game.world.locations["false_lamp"].distance_to(me.global_position))

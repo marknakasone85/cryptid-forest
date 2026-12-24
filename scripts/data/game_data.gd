@@ -6,8 +6,8 @@ extends RefCounted
 const MAX_PLAYERS := 8
 const GAME_VERSION := "0.16.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "Everything looks real now, and it is scarier. You hold your guns in your hands, and they pump, load and throw out the empties. New monsters, new woods, log cabins and a new town. And if something catches you, you see exactly how it ends: E skips it. Is a friend caught? Shoot the monster and it lets go! Too gory? Turn off Blood in Settings."
-const WHATS_NEW_2 := "Everything looks real now, and it is scarier. You hold your guns in your hands, and they pump, load and throw out the empties. New monsters, new woods and real buildings in Cinder Gap. And if something catches you, you see exactly how it ends: E skips it. Is a friend caught? Shoot the monster and it lets go! Too gory? Turn off Blood in Settings."
+const WHATS_NEW := "New: it all looks real now, and it is scarier. Guns in your hands, new monsters, woods and log cabins. If something catches you, you see how it ends (E skips it; untick Blood in Settings for no gore)."
+const WHATS_NEW_2 := "New: it all looks real now, and it is scarier. Guns in your hands, new monsters, a real Cinder Gap. If something catches you, you see how it ends (E skips it; untick Blood in Settings for no gore)."
 
 # Collision layers (bit values).
 const L_WORLD := 1

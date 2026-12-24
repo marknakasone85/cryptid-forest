@@ -3447,6 +3447,10 @@ func _debug_spawns() -> void:
 		var ds: Node = load("res://scripts/dev/death_shots.gd").new()
 		ds.set("game", self)
 		add_child(ds)
+	if Settings.has_arg("death-reel"):   # --death-reel: every monster's way of killing you, one after the other
+		var dr: Node = load("res://scripts/dev/death_reel.gd").new()
+		dr.set("game", self)
+		add_child(dr)
 	if Settings.has_arg("no-hud"):   # screenshots: the picture only, no words on screen
 		hud.visible = false
 	for act: Array in [["fire-at", "fire"], ["reload-at", "reload"], ["aim-at", "aim_toggle"]]:   # screenshots: press these S seconds in
