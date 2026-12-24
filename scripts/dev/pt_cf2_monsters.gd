@@ -354,6 +354,18 @@ func _ready_gun(gun: String) -> void:
 
 ## One scoped rifle shot into the downed Snallygaster's eye (it lies facing you).
 func _head_shot(c) -> void:
+	# it falls where it falls: with a tree or a rise in the way, step round to a side you can see its eye from
+	var eye_at: Vector3 = c.head_center()
+	var seen: bool = game.line_of_sight(me.eye_pos(), eye_at)
+	if not seen:
+		var off: Vector3 = me.global_position - c.global_position
+		off.y = 0.0
+		for k in range(1, 12):
+			var p: Vector3 = _ground(c.global_position + off.rotated(Vector3.UP, TAU * k / 12.0).limit_length(12.0))
+			if game.line_of_sight(p + Vector3.UP * 1.6, c.global_position + Vector3.UP * (eye_at.y - c.global_position.y)):
+				await pt._walk_to(p)
+				break
+		print("PT   something stood between the robot and its eye: it stepped round (%s now)" % ("clear" if game.line_of_sight(me.eye_pos(), c.head_center()) else "still blocked"))
 	var to: Vector3 = me.global_position - c.global_position
 	c.yaw = atan2(to.x, to.z)
 	c.rotation.y = c.yaw
