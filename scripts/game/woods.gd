@@ -59,11 +59,12 @@ static func leaf_mat(base_h: float = 0.0, tint_wood: bool = false, gloss: float 
 		sh.code = """
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords;
-uniform sampler2D leaves : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D leaves : source_color, filter_linear_mipmap, repeat_disable;
 uniform float base_h = 0.0;
 uniform float tint_wood = 0.0;
 uniform float gloss = 0.0;
 uniform float grey = 0.3;      // takes the edge off the brightest colours
+uniform float near_clear = 1.4;
 varying vec3 puff;
 varying float wood;
 """ + WIND + """
@@ -78,6 +79,8 @@ void fragment() {
 	// far off, the small copies of the picture lose their thin parts: give them some back
 	float lod = textureQueryLod(leaves, UV).x;
 	ALPHA = t.a * (1.0 + max(lod, 0.0) * 0.28);
+	// right in front of your eyes they thin out, so you can see out of the thicket you're hiding in
+	ALPHA *= mix(0.3, 1.0, smoothstep(0.5, near_clear, length(VERTEX)));
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
 	vec3 soft = mix(COLOR.rgb, vec3(dot(COLOR.rgb, vec3(0.35, 0.55, 0.1))), grey);
 	vec3 tint = mix(soft, vec3(0.23, 0.2, 0.18), wood * (1.0 - tint_wood));
@@ -535,7 +538,9 @@ static func bush(far: bool) -> Mesh:
 		var base := Vector3(cos(a), 0, sin(a)) * r.randf_range(0.0, 0.35) + Vector3(0, -0.72, 0)
 		var side := Vector3(-sin(a), r.randf_range(-0.35, 0.35), cos(a)).normalized()
 		_card(st, [base, base + d * ln * 0.55, base + d * ln + Vector3.DOWN * 0.1], side, ln * 0.95, 0.0 if far else 0.12, LAUREL, norm, 0.38, 1.0, 0.8)
-	var m := _finish(st, leaf_mat(0.0, false, 0.8))
+	var mat := leaf_mat(0.0, false, 0.8)
+	mat.set_shader_parameter("near_clear", 1.3)
+	var m := _finish(st, mat)
 	_c[key] = m
 	return m
 
@@ -609,6 +614,37 @@ static func rock(variant: int, small: bool = false) -> Mesh:
 	m.surface_set_material(0, rock_mat())
 	_c[key] = m
 	return m
+
+
+## A broken lump of coal: a box with its corners knocked about, every face flat and sharp.
+static func lump() -> Mesh:
+	if _c.has("lump"):
+		return _c["lump"]
+	var r := RandomNumberGenerator.new()
+	r.seed = 9560
+	var q: Array[Vector3] = []
+	for i in range(8):
+		q.append(Vector3(1.0 if i & 1 else -1.0, 1.0 if i & 2 else -1.0, 1.0 if i & 4 else -1.0) * Vector3(r.randf_range(0.5, 1.0), r.randf_range(0.5, 1.0), r.randf_range(0.5, 1.0)))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for f: Array in [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]:
+		for t: Array in [[f[0], f[1], f[2]], [f[0], f[2], f[3]]]:
+			var a: Vector3 = q[t[0]]
+			var b: Vector3 = q[t[1]]
+			var c: Vector3 = q[t[2]]
+			var n := (c - a).cross(b - a).normalized()
+			if n.dot(a + b + c) < 0.0:      # (clockwise seen from outside)
+				n = -n
+				var h := b
+				b = c
+				c = h
+			for v: Vector3 in [a, b, c]:
+				st.set_normal(n)
+				st.set_uv(Vector2(v.x + v.y, v.z + v.y) * 0.4)
+				st.add_vertex(v)
+	st.generate_tangents()
+	_c["lump"] = st.commit()
+	return _c["lump"]
 
 
 ## A fallen log, one metre in radius and one long, along Y (an instance is scaled to its size).

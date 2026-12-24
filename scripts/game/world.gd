@@ -755,8 +755,8 @@ func _ground() -> void:
 		# gorge's walls, the sinkholes, the ridges), and burn scars round the dead town and the mine
 		mat.set_shader_parameter("grass_a", Color(0.17, 0.16, 0.09))
 		mat.set_shader_parameter("grass_b", Color(0.25, 0.21, 0.12))
-		mat.set_shader_parameter("litter", Color(0.27, 0.28, 0.28))
-		mat.set_shader_parameter("earth", Color(0.27, 0.26, 0.25))
+		mat.set_shader_parameter("litter", Color(0.293, 0.304, 0.304))
+		mat.set_shader_parameter("earth", Color(0.293, 0.283, 0.272))
 		mat.set_shader_parameter("gravel", Color(0.235, 0.24, 0.25))      # cinders on the roads
 		mat.set_shader_parameter("rock", Color(0.5, 0.49, 0.45))
 		var ct: Vector3 = locations.get("company_town", Vector3.ZERO)
@@ -1820,9 +1820,9 @@ func _forest() -> void:
 		var list: Array = chunks[key]
 		if list.is_empty():
 			continue
-		bush_mmis[key] = [_batch(list, WOODS.bush(Settings.quality < 1), false, 0.0, 70.0 if Settings.quality >= 1 else 140.0)]
+		bush_mmis[key] = [_batch(list, WOODS.bush(Settings.quality < 1), false, 0.0, 85.0 if Settings.quality >= 1 else 140.0)]      # (a CHUNK's corner on a hillside is 80 m from its middle)
 		if Settings.quality >= 1:
-			(bush_mmis[key] as Array).append(_batch(list, WOODS.bush(true), false, 70.0, 150.0))
+			(bush_mmis[key] as Array).append(_batch(list, WOODS.bush(true), false, 85.0, 150.0))
 
 
 var _lots := {}      # what to plant: "kind|cell" -> [[transform, colour], ...]

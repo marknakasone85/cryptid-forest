@@ -20,6 +20,11 @@ const SHOTS := {
 	"valley": ["hollow", ["beacon_0", -7, -9], "town", 15.0, false, 7.0, 3.0],
 	"town": ["hollow", "store_street", "gunshop_front", 14.0, false, 0.0, 1.65],
 	"town_night": ["hollow", "gunshop_street", "store_front", 22.0, true, 0.0, 1.65],
+	"in_bush": ["hollow", "bush", 0.0, 13.0, false, 0.0, 1.1],
+	"by_bush": ["hollow", ["bush", 0, 5], "bush", 13.0, false, 0.0, 1.65],
+	"by_bush_far": ["hollow", ["bush", 0, 22], "bush", 13.0, false, 0.0, 3.0],
+	"in_bush_up": ["hollow", "bush", 140.0, 13.0, false, 0.0, 1.65],
+	"in_bush_night": ["hollow", "bush", 0.0, 22.5, true, 0.0, 1.1],
 	"town_high": ["hollow", ["town", 6, 30], "town_fire", 10.0, false, 3.0, 9.0],
 	"cabin": ["hollow", ["cabin_1", 9, 11], "cabin_1", 16.0, false, 3.0, 1.65],
 	"cabin_night": ["hollow", ["cabin_1", 7, 9], "cabin_1", 22.5, true, 2.0, 1.65],
@@ -85,6 +90,12 @@ func _run() -> void:
 		_dump(Settings.arg("dump"))
 		get_tree().quit()
 		return
+	if not world.bush_cells.is_empty():
+		var c := 0      # the biggest thicket, from the inside
+		for i in range(world.bush_cells.size()):
+			if float(world.bush_cells[i]["r"]) > float(world.bush_cells[c]["r"]):
+				c = i
+		world.locations["bush"] = world.bush_cells[c]["pos"]
 	if Settings.has_arg("list"):
 		for k in world.locations:
 			print("LOC ", k, " ", world.locations[k])
@@ -96,6 +107,50 @@ func _run() -> void:
 			continue
 		await _shot(n, s, rid)
 	get_tree().quit()
+
+
+## Milliseconds a frame, from frames drawn without showing them, so the screen's own pace doesn't count. The
+## best of a few batches is used, so other work on the computer counts less.
+func _time() -> float:
+	RenderingServer.force_sync()
+	var t0 := Time.get_ticks_usec()
+	for i in range(10):
+		RenderingServer.force_draw(false, 0.016)
+	return (Time.get_ticks_usec() - t0) / 10000.0
+
+
+## Leave a part of the world out (or put it back), to find what costs the time.
+func _without(what: String, out: bool) -> void:
+	match what:
+		"plants", "shadows", "near", "far":
+			for c in world.get_children():
+				if c is MultiMeshInstance3D:
+					if what == "shadows":
+						if out:
+							c.set_meta("cast", c.cast_shadow)
+						c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if out else c.get_meta("cast")
+					elif what == "plants" or (what == "far") == (c.visibility_range_begin > 0.0):
+						c.visible = not out
+		"grass":
+			if world.grass:
+				world.grass.visible = not out
+		"ground":
+			var plain := StandardMaterial3D.new()
+			plain.albedo_color = Color(0.2, 0.17, 0.13)
+			for c: MeshInstance3D in world.find_children("*", "MeshInstance3D", true, false):
+				if out:
+					var m: Material = c.material_override if c.material_override else (c.mesh.surface_get_material(0) if c.mesh and c.mesh.get_surface_count() > 0 else null)
+					if m is ShaderMaterial and m.get_shader_parameter("litter_c") != null:
+						c.set_meta("mat", c.material_override)
+						c.material_override = plain
+				elif c.has_meta("mat"):
+					c.material_override = c.get_meta("mat")
+					c.remove_meta("mat")
+		"buildings":
+			for c in world.find_children("Look", "MeshInstance3D", true, false):
+				c.visible = not out
+		"half":
+			sub.size = Vector2i(800, 450) if out else Vector2i(1600, 900)
 
 
 func _at(w) -> Vector3:
@@ -128,10 +183,22 @@ func _shot(n: String, s: Array, rid: RID) -> void:
 		world.grass.update_around(at, 400)
 	for i in range(40):
 		await get_tree().process_frame
-	var t0 := Time.get_ticks_usec()
-	for i in range(60):
+	var ms := 1e9
+	var parts := Settings.arg("costs", "").split(",", false)      # --costs=plants,ground: what each part costs
+	var without := {}
+	for batch in range(8):
 		await get_tree().process_frame
-	var ms := (Time.get_ticks_usec() - t0) / 60000.0      # (only worth comparing with another run made right after)
+		ms = minf(ms, _time())
+		for w in parts:
+			_without(w, true)
+			await get_tree().process_frame
+			without[w] = minf(without.get(w, 1e9), _time())
+			_without(w, false)
+	var costs := ""
+	for w in parts:
+		costs += "  %s %.1f" % [w, ms - float(without[w])]
+	if costs:
+		print("COST %s:%s" % [n, costs])
 	var img := sub.get_texture().get_image()
 	img.save_png(Settings.arg("out").path_join(n + ".png"))
 	var vis := RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE
