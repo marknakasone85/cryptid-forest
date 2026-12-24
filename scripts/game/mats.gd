@@ -96,28 +96,254 @@ static func glass() -> StandardMaterial3D:
 	return m
 
 
-## Plank / log texture, applied triplanar so any box looks like a timber wall.
+static func _pic(name: String) -> Texture2D:
+	return load("res://art/woods/%s.webp" % name)
+
+
+# How bright each picture in art/woods/ is on average (linear), so that a tint gives the colour it says.
+const PIC_MEAN := {"boards": 0.255, "shingles": 0.134, "rock": 0.186, "soil": 0.1, "masonry": 0.058, "bark_oak": 0.096, "bark_pine": 0.11}
+
+
+## Old wood goes grey: a tint a few winters later.
+static func weathered(c: Color, k: float = 0.3) -> Color:
+	var l := c.r * 0.35 + c.g * 0.5 + c.b * 0.15
+	return Color(lerpf(c.r, l * 1.12, k), lerpf(c.g, l * 1.08, k), lerpf(c.b, l * 1.02, k))
+
+
+static func _over(c: Color, mean: float) -> Color:
+	var l := c.srgb_to_linear()
+	return Color(l.r / mean, l.g / mean, l.b / mean).linear_to_srgb()
+
+
+## Weathered boards, laid on from three sides so any shape can wear them. Boxes and poles made with box(),
+## cyl() or a Props.Batch get boards that run along their length instead (see timber()).
 static func wood(tint: Color = Color(0.36, 0.24, 0.15)) -> StandardMaterial3D:
 	var key := "wood%s" % tint.to_html()
 	if _cache.has(key):
 		return _cache[key]
-	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
-	for y in range(64):
-		var plank := y % 16
-		for x in range(64):
-			var n := randf() * 0.12 + 0.06 * sin(float(x) * 0.35 + float(y / 16) * 2.0)
-			var v := 0.85 + n
-			if plank < 1 or plank > 14:
-				v = 0.35
-			img.set_pixel(x, y, Color(tint.r * v, tint.g * v, tint.b * v))
-	var tex := ImageTexture.create_from_image(img)
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = tex
-	m.uv1_triplanar = true
-	m.uv1_scale = Vector3(0.6, 0.6, 0.6)
-	m.roughness = 0.95
+	var m := clad("boards", weathered(tint), 0.5)
+	m.set_meta("wood", tint)
 	_cache[key] = m
 	return m
+
+
+## A picture from art/woods/ laid on from three sides (no texture positions needed), `scale` times a metre.
+static func clad(pic: String, tint: Color, scale: float, rough: float = 0.92, bump: float = 0.8, world: bool = false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _pic(pic + "_c")
+	m.albedo_color = _over(tint, PIC_MEAN[pic])
+	m.normal_enabled = Settings.quality >= 1 and bump > 0.0
+	m.normal_texture = _pic(pic + "_n")
+	m.normal_scale = bump
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = world
+	m.uv1_scale = Vector3(scale, scale, scale)
+	m.roughness = rough
+	m.metallic_specular = 0.3
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if bump > 0.0:
+		_bumpy.append(m)
+	return m
+
+
+static var _bumpy: Array[StandardMaterial3D] = []      # materials whose bumps Low quality leaves out
+
+
+## The quality setting may have changed since these were made (they're kept from one game to the next).
+static func set_detail(on: bool) -> void:
+	for m in _bumpy:
+		m.normal_enabled = on
+
+
+## The same wood for meshes that carry their own texture positions (plank(), pole(), slab()).
+static func timber(m: Material) -> Material:
+	return surf("boards", weathered(m.get_meta("wood")), 0.92) if m and m.has_meta("wood") else m
+
+
+## One of the pictures in art/woods/ in a given colour, for meshes with their own texture positions. The
+## vertex colour shades it.
+static func surf(pic: String, tint: Color, rough: float = 0.92, metal: float = 0.0) -> ShaderMaterial:
+	var key := "surf%s%s%.2f%.2f" % [pic, tint.to_html(), rough, metal]
+	if _cache.has(key):
+		return _cache[key]
+	if not _cache.has("surf_sh"):
+		var sh := Shader.new()
+		sh.code = """
+shader_type spatial;
+uniform sampler2D col : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D nrm : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 tint;
+uniform float rough = 0.92;
+uniform float metal = 0.0;
+void fragment() {
+	vec3 c = texture(col, UV).rgb;
+	vec3 n = texture(nrm, UV).rgb;
+	ALBEDO = c * tint * COLOR.rgb;
+	NORMAL_MAP = vec3(n.rg, 1.0);
+	NORMAL_MAP_DEPTH = 1.1;
+	AO = n.b;
+	AO_LIGHT_AFFECT = 0.4;
+	ROUGHNESS = rough;
+	METALLIC = metal;
+	SPECULAR = 0.3;
+}
+"""
+		_cache["surf_sh"] = sh
+	var m := ShaderMaterial.new()
+	m.shader = _cache["surf_sh"]
+	m.set_shader_parameter("col", _pic(pic + "_c"))
+	m.set_shader_parameter("nrm", _pic(pic + "_n"))
+	var l := tint.srgb_to_linear()
+	var mean: float = PIC_MEAN[pic]
+	m.set_shader_parameter("tint", Vector3(l.r, l.g, l.b) / mean)
+	m.set_shader_parameter("rough", rough)
+	m.set_shader_parameter("metal", metal)
+	_cache[key] = m
+	return m
+
+
+static var in_world := false      # while the world is being built (not for creatures: shots at them test their boxes)
+
+const BOARD := 0.2                # a board in the picture is 20 cm wide; the picture is 2 m across
+
+
+## A box of wood as mesh arrays: the grain runs along its longest side (or axis `grain`), a narrow piece shows
+## a single board, and `key` picks which. `at`: texture positions run on from piece to piece (walls), from there.
+static func plank(size: Vector3, key: int = 0, grain: int = -1, shade: Color = Color.WHITE, at: Variant = null, tile: float = 2.0) -> Array:
+	var g := grain
+	if g < 0:
+		g = size.max_axis_index()
+	var vs := PackedVector3Array()
+	var ns := PackedVector3Array()
+	var ts := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var cs := PackedColorArray()
+	var idx := PackedInt32Array()
+	var h := size * 0.5
+	var pick := absi(hash(key))
+	for face in range(6):
+		var ax := face / 2
+		var sn := 1.0 if face % 2 == 0 else -1.0
+		var n := Vector3.ZERO
+		n[ax] = sn
+		var ua := g      # the axis the grain follows on this face
+		var end := g == ax
+		if end:
+			ua = (ax + 1) % 3 if size[(ax + 1) % 3] > size[(ax + 2) % 3] else (ax + 2) % 3
+		var va := 3 - ax - ua
+		var uu := Vector3.ZERO
+		uu[ua] = 1.0
+		var vv := Vector3.ZERO
+		vv[va] = 1.0
+		var hand := -1.0 if n.cross(uu).dot(vv) > 0.0 else 1.0
+		var wide := size[va]
+		var row := float((pick / (face + 1)) % 10)
+		var u0 := float((pick / 11) % 97) / 97.0
+		var c := cs.size()
+		var col := shade if not end else Color(shade.r * 0.62, shade.g * 0.6, shade.b * 0.58)
+		for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			var p := n * h[ax] + uu * q.x * h[ua] + vv * q.y * h[va]
+			vs.append(p)
+			ns.append(n)
+			ts.append_array([uu.x, uu.y, uu.z, hand])
+			cs.append(col)
+			if at != null:
+				uvs.append(Vector2(p[ua] + (at as Vector3)[ua], -(p[va] + (at as Vector3)[va])) / tile)
+			elif wide <= BOARD * 1.05:
+				uvs.append(Vector2(p[ua] / tile + u0, (row + 0.5) / 10.0 + q.y * minf(wide * 0.25, 0.042)))
+			else:
+				uvs.append(Vector2(p[ua] / tile + u0, row / 10.0 + (q.y + 1.0) * wide * 0.5 / tile))
+		if n.dot((vs[c + 1] - vs[c]).cross(vs[c + 2] - vs[c])) > 0.0:
+			idx.append_array([c, c + 2, c + 1, c, c + 3, c + 2])
+		else:
+			idx.append_array([c, c + 1, c + 2, c, c + 2, c + 3])
+	return _arrays(vs, ns, ts, uvs, cs, idx)
+
+
+## A pole, log, barrel or cone of wood as mesh arrays, along Y, the grain along it: staves when it's thick. A `round_log`
+## shows long, unbroken grain and has open ends.
+static func pole(r_top: float, r_bot: float, h: float, seg: int = 10, key: int = 0, shade: Color = Color.WHITE, round_log: bool = false) -> Array:
+	var vs := PackedVector3Array()
+	var ns := PackedVector3Array()
+	var ts := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var cs := PackedColorArray()
+	var idx := PackedInt32Array()
+	var pick := absi(hash(key))
+	var row := float(pick % 10)
+	var u0 := float((pick / 11) % 97) / 97.0
+	var r := maxf(r_top, r_bot)
+	var staves := maxi(1, int(round(TAU * r / BOARD)))
+	var one := round_log or r < 0.07
+	var slope := (r_bot - r_top) / maxf(h, 0.001)
+	for i in range(seg + 1):
+		var a := TAU * i / seg
+		var d := Vector3(cos(a), 0, sin(a))
+		var v := 0.0
+		if one:      # to and fro inside one board, so no gap shows
+			v = (row + 0.08 + 0.84 * absf(fposmod(4.0 * i / seg, 2.0) - 1.0)) / 10.0
+		else:
+			v = (row + float(staves) * i / seg) / 10.0
+		for e: float in [1.0, -1.0]:
+			vs.append(d * (r_top if e > 0.0 else r_bot) + Vector3(0, e * h * 0.5, 0))
+			ns.append((d + Vector3(0, slope, 0)).normalized())
+			ts.append_array([0.0, 1.0, 0.0, 1.0])
+			uvs.append(Vector2(e * h * (0.11 if round_log else 0.25) + u0, v))
+			cs.append(shade)
+		if i < seg:
+			var c := i * 2
+			idx.append_array([c, c + 1, c + 2, c + 2, c + 1, c + 3])
+	for e: float in [1.0, -1.0]:
+		var rr := r_top if e > 0.0 else r_bot
+		if rr < 0.004 or round_log:
+			continue
+		var c := vs.size()
+		var n := Vector3(0, e, 0)
+		var col := Color(shade.r * 0.8, shade.g * 0.74, shade.b * 0.68) if rr < 0.25 else shade
+		for i in range(seg):
+			var a := TAU * i / seg
+			var p := Vector3(cos(a) * rr, e * h * 0.5, sin(a) * rr)
+			vs.append(p)
+			ns.append(n)
+			ts.append_array([1.0, 0.0, 0.0, 1.0])
+			uvs.append(Vector2(p.x * 0.5 + u0, (row + 0.5) / 10.0 + (p.z * 0.5 if rr > 0.12 else p.z * 0.35)))
+			cs.append(col)
+		for i in range(1, seg - 1):
+			if e > 0.0:
+				idx.append_array([c, c + i, c + i + 1])
+			else:
+				idx.append_array([c, c + i + 1, c + i])
+	return _arrays(vs, ns, ts, uvs, cs, idx)
+
+
+static func _arrays(vs: PackedVector3Array, ns: PackedVector3Array, ts: PackedFloat32Array, uvs: PackedVector2Array, cs: PackedColorArray, idx: PackedInt32Array) -> Array:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = vs
+	a[Mesh.ARRAY_NORMAL] = ns
+	a[Mesh.ARRAY_TANGENT] = ts
+	a[Mesh.ARRAY_TEX_UV] = uvs
+	a[Mesh.ARRAY_COLOR] = cs
+	a[Mesh.ARRAY_INDEX] = idx
+	return a
+
+
+static func _piece(parent: Node, arr: Array, mat: Material, pos: Vector3, rot: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mi.mesh = am
+	mi.material_override = timber(mat)
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+
+## Each piece of timber is a little lighter or darker than the next.
+static func board_shade(key: int) -> Color:
+	var k := 0.84 + float(absi(hash(key + 7)) % 100) * 0.0032
+	return Color(k, k, k)
 
 
 static func radial_texture() -> Texture2D:
@@ -154,6 +380,9 @@ static func particle_mat(additive: bool) -> StandardMaterial3D:
 
 
 static func box(parent: Node, size: Vector3, pos: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	if in_world and mat and mat.has_meta("wood"):
+		var key := hash(pos)
+		return _piece(parent, plank(size, key, -1, board_shade(key)), mat, pos, rot)
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
@@ -166,6 +395,9 @@ static func box(parent: Node, size: Vector3, pos: Vector3, mat: Material, rot: V
 
 
 static func cyl(parent: Node, r_top: float, r_bot: float, h: float, pos: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO, seg: int = 10) -> MeshInstance3D:
+	if in_world and mat and mat.has_meta("wood"):
+		var key := hash(pos)
+		return _piece(parent, pole(r_top, r_bot, h, seg, key, board_shade(key)), mat, pos, rot)
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
 	cm.top_radius = r_top

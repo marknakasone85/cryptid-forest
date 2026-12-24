@@ -362,12 +362,23 @@ func build_mesh() -> ArrayMesh:
 			var z := -half + j * RES
 			verts[idx] = Vector3(x, heights[idx], z)
 			uvs[idx] = Vector2(x, z) * 0.25
-			cols[idx] = Color(maxf(road_mask(x, z), rail_mask(x, z)), 0.0, 0.0)
+			var rail := rail_mask(x, z)
+			cols[idx] = Color(maxf(road_mask(x, z), rail), rail, 0.0)      # roads and rails, the rails alone, trodden ground
 			var hl := heights[j * n + maxi(i - 1, 0)]
 			var hr := heights[j * n + mini(i + 1, n - 1)]
 			var hd := heights[maxi(j - 1, 0) * n + i]
 			var hu := heights[mini(j + 1, n - 1) * n + i]
 			norms[idx] = Vector3(hl - hr, 2.0 * RES, hd - hu).normalized()
+	# bare, trodden earth round the places people use
+	for pd: Array in pads:
+		var c: Vector2 = pd[0]
+		var r: float = pd[1]
+		for j in range(maxi(0, ceili((c.y - r + half) / RES)), mini(n - 1, floori((c.y + r + half) / RES)) + 1):
+			for i in range(maxi(0, ceili((c.x - r + half) / RES)), mini(n - 1, floori((c.x + r + half) / RES)) + 1):
+				var worn := 1.0 - smoothstep(0.35, 1.0, Vector2(-half + i * RES, -half + j * RES).distance_to(c) / r)
+				var cc := cols[j * n + i]
+				cc.b = maxf(cc.b, worn)
+				cols[j * n + i] = cc
 	var idxs := PackedInt32Array()
 	idxs.resize((n - 1) * (n - 1) * 6)
 	var k := 0
@@ -396,18 +407,68 @@ func build_mesh() -> ArrayMesh:
 	return mesh
 
 
+const PATCH := 35      # squares along one side of a piece
+
+## The same ground cut into pieces to draw, so that only the pieces in view (or near a lamp that casts
+## shadows) are drawn. Walking and shots still use the whole mesh.
+static func patches(whole: ArrayMesh) -> Array:
+	var arr := whole.surface_get_arrays(0)
+	var side := int(round(sqrt(float((arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()))))
+	var out: Array = []
+	var idx := {}      # one list of triangles for each size of piece
+	for j0 in range(0, side - 1, PATCH):
+		for i0 in range(0, side - 1, PATCH):
+			var w := mini(PATCH, side - 1 - i0) + 1
+			var d := mini(PATCH, side - 1 - j0) + 1
+			var vs := PackedVector3Array()
+			var ns := PackedVector3Array()
+			var cs := PackedColorArray()
+			for j in range(j0, j0 + d):
+				var at := j * side + i0
+				vs.append_array((arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).slice(at, at + w))
+				ns.append_array((arr[Mesh.ARRAY_NORMAL] as PackedVector3Array).slice(at, at + w))
+				cs.append_array((arr[Mesh.ARRAY_COLOR] as PackedColorArray).slice(at, at + w))
+			var key := Vector2i(w, d)
+			if not idx.has(key):
+				var list := PackedInt32Array()
+				for j in range(d - 1):
+					for i in range(w - 1):
+						var a := j * w + i
+						list.append_array([a, a + 1, a + w, a + 1, a + w + 1, a + w])
+				idx[key] = list
+			var pa := []
+			pa.resize(Mesh.ARRAY_MAX)
+			pa[Mesh.ARRAY_VERTEX] = vs
+			pa[Mesh.ARRAY_NORMAL] = ns
+			pa[Mesh.ARRAY_COLOR] = cs
+			pa[Mesh.ARRAY_INDEX] = idx[key]
+			var m := ArrayMesh.new()
+			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, pa)
+			out.append(m)
+	return out
+
+
+## The forest floor: fallen leaves, with moss and thin grass, bare earth, gravel, mud by the river and rock on
+## the steep parts, each from its own picture (art/woods/). Every picture is laid down twice, turned and at
+## another size, so its repeats don't show. The colours above still set the valley's overall tone.
 static func ground_shader() -> Shader:
 	var s := Shader.new()
-	s.code = """
+	s.code = ("#define FINE\n" if Settings.quality >= 1 else "") + """
 shader_type spatial;
-render_mode cull_disabled;
-uniform vec3 grass_a : source_color = vec3(0.11, 0.14, 0.06);
-uniform vec3 grass_b : source_color = vec3(0.19, 0.17, 0.08);
-uniform vec3 litter : source_color = vec3(0.22, 0.13, 0.06);
-uniform vec3 rock : source_color = vec3(0.27, 0.26, 0.24);
-uniform vec3 gravel : source_color = vec3(0.3, 0.27, 0.22);
-uniform vec3 mud : source_color = vec3(0.1, 0.08, 0.06);
+uniform vec3 grass_a : source_color = vec3(0.13, 0.15, 0.065);
+uniform vec3 grass_b : source_color = vec3(0.2, 0.18, 0.085);
+uniform vec3 litter : source_color = vec3(0.25, 0.27, 0.285);   // (a tint: the leaves have their own colours)
+uniform vec3 earth : source_color = vec3(0.24, 0.225, 0.22);
+uniform vec3 rock : source_color = vec3(0.29, 0.28, 0.26);
+uniform vec3 gravel : source_color = vec3(0.285, 0.28, 0.275);   // (a tint, like litter and earth)
+uniform vec3 mud : source_color = vec3(0.13, 0.1, 0.075);
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
+uniform sampler2D litter_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D litter_n : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil_n : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_n : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float wet = 0.0;   // rain: darker soil with a sheen, and puddles standing in the flat spots
 uniform vec4 ash1 = vec4(0.0, 0.0, 0.0, 0.0);   // Cinder Gap's burn scars: x, z, radius (0 = none)
 uniform vec4 ash2 = vec4(0.0, 0.0, 0.0, 0.0);
@@ -418,39 +479,130 @@ void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
+// how a picture's bumps tip the ground's normal (x, z); its third colour is how sheltered each spot is
+vec2 tip(vec3 n) { return vec2(n.r - 0.5, 0.5 - n.g) * 2.0; }
 void fragment() {
-	float n1 = texture(detail, wpos.xz * 0.021).r;
-	float n2 = texture(detail, wpos.xz * 0.19).r;
-	float n3 = texture(detail, wpos.xz * 0.9).r;
+	vec2 p = wpos.xz;
+	mat2 turn = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+	float n0 = texture(detail, p * 0.0043).r;
+	float n1 = texture(detail, p * 0.021).r;
+	float n2 = texture(detail, p * 0.11).r;
+	float n3 = texture(detail, p * 0.9).r;
 	float slope = 1.0 - wnorm.y;
-	vec3 col = mix(grass_a, grass_b, n1);
-	col = mix(col, litter, smoothstep(0.45, 0.7, n2) * 0.75);
-	col = mix(col, rock, smoothstep(0.22, 0.4, slope + (n1 - 0.5) * 0.2));
-	col = mix(col, mud, 1.0 - smoothstep(0.25, 1.6, wpos.y));
-	col = mix(col, gravel * (0.8 + 0.4 * n3), COLOR.r);
+	// --- fallen leaves
+	vec2 ua = p * 0.58;
+	vec3 lc = texture(litter_c, ua).rgb;
+	vec3 ln = texture(litter_n, ua).rgb;
+	vec2 bump = tip(ln);
+#ifdef FINE
+	vec2 ub = turn * p * 0.41 + 0.37;
+	float other = smoothstep(0.42, 0.58, n2 * 0.7 + n3 * 0.3);
+	vec3 ln2 = texture(litter_n, ub).rgb;
+	lc = mix(lc, texture(litter_c, ub).rgb, other);
+	bump = mix(bump, tip(ln2) * turn, other);
+	ln = mix(ln, ln2, other);
+#endif
+	vec3 col = lc * litter * 12.0;
+	float shade = ln.b;
+	float rough = 0.93;
+	// --- earth (also the grain of the moss, the gravel and the mud)
+	vec2 us = turn * p * 0.6;
+	vec3 sc = texture(soil_c, us).rgb;
+	vec3 sn = texture(soil_n, us).rgb;
+#ifdef FINE
+	vec2 us2 = p * 0.5 + 0.41;
+	sc = mix(sc, texture(soil_c, us2).rgb, other);
+	vec3 sn2 = texture(soil_n, us2).rgb;
+#endif
+	float grain = dot(sc, vec3(0.3, 0.6, 0.1)) * 8.5;      // about 1
+	vec2 sbump = tip(sn) * turn;
+#ifdef FINE
+	sbump = mix(sbump, tip(sn2), other);
+	sn = mix(sn, sn2, other);
+#endif
+	// each layer creeps in between the leaves first: the sheltered spots go before the high ones
+	float peek = (0.72 - shade) * 0.55;
+	// moss and thin grass
+	float moss = smoothstep(0.44, 0.6, n1 * 0.62 + n2 * 0.38 + peek * 0.6);
+	moss *= 1.0 - COLOR.b * 0.7;
+	vec3 mc = mix(grass_a, grass_b, n2) * mix(0.55, 1.5, texture(litter_n, p * 1.9).b) * (0.7 + 0.5 * n3);
+	col = mix(col, mc, moss * 0.82);
+	bump = mix(bump, tip(texture(litter_n, p * 1.9).rgb) * 0.6, moss * 0.8);
+	// bare earth: worn round the places people use, and here and there in the woods
+	float bare = max(COLOR.b * 1.25 * (0.55 + 0.9 * n2), smoothstep(0.6, 0.72, n2 * 0.6 + (1.0 - n1) * 0.4) * 0.8);
+	bare = smoothstep(0.3, 0.62, bare + peek);
+	col = mix(col, sc * earth * 7.0, bare);
+	bump = mix(bump, sbump, bare);
+	shade = mix(shade, sn.b, bare);
+	// mud along the water
+	float mk = 1.0 - smoothstep(0.25, 1.7, wpos.y + (n2 - 0.5) * 0.8);
+	col = mix(col, mud * grain, mk);
+	bump = mix(bump, sbump * 0.7, mk);
+	shade = mix(shade, sn.b, mk);
+	rough = mix(rough, 0.55, mk * 0.8);
+	// roads (packed gravel, leaves blown to the sides) and the railway's ballast
+	float road = smoothstep(0.25, 0.7, COLOR.r + (n2 - 0.5) * 0.35 + peek * 0.5);
+	float small = mix(0.62, 1.25, step(0.5, COLOR.g));
+	vec3 stones = texture(soil_c, p * small).rgb;
+	vec3 stn = texture(soil_n, p * small).rgb;
+#ifdef FINE
+	stones = mix(stones, texture(soil_c, turn * p * small * 0.71).rgb, other);
+#endif
+	vec3 way = mix(stones * gravel * 8.0, vec3(dot(stones, vec3(0.33))) * vec3(1.0, 0.96, 0.9) * 0.85, COLOR.g * 0.7) * (0.75 + 0.5 * n2);
+	col = mix(col, way, road);
+	bump = mix(bump, tip(stn) * 1.2, road);
+	shade = mix(shade, stn.b, road);
 	// burn scars: grey ash and black char round the dead town and the mine, patchy at the edges
 	float burn = 0.0;
-	if (ash1.z > 0.0) { burn = max(burn, 1.0 - smoothstep(ash1.z * 0.6, ash1.z, distance(wpos.xz, ash1.xy) + (n1 - 0.5) * ash1.z * 0.5)); }
-	if (ash2.z > 0.0) { burn = max(burn, 1.0 - smoothstep(ash2.z * 0.6, ash2.z, distance(wpos.xz, ash2.xy) + (n1 - 0.5) * ash2.z * 0.5)); }
-	col = mix(col, mix(ash_col, ash_col * 2.6, n2), burn * (1.0 - COLOR.r) * 0.9);
-	col *= 0.7 + 0.6 * n3;
+	if (ash1.z > 0.0) { burn = max(burn, 1.0 - smoothstep(ash1.z * 0.6, ash1.z, distance(p, ash1.xy) + (n1 - 0.5) * ash1.z * 0.5)); }
+	if (ash2.z > 0.0) { burn = max(burn, 1.0 - smoothstep(ash2.z * 0.6, ash2.z, distance(p, ash2.xy) + (n1 - 0.5) * ash2.z * 0.5)); }
+	col = mix(col, mix(ash_col, ash_col * 2.6, n2) * mix(0.5, 1.5, shade) * (0.6 + 0.4 * grain), burn * (1.0 - road) * 0.9);
+	// rock where it's steep: the picture is laid on from the side it faces
+	float rk = smoothstep(0.2, 0.36, slope + (n1 - 0.5) * 0.2 + (n2 - 0.5) * 0.12);
+	vec3 tilt = vec3(bump.x, 0.0, bump.y) * 1.15;
+	vec3 gx = dFdx(wpos) * 0.27;
+	vec3 gy = dFdy(wpos) * 0.27;
+	if (rk > 0.0) {
+		vec3 w = pow(abs(wnorm), vec3(4.0));
+		w /= w.x + w.y + w.z;
+		vec3 q = wpos * 0.27;
+		vec3 rc = textureGrad(rock_c, q.zy, gx.zy, gy.zy).rgb * w.x + textureGrad(rock_c, q.xz, gx.xz, gy.xz).rgb * w.y + textureGrad(rock_c, q.xy, gx.xy, gy.xy).rgb * w.z;
+		vec3 a = textureGrad(rock_n, q.zy, gx.zy, gy.zy).rgb;
+		vec3 b = textureGrad(rock_n, q.xz, gx.xz, gy.xz).rgb;
+		vec3 c = textureGrad(rock_n, q.xy, gx.xy, gy.xy).rgb;
+		float rs = a.b * w.x + b.b * w.y + c.b * w.z;
+#ifdef FINE
+		// finer grain close up
+		rc *= 0.6 + 0.6 * textureGrad(rock_n, q.xz * 4.3 + q.y * 3.1, gx.xz * 4.3 + gx.y * 3.1, gy.xz * 4.3 + gy.y * 3.1).b;
+#endif
+		// big stains and ledges, so a far wall isn't one flat colour
+		float big = dot(textureGrad(rock_c, q.zy * 0.17, gx.zy * 0.17, gy.zy * 0.17).rgb * w.x + textureGrad(rock_c, q.xy * 0.17, gx.xy * 0.17, gy.xy * 0.17).rgb * w.z + textureGrad(rock_c, q.xz * 0.17, gx.xz * 0.17, gy.xz * 0.17).rgb * w.y, vec3(0.33));
+		// (a long way off only the big shapes show: the small ones would repeat)
+		float away = smoothstep(18.0, 80.0, length(VERTEX));
+		float stain = texture(detail, vec2((wpos.x + wpos.z) * 0.03, wpos.y * 0.006)).r;
+		rc = mix(rc, vec3(0.2, 0.185, 0.155), away * 0.85) * mix(0.3 + big * 3.7, 0.5 + 0.55 * n0 + 0.45 * n1, away * 0.75) * (0.55 + 0.9 * stain);
+		float k = smoothstep(0.25, 0.7, rk + (rs - 0.7) * 0.5);
+		vec3 rt = vec3(0.0, 0.5 - a.g, a.r - 0.5) * w.x + vec3(b.r - 0.5, 0.0, 0.5 - b.g) * w.y + vec3(c.r - 0.5, 0.5 - c.g, 0.0) * w.z;
+		float cap = smoothstep(0.62, 0.8, wnorm.y + (rc.g - 0.2) * 0.8) * smoothstep(0.45, 0.6, n2);      // mossy ledges
+		col = mix(col, mix(rc * rock * 5.2, mc, cap * 0.7), k);
+		tilt = mix(tilt, rt * 2.8, k);
+		shade = mix(shade, rs, k);
+		rough = mix(rough, 0.86, k);
+	}
+	col *= mix(0.45, 1.12, shade) * (0.72 + 0.56 * n0) * (0.85 + 0.3 * n1);
 	float puddle = 0.0;
 	if (wet > 0.0) {
 		float flat_ground = smoothstep(0.9, 0.975, wnorm.y);
-		puddle = wet * flat_ground * smoothstep(0.6, 0.7, n1 * 0.55 + n2 * 0.45);
+		puddle = wet * flat_ground * smoothstep(0.6, 0.7, n1 * 0.55 + n2 * 0.45 + peek * 0.15);
 		col *= 1.0 - wet * 0.3;
 		col = mix(col, col * 0.4 + vec3(0.004, 0.006, 0.01), puddle);
 	}
 	ALBEDO = col;
-	ROUGHNESS = mix(mix(0.96, 0.66, wet), 0.05, puddle);
-	// small bumps that catch the light: the slope of the fine noise tips the normal (more on rock)
-	float e = 0.06;
-	float hx = texture(detail, (wpos.xz + vec2(e, 0.0)) * 0.9).r - n3;
-	float hz = texture(detail, (wpos.xz + vec2(0.0, e)) * 0.9).r - n3;
-	float hx2 = texture(detail, (wpos.xz + vec2(e * 3.0, 0.0)) * 0.19).r - n2;
-	float hz2 = texture(detail, (wpos.xz + vec2(0.0, e * 3.0)) * 0.19).r - n2;
-	float bump = 0.6 + smoothstep(0.22, 0.4, slope) * 1.0;
-	vec3 nw = normalize(wnorm + vec3(-(hx * 0.5 + hx2 * 0.8), 0.0, -(hz * 0.5 + hz2 * 0.8)) * bump * 1.6 * (1.0 - puddle));
+	ROUGHNESS = mix(mix(rough, 0.62, wet), 0.05, puddle);
+	SPECULAR = 0.3;
+	AO = mix(1.0, shade, 0.6);
+	AO_LIGHT_AFFECT = 0.25;
+	vec3 nw = normalize(wnorm + tilt * (1.0 - puddle));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 }
 """

@@ -27,10 +27,10 @@ static func mat(k: String) -> Material:
 	var m: Material
 	match k:
 		"rock": m = PROPS._rock()
-		"mud": m = Mats.solid(Color(0.15, 0.11, 0.075), 0.78)
+		"mud": m = Mats.clad("soil", Color(0.15, 0.11, 0.075), 0.4, 0.7, 0.8)
 		"puddle": m = Mats.solid(Color(0.03, 0.035, 0.04), 0.04, 0.2)
-		"flow": m = Mats.solid(Color(0.5, 0.36, 0.22), 0.45)          # flowstone: wet, orange-tan
-		"drip": m = Mats.solid(Color(0.42, 0.36, 0.3), 0.6)           # stalactites
+		"flow": m = Mats.clad("rock", Color(0.48, 0.35, 0.22), 0.5, 0.42, 0.5)          # flowstone: wet, orange-tan
+		"drip": m = Mats.clad("rock", Color(0.4, 0.345, 0.29), 0.7, 0.55, 0.6)           # stalactites
 		"water":
 			var w := StandardMaterial3D.new()
 			w.albedo_color = Color(0.02, 0.045, 0.05, 0.86)

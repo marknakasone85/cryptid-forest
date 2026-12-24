@@ -896,7 +896,7 @@ func _mat(k: String) -> Material:
 		"rock": m = PROPS._rock()
 		"gravel": m = PROPS._gravel()
 		"coal": m = PROPS._coal()
-		"dirt": m = Mats.solid(Color(0.16, 0.13, 0.1), 1.0)
+		"dirt": m = Mats.clad("soil", Color(0.16, 0.13, 0.1), 0.55, 1.0, 1.0)
 		"plank": m = Mats.wood(Color(0.27, 0.19, 0.12))
 		"timber": m = Mats.wood(Color(0.33, 0.24, 0.15))
 		"steel": m = PROPS._rust(Color(0.16, 0.13, 0.11))
