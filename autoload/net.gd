@@ -429,8 +429,8 @@ func _load_game(c: Dictionary) -> void:
 ## minutes for it, and go back to noticing a lost friend quickly (5 to 30 s) once it's in.
 func be_patient(id: int, on: bool) -> void:
 	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
-	if peer == null or not (id in multiplayer.get_peers()):
-		return
+	if peer == null or not (id in multiplayer.get_peers()) or (not multiplayer.is_server() and id != 1):
+		return   # (friends only have a line to the host)
 	var p := peer.get_peer(id)
 	if p:
 		p.set_timeout(32, 120000 if on else 5000, 180000 if on else 30000)
@@ -480,6 +480,8 @@ func return_to_lobby() -> void:
 @rpc("authority", "call_local", "reliable")
 func _to_lobby() -> void:
 	in_game = false
+	for id in multiplayer.get_peers():
+		be_patient(id, false)
 	get_tree().paused = false
 	if bool(campaign.get("replay", false)) and multiplayer.is_server():
 		campaign = load_campaign()   # back to the real campaign after a chapter replay

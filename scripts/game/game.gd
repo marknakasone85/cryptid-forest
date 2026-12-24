@@ -148,10 +148,10 @@ func _ready() -> void:
 	world = World.new()
 	world.name = "World"
 	add_child(world)
-	smooth = SMOOTH.new()
+	world.build(campaign_seed, Story.map_of(chapter) if Settings.part2 else "hollow")
+	smooth = SMOOTH.new()   # (after the world, which sets the anti-aliasing: this has the last word)
 	smooth.set("world", world)
 	add_child(smooth)
-	world.build(campaign_seed, Story.map_of(chapter) if Settings.part2 else "hollow")
 	fire = FireSystem.new()
 	add_child(fire)
 	fire.setup(self)
@@ -2757,6 +2757,8 @@ static func stuck_ammo_id(arrow: Variant) -> String:
 ## `by`: the creature (its cid) that did it: if it kills you, you get to see how (death_scene.gd).
 func damage_player(pid: int, dmg: float, from: Vector3, knockback: float, by: int = 0) -> void:
 	if players.has(pid):
+		if creatures.has(by):   # where it stood when it struck (a friend's computer answers a moment later: see _finisher_req)
+			_strikes[pid] = {"by": by, "pos": (creatures[by] as Creature).global_position, "at": now}
 		_hurt.rpc_id(pid, dmg, from, knockback, by)
 
 
@@ -2769,6 +2771,7 @@ func _hurt(dmg: float, from: Vector3, knockback: float, by: int = 0) -> void:
 # ---------- how it kills you
 const DEATH_SCENE := preload("res://scripts/game/death_scene.gd")
 var death_scenes := {}   # player id -> the scene playing for them
+var _strikes := {}       # host: player id -> the last creature that hit them, and where it stood
 
 
 func request_finisher(by: int) -> void:
@@ -2786,8 +2789,12 @@ func _finisher_req(by: int) -> void:
 		return
 	var helped := false   # someone's still up: they can shoot it off, and get this one back on their feet
 	for id in players:
-		if id != pid and not (players[id] as Player).downed:
+		if id != pid and _loaded.get(id, false) and not (players[id] as Player).downed:   # (not someone still loading)
 			helped = true
+	var struck: Dictionary = _strikes.get(pid, {})
+	if not struck.is_empty() and int(struck["by"]) == by and now - float(struck["at"]) < 4.0:
+		c.global_position = struck["pos"]   # (the witch and the Hidebehind are gone the moment they've struck)
+		c.prev_pos = c.global_position
 	# it stands right in front of them (or as near as the walls allow)
 	var to := c.global_position - p.global_position
 	to.y = 0.0
@@ -2803,6 +2810,8 @@ func _finisher_req(by: int) -> void:
 	var floor_hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.2, at + Vector3.DOWN * 3.0, GameData.L_WORLD))
 	if not floor_hit.is_empty():
 		at.y = (floor_hit["position"] as Vector3).y
+	if c.trapped_t > 0.0:   # held in a steel trap: it drags you to it
+		at = c.global_position
 	_finisher.rpc(pid, by, at, atan2(-to.x, -to.z), not helped)
 
 
@@ -2819,6 +2828,23 @@ func _finisher(pid: int, by: int, at: Vector3, face: float, full: bool) -> void:
 	d.setup(self, p, c, full)
 	death_scenes[pid] = d
 	add_child(d)
+
+
+## Whoever it's happening to skipped the rest: they're back (lying there, or awake in town), so let everyone see.
+func scene_skipped(d: Node3D) -> void:
+	_scene_skipped.rpc()
+	if multiplayer.is_server() and not d.full and is_instance_valid(d.beast):
+		_finisher_stop.rpc(d.beast.cid)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _scene_skipped() -> void:
+	var d = death_scenes.get(_sender())
+	if not is_instance_valid(d) or d.ended:
+		return
+	if multiplayer.is_server() and not d.full and is_instance_valid(d.beast):
+		_finisher_stop.rpc(d.beast.cid)
+	d.victim_back()
 
 
 ## A friend hurt it enough that it let go.

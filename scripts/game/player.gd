@@ -1259,7 +1259,7 @@ func _scan() -> void:
 	var medic := 1.0 - 0.2 * Profile.skill_rank("medic")
 	for id in game.players:
 		var p: Player = game.players[id]
-		if p != self and p.downed and p.global_position.distance_to(pos) < 2.4:
+		if p != self and p.downed and not p.in_scene and p.global_position.distance_to(pos) < 2.4:
 			_set_target({"key": "rev%d" % id, "kind": "revive", "id": id, "hold": _hold(3.0 * medic)}, "Press E  Revive %s" % p.player_name)
 			return
 	# the person you're looking at wins when several stand close together (the station platform)
@@ -1478,7 +1478,7 @@ func take_damage(amount: float, from_pos: Vector3, knockback: float, by: int = 0
 		velocity.y = 3.0
 	if hp <= 0.0:
 		_go_down()
-		if by != 0 and not riding:
+		if by != 0 and not riding and not (game.world.deep and game.world.deep.aboard()):   # (not on the moving train or boat)
 			var c: Creature = game.creatures.get(by)
 			killer = str(c.cfg.get("name", "")) if c else ""
 			game.request_finisher(by)

@@ -66,6 +66,7 @@ var _fill: OmniLight3D   # a soft light from the camera's side (only for whoever
 var torn := 0                # how many parts have come off (the robot checks)
 var ended := false
 var skipped := false
+var _until := LEN
 
 var _style := "maul"
 var _rng := RandomNumberGenerator.new()
@@ -117,7 +118,7 @@ func _ready() -> void:
 	_style = beast.finisher_style()
 	_start = victim.global_position
 	_floor = _ground(_start + Vector3.UP * 0.8, _start.y)
-	_toward = beast.global_position - _start
+	_toward = beast.finish_at - _start
 	_toward.y = 0.0
 	_toward = _toward.normalized() if _toward.length() > 0.05 else -victim.global_basis.z
 	_build_doll()
@@ -318,11 +319,12 @@ func _process(delta: float) -> void:
 	if mine:
 		_move_camera(delta)
 		_overlay(delta)
-		if t > SKIP_AFTER and _leaving < 0.0 and (Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("pause") \
-				or Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("fire")):
+		# (only these: anyone still clicking away at it would skip without meaning to)
+		if t > SKIP_AFTER and _leaving < 0.0 and (Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("pause")):
 			skipped = true
+			game.scene_skipped(self)
 			_leaving = 0.0
-	if _leaving < 0.0 and t >= LEN:
+	if _leaving < 0.0 and t >= _until:
 		_leaving = 0.0
 	if _leaving >= 0.0:
 		_leaving += delta
@@ -524,6 +526,8 @@ func _spurt(on: Node3D, at: Vector3, dir: Vector3) -> void:
 
 func _let_go() -> void:
 	_dropped = true
+	if t < DROP - 0.05:   # it let go early (shot off you, or killed): a moment on the ground, and that's it
+		_until = minf(LEN, t + 1.3)
 	_vel = -_toward * 1.6 + Vector3.UP * (1.4 if _style != "maul" else 0.2)
 
 
@@ -625,16 +629,43 @@ func _overlay(_delta: float) -> void:
 
 
 # ------------------------------------------------------------ the end
+## They can be seen (and helped up) again.
+func _give_back() -> void:
+	if not is_instance_valid(victim) or _given:
+		return
+	_given = true
+	victim.in_scene = false
+	if not mine and full:   # (word that they're awake in town takes a moment: don't show them whole beside what's left)
+		var v := victim
+		get_tree().create_timer(0.8).timeout.connect(func() -> void: _show(v))
+	else:
+		_show(victim)
+
+
+static func _show(v) -> void:
+	if is_instance_valid(v) and not v.in_scene:
+		v.body_root.visible = true
+		if v.name_tag:
+			v.name_tag.visible = true
+
+
+## A friend's own computer says they skipped the rest.
+func victim_back() -> void:
+	if full:
+		_give_back()   # (what's left of them plays on here)
+	else:
+		_close()
+
+
+var _given := false
+
+
 func _close() -> void:
 	if ended:
 		return
 	ended = true
 	set_process(false)
-	if is_instance_valid(victim):
-		victim.body_root.visible = true
-		if victim.name_tag:
-			victim.name_tag.visible = true
-		victim.in_scene = false
+	_give_back()
 	if mine:
 		game.hud.root.visible = true
 		if is_instance_valid(victim):

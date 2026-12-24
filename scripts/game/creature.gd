@@ -347,7 +347,14 @@ func _physics_process(delta: float) -> void:
 		if state == DEAD:
 			_dead_tick(delta)
 		elif finishing:
-			pass
+			if burn_t > 0.0:   # on fire while it has hold of you: it hurts, and it lets go sooner
+				burn_t -= delta
+				var burnt := GameData.BURN_DPS_CREATURE * (2.0 if type == "wendigo" else 1.0) * delta
+				hp -= burnt
+				if hp <= 0.0:
+					_die(burn_by)
+				else:
+					_shot_off(burnt)
 		elif not frozen:
 			_ai(delta)
 		burning = burn_t > 0.0 and state != DEAD   # so `burning` reads the same on the host as on clients
@@ -372,6 +379,16 @@ func can_finish() -> bool:
 	return state != DEAD and not finishing and float(cfg.get("damage", 0.0)) > 0.0 and float(cfg["height"]) >= 0.5
 
 
+## Host: hurt while it has hold of someone; enough and it lets go.
+func _shot_off(dmg: float) -> void:
+	if not finishing or hp <= 0.0:
+		return
+	_finish_hurt += dmg
+	if _finish_hurt > max_hp * 0.12:   # get off them!
+		game._finisher_stop.rpc(cid)
+		game.announce("It let go!", Color(0.6, 1.0, 0.6))
+
+
 ## How far in front of the person it stands.
 func finisher_reach() -> float:
 	if finisher_style() == "maul":   # (on all fours: its head is well in front of its feet)
@@ -385,6 +402,9 @@ func start_finisher(at: Vector3, face: float, pid: int) -> void:
 	finish_at = at
 	finish_pid = pid
 	_finish_hurt = 0.0
+	_depart_t = -1.0
+	if global_position.distance_to(at) > 6.0:   # (it had already slipped away before word came that you were down)
+		global_position = at - Vector3(sin(face), 0, cos(face))
 	yaw = face
 	net_yaw = face
 	net_pos = at
@@ -402,6 +422,11 @@ func stop_finisher() -> void:
 		target_id = 0
 		goal = global_position + Vector3(sin(yaw), 0, cos(yaw)) * -18.0   # off it goes, back the way it came
 		_set_state(WANDER, 6.0)
+		if group == "witch":
+			_vanish()
+		elif group == "hidebehind":
+			_hb_cd = randf_range(15.0, 25.0)
+			_hb_slip(25.0, 35.0)
 
 
 func _finish_tick(delta: float) -> void:
@@ -1351,10 +1376,18 @@ func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO
 		return
 	if bool(cfg.get("silver_only", false)) and not silver:
 		# lead, blades and fire go right through her: she laughs, the lights flicker, and she's gone
+		if finishing:   # (she has hold of someone: a friend's shot makes her let go, and that's when she vanishes)
+			if attacker != finish_pid:
+				_event("phase", attacker)
+				game._finisher_stop.rpc(cid)
+				game.announce("She let go!", Color(0.6, 1.0, 0.6))
+			return
 		_event("phase", attacker)
 		_vanish()
 		return
 	if group == "tailypo":
+		if finishing:
+			game._finisher_stop.rpc(cid)
 		# nothing hurts the Tailypo: the first shot takes its tail clean off, after that it just runs
 		var shooter: Player = game.players.get(attacker)
 		var from := shooter.global_position if shooter else global_position - dir
@@ -1371,11 +1404,8 @@ func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO
 	if group == "witch" and silver and multiplayer.is_server():
 		game.on_witch_wounded(hit_region(shots), _crone, attacker)   # tomorrow, someone in town wears a bandage there
 	hp -= dmg
-	if finishing and attacker != finish_pid:
-		_finish_hurt += dmg
-		if _finish_hurt > max_hp * 0.12 and hp > 0.0:   # get off them!
-			game._finisher_stop.rpc(cid)
-			game.announce("It let go!", Color(0.6, 1.0, 0.6))
+	if attacker != finish_pid:
+		_shot_off(dmg)
 	_event("hurt", {"dir": dir, "shots": shots, "dmg": dmg / maxf(shots.size(), 1)} if not shots.is_empty() else dir)
 	if dir != Vector3.ZERO and state != LEAP:
 		# heavy hits knock things back and make them stagger; small things fly

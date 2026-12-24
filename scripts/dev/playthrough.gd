@@ -3385,6 +3385,8 @@ func _follow() -> void:
 				scenes_seen[ds.get_instance_id()] = true
 				_check(ds.mine == (pid == me.peer_id) and (ds._cam != null) == ds.mine and (me.camera.current != ds.mine),
 					"follower: %s death scene plays here too (%s)" % ["my" if ds.mine else "the host's", "torn apart" if ds.full else "mauled"])
+				_check(is_instance_valid(ds.beast) and ds.beast.global_position.distance_to(ds._start) < 5.0 and ds._toward.dot((ds.beast.finish_at - ds._start).normalized()) > 0.7,
+					"follower: the %s is right there, facing them" % (str(ds.beast.type) if is_instance_valid(ds.beast) else "monster"))
 		# the cave under Cinder Gap (the host's --pt-cave): its lights, bridge and boat, here too (joining late too)
 		var cdp = game.world.deep
 		if cdp and cdp.layout_id == "cinder" and not cave["told"]:
@@ -3592,7 +3594,7 @@ func _death_lan() -> void:
 		if id != me.peer_id:
 			fid = id
 	var friend: Player = game.players[fid]
-	var spot: Vector3 = game.world.locations["cabin_1"]
+	var spot: Vector3 = game.world.locations.get("cabin_1", me.global_position)   # (Cinder Gap: right where you are)
 	me.global_position = spot + Vector3(0, 0.4, 0)
 	await _wait(3.0)   # (the follower comes along)
 	# you're caught, a friend is up: mauled, let go, not torn apart, and they can get you up again
@@ -3626,6 +3628,34 @@ func _death_lan() -> void:
 	game._revive_req.rpc_id(1, fid)
 	await _wait(1.0)
 	_check(not friend.downed, "and you get them back on their feet")
+	# monsters that vanish the moment they've struck, and ones with armour of their own: a friend can still save you
+	game.hour = 22.5
+	await _wait(0.5)
+	for kind: String in (["snallygaster"] if Settings.part2 else ["witch", "hidebehind"]):
+		game.remove_creature(c.cid)
+		c = game.spawn_creature(kind, friend.global_position + Vector3(2, 0.2, 0))
+		await _wait(0.5)
+		c.global_position = friend.global_position + Vector3(1.6, 0.1, 0)
+		game.damage_player(fid, 999.0, c.global_position, 0.0, c.cid)   # what its own attack does:
+		if kind == "witch":
+			c._vanish()
+		elif kind == "hidebehind":
+			c._hb_slip(25.0, 35.0)
+		await _wait(1.3)
+		var far := c.global_position.distance_to(friend.global_position)
+		var d3 = game.death_scenes.get(fid)
+		_check(c.finishing and is_instance_valid(d3) and not d3.ended and far < 4.0, "the %s has hold of your friend, right there (%.1f m)" % [kind, far])
+		_check(friend.in_scene and (me.interact_text == "" or not "Revive" in me.interact_text), "no 'Press E Revive' while it does")
+		c.take_hit(c.max_hp * 0.2, me.peer_id, false, Vector3.RIGHT)
+		await _wait(0.3)
+		_check(not c.finishing, "you shoot the %s (an ordinary bullet) and it lets go" % kind)
+		await _wait(2.2)
+		_check(friend.downed and not friend.in_scene and friend.body_root.visible, "you can get to them a moment later")
+		me.global_position = friend.global_position + Vector3(1, 0.2, 0)
+		await _wait(0.3)
+		game._revive_req.rpc_id(1, fid)
+		await _wait(1.0)
+		_check(not friend.downed, "and they're back on their feet")
 	# both down: the last one is torn apart, and wakes up in town
 	game.damage_player(fid, 999.0, c.global_position, 0.0, 0)
 	await _wait(1.0)

@@ -512,6 +512,8 @@ func wake(from: Vector3 = Vector3.INF) -> void:
 func steam_hit(_from: Vector3, dir: Vector3) -> void:
 	if type != "snallygaster" or state == DEAD or sg_mode == "down":
 		return
+	if finishing:
+		game._finisher_stop.rpc(cid)
 	if sg_mode != "roost":
 		_sg_after = sg_mode
 	sg_mode = "down"
@@ -544,6 +546,8 @@ func _sg_hit(dmg: float, attacker: int, fire: bool, dir: Vector3, shots: Array) 
 	if sg_mode == "roost":
 		wake(ap.global_position if ap else global_position - dir)
 	hp -= dmg
+	if attacker != finish_pid:
+		_shot_off(dmg)
 	_event("hurt", {"dir": dir, "shots": shots, "dmg": dmg / maxf(shots.size(), 1)} if not shots.is_empty() else dir)
 	if hp <= 0.0:
 		_die(attacker)
