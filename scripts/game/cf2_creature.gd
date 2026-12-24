@@ -82,7 +82,7 @@ func _ready() -> void:
 ## Grey smoke drifting round its feet: it lives in the smoke that seeps from the ground round Cinder Gap.
 func _smoke_wisps() -> CPUParticles3D:
 	var e := CPUParticles3D.new()
-	e.amount = 10
+	e.amount = 14
 	e.lifetime = 4.0
 	var q := QuadMesh.new()
 	q.size = Vector2(1.4, 1.4)
@@ -95,7 +95,7 @@ func _smoke_wisps() -> CPUParticles3D:
 	e.initial_velocity_min = 0.1
 	e.initial_velocity_max = 0.35
 	e.gravity = Vector3(0.15, 0.05, 0.0)
-	e.color = Color(0.5, 0.5, 0.52, 0.16)
+	e.color = Color(0.2, 0.19, 0.15, 0.07)   # (a haze: these aren't shaded, so any brighter and they glow in the dark)
 	e.position = Vector3(0, 0.4, 0)
 	e.local_coords = false
 	return e

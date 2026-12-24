@@ -5,32 +5,40 @@ network. Built with **Godot 4.7** (free, open source) and runs natively on Apple
 
 See [DESIGN.md](DESIGN.md) for the full vision and the milestone roadmap.
 
-![A molotov sets a Wendigo and Bigfoot alight on the trail to Granny Nell's cabin](docs/screenshots/burning-wendigo-and-bigfoot.jpg)
+![A molotov sets a Wendigo alight on a hillside at night](docs/screenshots/molotov-on-the-wendigo.jpg)
 
 <table>
   <tr>
     <td><img src="docs/screenshots/mothman-lightning.jpg" alt="The Mothman's red eyes in a lightning storm at the hikers' camp"></td>
-    <td><img src="docs/screenshots/wendigo-in-the-storm.jpg" alt="A Wendigo stalks past a cabin in the rain"></td>
+    <td><img src="docs/screenshots/bigfoot-at-the-cabin.jpg" alt="Bigfoot in the flashlight beam beside a log cabin"></td>
   </tr>
   <tr>
     <td align="center"><sub>The Mothman, in a thunderstorm</sub></td>
-    <td align="center"><sub>A Wendigo in the rain, rifle up</sub></td>
+    <td align="center"><sub>Bigfoot, outside your cabin</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/bigfoot-at-dusk.jpg" alt="Bigfoot looms out of the dusk beside a cabin"></td>
-    <td><img src="docs/screenshots/night-vision.jpg" alt="Night-vision goggles show a Wendigo and a grey alien in the trees"></td>
+    <td><img src="docs/screenshots/wendigo-at-dusk.jpg" alt="A Wendigo steps out of the trees at dusk"></td>
+    <td><img src="docs/screenshots/bear-at-dusk.jpg" alt="A black bear on a hilltop under a red sky"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Bigfoot, at dusk, a little too close</sub></td>
+    <td align="center"><sub>A Wendigo at dusk, rifle up</sub></td>
+    <td align="center"><sub>Not every monster is a cryptid</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/death-scene-bigfoot.jpg" alt="Bigfoot lifts a hunter off the ground"></td>
+    <td><img src="docs/screenshots/death-scene-wendigo.jpg" alt="A Wendigo grabs a hunter by a cabin at night"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>When something catches you, you see how it ends</sub></td>
+    <td align="center"><sub>The Wendigo's turn</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/night-vision.jpg" alt="Night-vision goggles show a Wendigo in the trees"></td>
+    <td><img src="docs/screenshots/deer-hunting.jpg" alt="The game screen: hunting deer with the bolt-action rifle"></td>
+  </tr>
+  <tr>
     <td align="center"><sub>Night-vision goggles: what's out there at 1 a.m.</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/chupacabra.jpg" alt="A wounded chupacabra in the flashlight beam"></td>
-    <td><img src="docs/screenshots/on-the-hunt.jpg" alt="The game screen: a Hidebehind in the rain through the rifle"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Shotgun vs. chupacabra</sub></td>
-    <td align="center"><sub>Chapter 6: a Hidebehind on the way to Big Laurel Station</sub></td>
+    <td align="center"><sub>Hunting for food by day</sub></td>
   </tr>
 </table>
 
@@ -38,20 +46,20 @@ See [DESIGN.md](DESIGN.md) for the full vision and the milestone roadmap.
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/cinder-gap-sheepsquatch-snallygaster.jpg" alt="The Sheepsquatch and the Snallygaster in burning Cinder Gap"></td>
     <td><img src="docs/screenshots/sheepsquatch.jpg" alt="The Sheepsquatch caught in the flashlight in Cinder Gap"></td>
+    <td><img src="docs/screenshots/cinder-gap-burning-streets.jpg" alt="Glowing cracks and smoke in the streets of Cinder Gap"></td>
   </tr>
   <tr>
-    <td align="center"><sub>The Sheepsquatch and the Snallygaster in Cinder Gap, where the coal still burns underground</sub></td>
     <td align="center"><sub>The Sheepsquatch, by the Gap School</sub></td>
+    <td align="center"><sub>Cinder Gap, where the coal still burns under the streets</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/cinder-gap-trestle.jpg" alt="The old railway trestle into Cinder Gap at dusk"></td>
-    <td><img src="docs/screenshots/deep-line-dancing-lights.jpg" alt="Dancing lights over the iron rails of the Deep Line"></td>
+    <td><img src="docs/screenshots/cinder-gap-trestle.jpg" alt="The old railway trestle into Cinder Gap in the haze"></td>
+    <td><img src="docs/screenshots/deep-line-searchlight.jpg" alt="The searchlight on the walls of the Deep Line"></td>
   </tr>
   <tr>
     <td align="center"><sub>The old trestle into Cinder Gap</sub></td>
-    <td align="center"><sub>The Deep Line: stay on the iron rails</sub></td>
+    <td align="center"><sub>The Deep Line, by searchlight</sub></td>
   </tr>
 </table>
 

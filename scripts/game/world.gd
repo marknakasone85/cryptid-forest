@@ -1202,7 +1202,8 @@ func _town() -> void:
 		add_child(truck)
 		truck.global_position = tp
 		truck.rotation.y = _face_yaw(along) + (0.1 if k % 2 == 0 else PI + 0.1)
-		_old_truck(truck, Color.from_hsv(rng.randf(), 0.35, 0.3))
+		# faded paint of the fifties: oxblood, forest green, dusty blue, cream, brown
+		_old_truck(truck, [Color(0.3, 0.12, 0.1), Color(0.14, 0.22, 0.15), Color(0.17, 0.24, 0.3), Color(0.38, 0.34, 0.25), Color(0.25, 0.17, 0.11)][mini(int(rng.randf() * 5.0), 4)])
 		var tb := StaticBody3D.new()
 		tb.collision_layer = GameData.L_WORLD
 		truck.add_child(tb)
