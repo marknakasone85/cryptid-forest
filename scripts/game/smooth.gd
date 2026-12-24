@@ -56,6 +56,13 @@ static func older_chip(chip: String) -> bool:
 	return (chip.contains("M1") or chip.contains("M2") or chip.contains("M3")) and not (chip.contains("Pro") or chip.contains("Max") or chip.contains("Ultra"))
 
 
+## Is there anything left to try before the game has to switch to Low graphics?
+func can_do_more() -> bool:
+	if _rest > 0.0:   # (it tried a smaller picture and that didn't help: something else is slow)
+		return false
+	return is_processing() and not Settings.has_arg("gfx-scale") and (step < STEPS.size() - 1 or (not _lighter and Settings.quality >= 1))
+
+
 func scale_now() -> float:
 	return float(Settings.arg("gfx-scale")) if Settings.has_arg("gfx-scale") else float(STEPS[step])
 

@@ -789,7 +789,7 @@ func _build_settings() -> void:
 	q.add_item("High", 1)
 	q.add_item("Ultra (best looking)", 2)
 	q.select(clampi(Settings.quality, 0, 2))
-	q.item_selected.connect(func(idx: int): Settings.quality = idx)
+	q.item_selected.connect(func(idx: int): Settings.choose_quality(idx))
 	qrow.add_child(q)
 	v.add_child(qrow)
 

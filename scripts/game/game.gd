@@ -529,7 +529,7 @@ func _watch_loading() -> void:
 const SLOW_FPS := 24.0
 const SMOOTH := preload("res://scripts/game/smooth.gd")
 var smooth: Node   # keeps it at 60 (draws the 3D picture smaller or bigger)
-var _fps_wait := 8.0
+var _fps_wait := 40.0    # (the first start after installing: the Mac is still preparing the graphics)
 var _fps_t := 0.0
 var _fps_frames := 0
 var _fps_lowest := false
@@ -538,6 +538,11 @@ var _fps_lowest := false
 func _watch_speed(delta: float) -> void:
 	if DisplayServer.get_name() == "headless" or not started or _fps_lowest:
 		return
+	if Settings.has_arg("fake-fps"):
+		_fps_wait = minf(_fps_wait, 8.0)
+	elif smooth and smooth.can_do_more():   # (it has ways of its own left to speed things up: let it)
+		_fps_t = 0.0
+		_fps_frames = 0
 	if _fps_wait > 0.0 or not (get_window().has_focus() or Settings.has_arg("fake-fps")):
 		_fps_wait = maxf(_fps_wait - delta, 0.0)
 		_fps_t = 0.0
@@ -554,15 +559,18 @@ func _watch_speed(delta: float) -> void:
 	_fps_t = 0.0
 	_fps_frames = 0
 	if fps >= SLOW_FPS:
+		if not fake:
+			Settings.ran_fine()
 		return
 	print("Running slowly: %.0f fps at quality %d" % [fps, Settings.quality])
 	if Settings.quality > 0:
 		world.apply_low()
-		Settings.quality = 0
+		if fake:
+			Settings.quality = 0
+		else:
+			Settings.go_low()
 		smooth.refresh()
-		if not fake:
-			Settings.save()
-		hud.message("The game was running slowly on this computer, so it switched to simpler graphics (Low). You can change this in Settings.",
+		hud.message("The game was running slowly on this computer, so it switched to simpler graphics (Low)%s. You can change this in Settings." % (" for now" if Settings.slow_runs < 3 else ""),
 			Color(0.85, 0.85, 0.8), 9.0)
 	else:
 		_fps_lowest = true

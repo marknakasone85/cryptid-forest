@@ -14,6 +14,8 @@ var blood := true   # wounds, blood sprays and blood trails (a parent can turn t
 var master_volume := 0.85
 var music_volume := 0.7
 var quality := 2  # 0 = low, 1 = high, 2 = ultra (bounced light, sharper shadows)
+var slow_runs := 0        # how many games in a row were too slow for this computer (go_low)
+var _wanted := -1         # the quality to keep in the file while this one game runs on Low
 var args := {}
 ## Cryptid Forest 2 (the sequel app, built from the same code with the "part2" export feature; --part2 in tests).
 ## It has its own name, saves and network games, and opens straight into the Deep Line.
@@ -142,29 +144,65 @@ func _setup_inputs() -> void:
 	_add_mouse("prev_weapon", MOUSE_BUTTON_WHEEL_UP)
 
 
+## Test runs (--profile=t_...) never read or write the family's settings.
+func _testing() -> bool:
+	return arg("profile").begins_with("t_")
+
+
+## The game is far too slow here: Low graphics now. Only after three games in a row does it stay that way: one slow
+## evening (the computer busy with something else, or preparing the graphics on the first start) used to leave a fast
+## Mac on Low for good.
+func go_low() -> void:
+	slow_runs += 1
+	if slow_runs < 3 and _wanted < 0:
+		_wanted = quality
+	elif slow_runs >= 3:
+		_wanted = -1
+	quality = 0
+	save()
+
+
+## It runs fine after all.
+func ran_fine() -> void:
+	if slow_runs > 0 and _wanted < 0 and quality > 0:
+		slow_runs = 0
+		save()
+
+
+## Someone chose a quality in Settings.
+func choose_quality(q: int) -> void:
+	quality = clampi(q, 0, 2)
+	_wanted = -1
+	slow_runs = 0
+
+
 func _load() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) != OK:
+	if _testing() or cfg.load(SAVE_PATH) != OK:
 		return
 	mouse_sensitivity = float(cfg.get_value("input", "mouse_sensitivity", mouse_sensitivity))
 	hold_to_aim = bool(cfg.get_value("input", "hold_to_aim", hold_to_aim))
 	volumetric_fog = bool(cfg.get_value("video", "volumetric_fog", volumetric_fog))
 	blood = bool(cfg.get_value("video", "blood", blood))
 	quality = int(cfg.get_value("video", "quality", quality))
-	if int(cfg.get_value("video", "gfx_v", 1)) < 2 and quality == 1 and apple_gpu():
-		quality = 2   # v0.7 added Ultra: "most computers are fast", so High players on Apple chips move up once
+	slow_runs = int(cfg.get_value("video", "slow_runs", 0))
+	if int(cfg.get_value("video", "gfx_v", 1)) < 3 and apple_gpu():
+		quality = 2   # v0.16: everything looks new and the game keeps itself smooth, so Apple chips start at the top once
 	master_volume = float(cfg.get_value("audio", "master", master_volume))
 	music_volume = float(cfg.get_value("audio", "music", music_volume))
 
 
 func save() -> void:
+	if _testing():
+		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("input", "mouse_sensitivity", mouse_sensitivity)
 	cfg.set_value("input", "hold_to_aim", hold_to_aim)
 	cfg.set_value("video", "volumetric_fog", volumetric_fog)
 	cfg.set_value("video", "blood", blood)
-	cfg.set_value("video", "quality", quality)
-	cfg.set_value("video", "gfx_v", 2)
+	cfg.set_value("video", "quality", _wanted if _wanted >= 0 else quality)
+	cfg.set_value("video", "gfx_v", 3)
+	cfg.set_value("video", "slow_runs", slow_runs)
 	cfg.set_value("audio", "master", master_volume)
 	cfg.set_value("audio", "music", music_volume)
 	cfg.save(SAVE_PATH)
