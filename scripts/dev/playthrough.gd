@@ -3569,13 +3569,31 @@ func _death_check() -> void:
 	var half := Settings.arg("pt-death")   # --pt-death=a or b: half of the monsters each, to run side by side
 	if half in ["a", "b"]:
 		kinds = range(kinds.size()).filter(func(i: int) -> bool: return i % 2 == (0 if half == "a" else 1)).map(func(i: int) -> String: return kinds[i])
+	var h0: float = game.hour
+	game.hour = 22.5   # (the Hollow Witch is only a witch at night)
+	await _wait(0.5)
 	Engine.time_scale = 3.0
 	for k: String in kinds:
 		var r := await _die_to(k, spot, true)
 		styles[r["style"]] = int(styles.get(r["style"], 0)) + 1
 		if r["why"] != "":
 			bad.append("%s: %s" % [k, r["why"]])
+	# the three with ways of their own: with a friend up, and with Blood off, you stay in one piece
+	var odd: Array = []
+	if half != "b":
+		for k: String in ["witch", "dwarf", "grey"]:
+			var r1 := await _die_to(k, spot, false)
+			if r1["why"] != "":
+				odd.append("%s with a friend up: %s" % [k, r1["why"]])
+			me.revive()
+			Settings.blood = false
+			var r2 := await _die_to(k, spot, true)
+			Settings.blood = true
+			if r2["why"] != "" or int(r2["torn"]) > 0:
+				odd.append("%s with Blood off: %s, %d parts off" % [k, r2["why"], int(r2["torn"])])
 	Engine.time_scale = 1.0
+	if half != "b":
+		_check(odd.is_empty(), "the witch's potion, the dwarf's axe, the Grey's finger: you stay in one piece with a friend up or Blood off %s" % str(odd))
 	_check(bad.is_empty(), "all %d monsters finish you off and you wake up after it %s %s" % [kinds.size(), str(styles), str(bad) if not bad.is_empty() else ""])
 	# a friend still up: it only mauls you, lets go, and you lie there waiting for them
 	var m := await _die_to("dogman" if GameData.CREATURES.has("dogman") else kinds[0], spot, false)
@@ -3598,6 +3616,7 @@ func _death_check() -> void:
 	var n := await _die_to(kinds[0], spot, true)
 	_check(n["why"] == "" and int(n["torn"]) == 0, "with Blood off nothing comes off (%d) %s" % [int(n["torn"]), n["why"]])
 	Settings.blood = blood0
+	game.hour = h0
 	godmode = was_god
 
 
@@ -3657,7 +3676,7 @@ func _death_lan() -> void:
 	# monsters that vanish the moment they've struck, and ones with armour of their own: a friend can still save you
 	game.hour = 22.5
 	await _wait(0.5)
-	for kind: String in (["snallygaster"] if Settings.part2 else ["witch", "hidebehind"]):
+	for kind: String in (["snallygaster", "grey"] if Settings.part2 else ["witch", "hidebehind", "dwarf"]):
 		game.remove_creature(c.cid)
 		c = game.spawn_creature(kind, friend.global_position + Vector3(2, 0.2, 0))
 		await _wait(0.5)
@@ -3728,7 +3747,7 @@ func _die_to(kind: String, spot: Vector3, full: bool) -> Dictionary:
 		if d._cam.current:
 			seen["cam"] = true
 		if d.t > 1.7 and d.t < 3.1 and is_instance_valid(c):
-			seen["near"] = minf(seen["near"], d._doll.global_position.distance_to(c.finisher_hold().origin))
+			seen["near"] = minf(seen["near"], d._doll.global_position.distance_to(d._last_grip[0] if d.special and not d._last_grip.is_empty() else c.finisher_hold().origin))
 			if not d._doll.global_position.is_finite():
 				why.append("the body flew off")
 				break

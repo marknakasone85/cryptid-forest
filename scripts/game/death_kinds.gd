@@ -347,9 +347,9 @@ func _witch_tick(delta: float) -> void:
 			var flat := Basis(y.cross(Vector3.DOWN).normalized(), y, Vector3.DOWN).orthonormalized().get_rotation_quaternion()
 			n.quaternion = n.quaternion.slerp(flat, 1.0 - exp(-7.0 * delta))
 		elif s._beast_ok():
-			n.global_position = s.beast.motion.palm(h["palm"]) + (h["off"] as Vector3)
 			var open := smoothstep(3.0, 3.5, t)
-			n.quaternion = (h["q"] as Quaternion) * Quaternion(Vector3.BACK, float(h["side"]) * -0.5 * open) * Quaternion(Vector3.RIGHT, 0.06 * sin(t * 11.0 + float(h["side"])))
+			n.global_position = s.beast.motion.palm(h["palm"]) + (h["off"] as Vector3) + (h["away"] as Vector3) * 0.26 * open
+			n.quaternion = (h["q"] as Quaternion) * Quaternion(Vector3.BACK, float(h["side"]) * -0.22 * open) * Quaternion(Vector3.RIGHT, 0.06 * sin(t * 11.0 + float(h["side"])))
 		var m: ShaderMaterial = h["mat"]
 		m.set_shader_parameter("to_doll", n.global_transform.affine_inverse())
 		m.set_shader_parameter("eat", 0.24 + 0.14 * smoothstep(3.0, 4.2, t) + 0.5 * smoothstep(4.3, 5.5, t))
@@ -442,7 +442,7 @@ func _split() -> void:
 			var mid: Vector3 = (s.beast.motion.palm(0) + s.beast.motion.palm(1)) * 0.5
 			p = 0 if (s.beast.motion.palm(0) - mid).dot(out) > (s.beast.motion.palm(1) - mid).dot(out) else 1
 		var off: Vector3 = at.origin - s.beast.motion.palm(p) if s._beast_ok() else Vector3.ZERO
-		_halves.append({"node": n, "mat": m, "palm": p, "off": off, "q": n.quaternion, "side": sx, "vel": out * 0.8, "down": false,
+		_halves.append({"node": n, "mat": m, "palm": p, "off": off, "q": n.quaternion, "side": sx, "away": out, "vel": out * 0.8, "down": false,
 			"out": 1.0 if out.dot(s._toward.cross(Vector3.UP)) > 0.0 else -1.0})
 		s._spurt(n, Vector3(0.0, -0.05, 0.0), -out)
 		s.torn += 1

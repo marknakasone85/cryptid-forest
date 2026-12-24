@@ -673,6 +673,11 @@ then the monster tearing them apart, kind of like Dead Space."
   No scene on the moving train or boat. The review caught: friends couldn't save each other from the witch or the
   Snallygaster, monsters that slip away after striking sliding back across the map, a Revive prompt that did
   nothing, and a friend who was still loading counting as help.
+- **Three kills the user thought up** (death_kinds.gd, 2026-12-24): *the Hollow Witch* throws a green potion on you,
+  and while you dissolve she drives both hands through you and pulls you in two; *the dwarf* bites your legs off, then
+  hammers what's left of you into the ground with his axe, until one hand is sticking out; *the Grey* lifts you by
+  telepathy, puts one finger through you, and you come apart round it in mid-air. They run a second longer than the
+  others. With a friend up, or with Blood off, you stay in one piece. `--death-reel` shows all fifteen.
 - **Smooth 60** (scripts/game/smooth.gd): on a sharp screen the 3D world is drawn at a sensible size and Apple's
   MetalFX sharpens it to the full screen; words and menus stay full size. Under 60 it draws a little smaller,
   sees whether that helped (if not, it goes back: something else is slow), and grows again when there's room.
