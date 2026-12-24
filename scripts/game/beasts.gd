@@ -73,6 +73,64 @@ static func _p(parent: Node, key: String, pts: Array, rads: Array, look: Diction
 	return mi
 
 
+## A part sculpted in clay (S.baked), with its fur if the look has any. `side` -1: mirrored for the right side.
+static func _c(parent: Node, key: String, look: Dictionary, side: float = 1.0, pos: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := S.part(parent, S.baked(key, side < 0.0), look["skin"], pos)
+	if look["fur"] != null:
+		S.fur(mi, look["fur"])
+	return mi
+
+
+## The look of a clay part: see S.baked_coat. `furred` false: bare skin only.
+static func clay(d: Dictionary, furred: bool = true) -> Dictionary:
+	return {"skin": S.baked_coat(d, false), "fur": S.baked_coat(d, true) if furred else null}
+
+
+## A joint at `pos` under `parent`.
+static func _joint(parent: Node3D, pos: Vector3, nm: String = "") -> Node3D:
+	var j := Node3D.new()
+	j.position = pos
+	if nm != "":
+		j.name = nm
+	parent.add_child(j)
+	return j
+
+
+## Both arms or both legs in clay: `key`_u and `key`_l, at `at` (the left side's), the lower half on a joint `mid`
+## down from it. Returns [pivots, joints], right side first.
+static func _clay_limbs(body: Node3D, key: String, at: Vector3, mid: Vector3, look: Dictionary, lo_look: Dictionary = {}) -> Array:
+	var up: Array = []
+	var lo: Array = []
+	for sx: float in [-1.0, 1.0]:
+		var p := _joint(body, Vector3(at.x * sx, at.y, at.z))
+		_c(p, key + "_u", look, sx)
+		var j := _joint(p, Vector3(mid.x * sx, mid.y, mid.z))
+		_c(j, key + "_l", look if lo_look.is_empty() else lo_look, sx)
+		up.append(p)
+		lo.append(j)
+	return [up, lo]
+
+
+## Wet eyeballs with pupils (see S.eye_material), `r` metres in radius, `turn` radians outward. Returns
+## [their shared material, the eyes] so they can turn to look at you.
+static func _eyeballs(head: Node3D, kind: String, iris: Color, white: Color, pos: Vector3, r: float, turn: float = 0.0,
+		squash: Vector3 = Vector3.ONE) -> Array:
+	var em := S.eye_material(kind, iris, white)
+	var balls: Array = []
+	for sx: float in ([-1.0, 1.0] if pos.x > 0.0 else [1.0]):
+		var e := S.part(head, S.eye_mesh(), em, Vector3(pos.x * sx, pos.y, pos.z), Vector3(0, turn * sx, 0), squash * r)
+		e.set_meta("spike", true)
+		balls.append(e)
+	return [em, balls]
+
+
+## The invisible ball that decides head shots: it must sit where the head you see is.
+static func _skull(head: Node3D, r: float, pos: Vector3, scl: Vector3) -> MeshInstance3D:
+	var b := Mats.ball(head, r, pos, Mats.solid(Color.BLACK), scl)
+	b.visible = false
+	return b
+
+
 ## A leg or arm: a pivot at `at` (hip or shoulder) holding the upper part, and a joint (knee, hock,
 ## elbow) at the upper part's last point holding the lower part. Returns [pivot, joint].
 static func _limb(parent: Node3D, key: String, at: Vector3, up_p: Array, up_r: Array, lo_p: Array, lo_r: Array,
@@ -478,46 +536,24 @@ static func _biped_limbs(body: Node3D, key: String, leg: Dictionary, arm: Dictio
 	return {"legs": legs, "shins": shins, "arms": arms, "forearms": fores}
 
 
-## Bigfoot: 2.6 m, massive shoulders and a sloping back, no neck, a crested head with a heavy brow and a
-## dark leathery face, arms down to its knees, huge feet. Shaggy reddish-brown hair everywhere but the
-## face, palms and soles.
+## Bigfoot: 2.6 m, hunched under a hump of muscle, no neck, a crested head thrust forward with a heavy brow,
+## small sunken eyes, flared nostrils and a jaw full of uneven yellow teeth. Shaggy, matted hair in tufts
+## everywhere but the dark leathery face, palms and soles; old claw marks across its chest and one eye.
 static func bigfoot() -> Dictionary:
 	var root := Node3D.new()
-	var look := furry({"base": Color(0.25, 0.155, 0.09), "back": Color(0.2, 0.12, 0.07), "belly": Color(0.27, 0.18, 0.11),
-		"len": 0.075, "density": 150.0, "droop": 0.75})
-	var face := S.skin(Color(0.13, 0.1, 0.08), 0.7, 0.9, 0.1)
-	var body := Node3D.new()
-	root.add_child(body)
-	_p(body, "bf_torso", _v3([0, 0.95, 0.02, 0, 1.25, 0.06, 0, 1.6, 0.08, 0, 1.92, 0.04, 0, 2.15, -0.02, 0, 2.3, 0.05]),
-		_v2([0.3, 0.22, 0.38, 0.28, 0.44, 0.31, 0.47, 0.3, 0.36, 0.29, 0.2, 0.2]), look, Vector3.ZERO, Vector3.ZERO, 18)
-	var head := Node3D.new()
-	head.position = Vector3(0, 2.36, 0.2)
-	body.add_child(head)
-	_p(head, "bf_head", _v3([0, -0.2, 0.02, 0, -0.08, 0.0, 0, 0.06, -0.02, 0, 0.2, -0.06, 0, 0.29, -0.1]),
-		_v2([0.16, 0.15, 0.2, 0.19, 0.2, 0.2, 0.15, 0.17, 0.05, 0.1]), look, Vector3.ZERO, Vector3.ZERO, 16)
-	_p(head, "bf_face", _v3([0, -0.05, 0.08, 0, -0.08, 0.15, 0, -0.11, 0.19]), _v2([0.14, 0.13, 0.12, 0.1, 0.07, 0.06]), bare(face))
-	_p(head, "bf_brow", _v3([-0.12, 0.05, 0.15, 0, 0.065, 0.18, 0.12, 0.05, 0.15]), _v2([0.04, 0.035, 0.05, 0.04, 0.04, 0.035]), bare(face), Vector3.ZERO, Vector3.ZERO, 10)
-	Mats.ball(head, 0.04, Vector3(0, -0.02, 0.215), face, Vector3(1.3, 0.8, 0.8))
-	Mats.box(head, Vector3(0.1, 0.012, 0.03), Vector3(0, -0.13, 0.19), Mats.solid(Color(0.04, 0.02, 0.02)))
-	var em := _eyes(head, Color(1.0, 0.55, 0.12), 1.6, 0.066, Vector3(0, 0.015, 0.185), 0.021)
-	var skull := Mats.ball(head, 0.24, Vector3(0, 0.02, 0), face, Vector3(1.0, 1.15, 1.0))
-	skull.visible = false
-	var lims := _biped_limbs(body, "bf",
-		{"at": Vector3(0.2, 1.0, 0.0), "up_p": [0, 0.08, 0, 0, -0.22, 0.03, 0, -0.48, 0.03], "up_r": [0.21, 0.21, 0.19, 0.19, 0.13, 0.14],
-			"lo_p": [0, 0, 0, 0, -0.22, -0.03, 0, -0.42, -0.01], "lo_r": [0.13, 0.14, 0.12, 0.14, 0.085, 0.09]},
-		{"at": Vector3(0.44, 1.97, 0.05), "up_p": [0, 0.04, 0, 0, -0.25, 0.0, 0, -0.6, 0.02], "up_r": [0.15, 0.16, 0.14, 0.14, 0.11, 0.11],
-			"lo_p": [0, 0, 0, 0, -0.28, 0.03, 0, -0.52, 0.04], "lo_r": [0.12, 0.11, 0.11, 0.1, 0.075, 0.065]},
-		look, {},
-		func(j: Node3D, end: Vector3) -> void:
-			_p(j, "bf_foot", _v3([0, -0.02, -0.07, 0, -0.04, 0.1, 0, -0.05, 0.26]), _v2([0.075, 0.06, 0.11, 0.05, 0.1, 0.04]), look, end, Vector3.ZERO, 12),
-		func(j: Node3D, end: Vector3) -> void:
-			_p(j, "bf_palm", _v3([0, 0.02, 0, 0, -0.1, 0.01, 0, -0.16, 0.02]), _v2([0.07, 0.04, 0.08, 0.04, 0.07, 0.035]), bare(face), end, Vector3.ZERO, 10)
-			for f in range(4):
-				var fx := (f - 1.5) * 0.032
-				_p(j, "bf_finger", _v3([0, 0, 0, 0, -0.06, 0.01, 0, -0.11, 0.03]), _v2([0.019, 0.019, 0.017, 0.017, 0.014, 0.014]), bare(face), end + Vector3(fx, -0.15, 0.02), Vector3.ZERO, 6)
-			_p(j, "bf_finger", _v3([0, 0, 0, 0, -0.06, 0.01, 0, -0.11, 0.03]), _v2([0.019, 0.019, 0.017, 0.017, 0.014, 0.014]), bare(face), end + Vector3(0.0, -0.05, 0.06), Vector3(-0.6, 0, 0), 6))
-	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
-		"forearms": lims["forearms"], "eyes": em, "kind": "biped", "head_h": 2.36, "skull": skull}
+	var look := clay({"len": 0.085, "density": 190.0, "droop": 0.8, "clump": 26.0, "bump": 0.55})
+	var body := _joint(root, Vector3.ZERO)
+	_c(body, "bf_torso", look)
+	var head := _joint(body, Vector3(0, 2.3, 0.27))
+	_c(head, "bf_head", look)
+	var jaw := _joint(head, Vector3(0, -0.075, 0.0))
+	_c(jaw, "bf_jaw", look)
+	var ey := _eyeballs(head, "round", Color(1.0, 0.42, 0.06), Color(0.42, 0.33, 0.24), Vector3(0.062, 0.013, 0.139), 0.0205, 0.14)
+	var skull := _skull(head, 0.24, Vector3(0, 0.01, 0.02), Vector3(0.95, 1.15, 1.05))
+	var ar := _clay_limbs(body, "bf_arm", Vector3(0.44, 1.97, 0.05), Vector3(0.01, -0.62, 0.01), look)
+	var lg := _clay_limbs(body, "bf_leg", Vector3(0.2, 1.0, 0.0), Vector3(0, -0.5, 0.03), look)
+	return {"root": root, "body": body, "head": head, "legs": lg[0], "shins": lg[1], "arms": ar[0],
+		"forearms": ar[1], "eyes": ey[0], "balls": ey[1], "jaw": jaw, "kind": "biped", "head_h": 2.32, "skull": skull}
 
 
 ## Wendigo: 2.9 m of starved, stretched grey skin over bone: a sunken belly and ribs that stand out, a

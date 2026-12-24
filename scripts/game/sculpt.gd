@@ -5,6 +5,7 @@ extends RefCounted
 ## Fur is drawn as shells: copies of a part pushed out a little at a time, each keeping only the bits of
 ## the hairs that reach that high (the classic fur trick, so it costs no textures).
 ## Shots are tested against the parts' real triangles (see ray), banded so only a few are tried.
+## The monsters' faces, hands and bodies are finer still: sculpted in clay by tools/monsters/ (see baked()).
 ## Used through preload (a new class_name isn't known to exported or headless runs without an import).
 
 static var _meshes := {}
@@ -266,6 +267,179 @@ static func _closest_on_tri(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> V
 	return a + ab * (vb * den) + ac * (vc * den)
 
 
+## A part sculpted in clay (tools/monsters/, kept in art/monsters/): the monsters' faces, hands, ribs. Its corners
+## carry the colour, how wet the skin is, how long the fur grows there and where old blood goes, so it's drawn
+## with baked_coat() or hide(). `mirror`: the same part for the other side of the body.
+static func baked(key: String, mirror: bool = false) -> ArrayMesh:
+	var k := key + ("~" if mirror else "")
+	if _meshes.has(k):
+		return _meshes[k]
+	var m := load("res://art/monsters/%s.res" % key) as ArrayMesh
+	var a := m.surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	if mirror:
+		var nn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		for i in range(v.size()):
+			v[i].x = -v[i].x
+			nn[i].x = -nn[i].x
+		for q in range(0, idx.size(), 3):
+			var tmp := idx[q + 1]
+			idx[q + 1] = idx[q + 2]
+			idx[q + 2] = tmp
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = nn
+		arr[Mesh.ARRAY_COLOR] = a[Mesh.ARRAY_COLOR]
+		arr[Mesh.ARRAY_TEX_UV] = a[Mesh.ARRAY_TEX_UV]
+		arr[Mesh.ARRAY_INDEX] = idx
+		m = ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	# for shots, as in tube(): neighbouring triangles in bunches, each with a ball round it
+	var tris := PackedVector3Array()
+	tris.resize(idx.size())
+	for i in range(idx.size()):
+		tris[i] = v[idx[i]]
+	var bands: Array = []
+	var nt := idx.size() / 3
+	for f in range(0, nt, 24):
+		var cnt := mini(24, nt - f)
+		var bmin := tris[f * 3]
+		var bmax := bmin
+		for q in range(f * 3, (f + cnt) * 3):
+			bmin = bmin.min(tris[q])
+			bmax = bmax.max(tris[q])
+		bands.append([(bmin + bmax) * 0.5, (bmax - bmin).length() * 0.5 + 0.001, f, cnt])
+	m.set_meta("tris", tris)
+	m.set_meta("bands", bands)
+	var ab := m.get_aabb()
+	m.set_meta("ball", [ab.get_center(), ab.size.length() * 0.5 + 0.001])
+	m.set_meta("key", key)
+	m.set_meta("baked", true)
+	_meshes[k] = m
+	return m
+
+
+## The skin of a clay part. d: len (longest fur, metres), density, droop, tint, bump (how leathery), clump.
+## `shell`: the fur itself. A part with no fur at all just uses this with shell false.
+static func baked_coat(d: Dictionary, shell: bool) -> ShaderMaterial:
+	var key := "baked%s%s%d" % [str(d), str(shell), shell_count()]
+	if _mats.has(key):
+		return _mats[key]
+	if not _mats.has("_baked"):
+		RenderingServer.global_shader_parameter_add("old_blood", RenderingServer.GLOBAL_VAR_TYPE_FLOAT, 1.0 if Settings.blood else 0.0)
+		var sh := Shader.new()
+		sh.code = COAT_SHADER.replace("shader_type spatial;", "shader_type spatial;\n#define BAKED")
+		_mats["_baked"] = sh
+	var m := ShaderMaterial.new()
+	m.shader = _mats["_baked"]
+	m.set_shader_parameter("base_col", d.get("tint", Color.WHITE))
+	m.set_shader_parameter("fur_len", float(d.get("len", 0.03)))
+	m.set_shader_parameter("density", float(d.get("density", 260.0)))
+	m.set_shader_parameter("droop", float(d.get("droop", 0.4)))
+	m.set_shader_parameter("rough", float(d.get("rough", 0.95)))
+	m.set_shader_parameter("clump", float(d.get("clump", 34.0)))
+	m.set_shader_parameter("bump", float(d.get("bump", 0.5)))
+	m.set_shader_parameter("grain", float(d.get("grain", 7.0)))
+	m.set_shader_parameter("glow", float(d.get("glow", 0.0)))
+	m.set_shader_parameter("detail", _noise_tex(true))
+	m.set_shader_parameter("shell", 1.0 if shell else 0.0)
+	m.set_shader_parameter("bare_ao", 0.5 if shell_count() > 0 else 0.88)
+	_mats[key] = m
+	return m
+
+
+## Old blood on the monsters shows or not (the Blood setting).
+static func show_blood(on: bool) -> void:
+	if _mats.has("_baked"):
+		RenderingServer.global_shader_parameter_set("old_blood", 1.0 if on else 0.0)
+
+
+## An eyeball looking along +z: a dark pupil in a coloured iris, a bloodshot white. `kind`: "round", "slit" (a
+## cat's or a snake's), "bar" (a goat's), "pin" (a tiny pupil) or "blind" (clouded over). The returned material's
+## emission is the eye's own shine: the iris and the white glow, the pupil stays black.
+static func eye_material(kind: String, iris: Color, white: Color) -> StandardMaterial3D:
+	var key := "eye_%s_%s_%s" % [kind, iris.to_html(), white.to_html()]
+	if not _mats.has(key):
+		var n := 64
+		var im := Image.create(n, n, true, Image.FORMAT_RGB8)
+		var gl := Image.create(n, n, true, Image.FORMAT_RGB8)
+		for y in range(n):
+			for x in range(n):
+				var p := Vector2(x + 0.5, y + 0.5) / n * 2.0 - Vector2.ONE
+				var r := p.length()
+				var an := p.angle()
+				var streak := 0.8 + 0.25 * sin(an * 23.0 + sin(an * 7.0) * 2.0)
+				var pupil := 0.0
+				match kind:
+					"slit":
+						pupil = 1.0 - smoothstep(0.85, 1.15, Vector2(p.x / 0.13, p.y / 0.62).length())
+					"bar":
+						pupil = 1.0 - smoothstep(0.85, 1.15, maxf(absf(p.x) / 0.42, absf(p.y) / 0.13))
+					"pin":
+						pupil = 1.0 - smoothstep(0.09, 0.14, r)
+					"blind":
+						pupil = 0.35 * (1.0 - smoothstep(0.1, 0.3, r))
+					_:
+						pupil = 1.0 - smoothstep(0.2, 0.26, r)
+				var ir := 0.62 if kind != "pin" else 0.42
+				var in_iris := 1.0 - smoothstep(ir - 0.05, ir + 0.03, r)
+				var c := iris * (streak * lerpf(1.15, 0.45, smoothstep(ir * 0.55, ir, r)))
+				var vein := maxf(0.0, sin(an * 9.0 + r * 5.0 + sin(r * 21.0) * 0.6) - 0.72) * 3.0 * smoothstep(ir, 1.0, r)
+				var w := white.lerp(Color(0.45, 0.05, 0.04), clampf(vein, 0.0, 0.85)) * lerpf(1.0, 0.45, smoothstep(0.75, 1.0, r))
+				c = w.lerp(c, in_iris) * (1.0 - pupil)
+				c.a = 1.0
+				im.set_pixel(x, y, c)
+				var g := (0.16 + 0.84 * in_iris * streak * lerpf(1.0, 0.35, smoothstep(ir * 0.6, ir, r))) * (1.0 - pupil)
+				gl.set_pixel(x, y, Color(g, g, g))
+		im.generate_mipmaps()
+		gl.generate_mipmaps()
+		_mats[key] = [ImageTexture.create_from_image(im), ImageTexture.create_from_image(gl)]
+	var m := StandardMaterial3D.new()   # (each creature turns its own eyes up and down)
+	m.albedo_texture = _mats[key][0]
+	m.roughness = 0.04
+	m.metallic_specular = 0.9
+	m.emission_enabled = true
+	m.emission = iris
+	m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	m.emission_texture = _mats[key][1]
+	return m
+
+
+## The eyeball itself, 1 m across the radius, its picture laid on from the front.
+static func eye_mesh() -> ArrayMesh:
+	if _meshes.has("_eye"):
+		return _meshes["_eye"]
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var idx := PackedInt32Array()
+	var rings := 6
+	var sides := 12
+	for i in range(rings + 1):
+		var a := PI * 0.62 * i / rings
+		for j in range(sides):
+			var b := TAU * j / sides
+			var p := Vector3(sin(a) * cos(b), sin(a) * sin(b), cos(a))
+			v.append(p)
+			uv.append(Vector2(0.5 + p.x * 0.5, 0.5 - p.y * 0.5) if a < PI * 0.5 else Vector2(0.5 + cos(b) * 0.5, 0.5 - sin(b) * 0.5))
+	for i in range(rings):
+		for j in range(sides):
+			var p := i * sides + j
+			var q := i * sides + (j + 1) % sides
+			idx.append_array([p, q, p + sides, q, q + sides, p + sides])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = v
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_meshes["_eye"] = m
+	return m
+
+
 ## A part on `parent`: the mesh with its material, at `pos`, turned by `rot`.
 static func part(parent: Node, mesh: Mesh, mat: Material, pos: Vector3 = Vector3.ZERO, rot: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -307,6 +481,8 @@ static func _fur_child(mi: MeshInstance3D, coat: ShaderMaterial, layers: int, fr
 	var key := "%d_%d" % [mi.mesh.get_instance_id(), layers]
 	if not _shells.has(key):
 		_shells[key] = _shell_mesh(mi.mesh as ArrayMesh, layers)
+	if _shells[key] == null:
+		return null
 	var f := MeshInstance3D.new()
 	f.mesh = _shells[key]
 	f.material_override = coat
@@ -326,6 +502,35 @@ static func _shell_mesh(src: ArrayMesh, layers: int) -> ArrayMesh:
 	var nn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
 	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
 	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var cols := PackedColorArray()
+	if src.has_meta("baked"):   # only where fur grows
+		var some := PackedInt32Array()
+		for q in range(0, idx.size(), 3):
+			if uv[idx[q]].x + uv[idx[q + 1]].x + uv[idx[q + 2]].x > 0.12:
+				some.append_array([idx[q], idx[q + 1], idx[q + 2]])
+		var to := {}
+		var v2 := PackedVector3Array()
+		var n2 := PackedVector3Array()
+		var u2 := PackedVector2Array()
+		var c2 := PackedColorArray()
+		var col: PackedColorArray = a[Mesh.ARRAY_COLOR]
+		for q in range(some.size()):
+			var i := some[q]
+			if not to.has(i):
+				to[i] = v2.size()
+				v2.append(v[i])
+				n2.append(nn[i])
+				u2.append(uv[i])
+				c2.append(col[i])
+			some[q] = to[i]
+		if some.is_empty():
+			return null
+		v = v2
+		nn = n2
+		uv = u2
+		idx = some
+		for s in range(layers):
+			cols.append_array(c2)
 	var ov := PackedVector3Array()
 	var on := PackedVector3Array()
 	var ou := PackedVector2Array()
@@ -347,6 +552,8 @@ static func _shell_mesh(src: ArrayMesh, layers: int) -> ArrayMesh:
 	arr[Mesh.ARRAY_NORMAL] = on
 	arr[Mesh.ARRAY_TEX_UV] = ou
 	arr[Mesh.ARRAY_TEX_UV2] = ou2
+	if not cols.is_empty():
+		arr[Mesh.ARRAY_COLOR] = cols
 	arr[Mesh.ARRAY_INDEX] = oi
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
@@ -373,6 +580,16 @@ uniform vec4 runs[8];
 varying float h;
 varying vec3 mp;
 varying vec3 mn;
+#ifdef BAKED
+global uniform float old_blood;
+uniform sampler2D detail : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float clump = 34.0;    // tufts to the metre
+uniform float bump = 0.5;
+uniform float grain = 7.0;     // the skin's leathery pattern: repeats to the metre
+uniform float glow = 0.0;
+varying vec4 vc;               // the clay's own colour (and roughness)
+varying vec2 vf;               // how long the fur is here, old blood
+#endif
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) {
@@ -400,8 +617,16 @@ void vertex() {
 	h = UV2.x * shell;
 	mp = VERTEX;
 	mn = NORMAL;
+#ifdef BAKED
+	vc = COLOR;
+	vf = UV;
+#endif
 	if (shell > 0.5) {
+#ifdef BAKED
+		float L = fur_len * UV.x * (0.75 + 0.5 * vnoise(VERTEX.xy * 9.0 + VERTEX.z * 7.0));
+#else
 		float L = fur_len * (0.8 + 0.4 * vnoise(UV * 9.0));
+#endif
 		L *= 1.0 - 0.75 * wound_k(VERTEX, 1.4);   // wet fur lies flat
 		vec3 g = normalize((inverse(MODEL_MATRIX) * vec4(0.0, -1.0, 0.0, 0.0)).xyz);
 		vec3 wind = vec3(sin(TIME * 2.3 + VERTEX.y * 9.0), 0.0, cos(TIME * 1.9 + VERTEX.x * 7.0)) * 0.12;
@@ -409,6 +634,52 @@ void vertex() {
 	}
 }
 void fragment() {
+#ifdef BAKED
+	// laid on from whichever side the skin faces
+	vec3 an = abs(normalize(mn));
+	int ax = an.y > an.x && an.y > an.z ? 1 : (an.x > an.z ? 0 : 2);
+	vec2 q = ax == 1 ? mp.xz : (ax == 0 ? mp.zy : mp.xy);
+	vec3 c = pow(vc.rgb, vec3(2.2)) * base_col;
+	float bare = 1.0 - smoothstep(0.04, 0.3, vf.x);
+	float gore = old_blood * smoothstep(0.42, 0.72, vf.y * 0.62 + 0.3 * vnoise(vec2(q.x * 120.0, q.y * 30.0)) + 0.2 * vnoise(q * 210.0));   // dried, in runs and flecks
+	float wet = wound_n > 0 ? wound_k(mp, 1.0) : 0.0;
+	float ao = 1.0;
+	float r_ = mix(rough, vc.a, bare);
+	if (shell > 0.5) {
+		if (wound_n > 0 && wound_k(mp, 0.55) > 0.9) discard;
+		// hairs lean together into tufts, more towards their ends
+		vec2 tc = (floor(q * clump) + 0.5 + (vec2(hash(floor(q * clump)), hash(floor(q * clump) + 5.3)) - 0.5) * 0.7) / clump;
+		float lean = 0.62 * h * h * (0.55 + 0.45 * vf.x);
+		vec2 g = mix(q, tc + (q - tc) / (1.0 - lean), 1.0) * density;
+		vec2 cell = floor(g);
+		float rnd = hash(cell);
+		float strand = mix(0.35, 1.0, rnd);
+		float aa = length(fwidth(q * density));
+		if (vf.x < 0.03) discard;
+		if (aa > 0.9) {
+			if (h > 0.45 + 0.5 * vnoise(q * clump * 1.7)) discard;
+		} else {
+			float rad = 0.55 * (1.0 - h / strand);
+			if (h > strand || length(fract(g) - 0.5) > rad + 0.06) discard;
+		}
+		ao = mix(0.28, 1.1, h);
+		c *= 0.8 + 0.4 * rnd;
+		c *= 0.8 + 0.4 * hash(floor(q * clump));
+	} else {
+		float far = smoothstep(12.0, 45.0, length(VERTEX));
+		ao = mix(mix(bare_ao, 0.85, far), 1.0, bare);
+		vec3 d = texture(detail, q * grain).rgb * 2.0 - 1.0;
+		vec3 t = ax == 1 ? vec3(d.x, 0.0, d.y) : (ax == 0 ? vec3(0.0, d.y, d.x) : vec3(d.x, d.y, 0.0));
+		NORMAL = normalize(NORMAL - (VIEW_MATRIX * MODEL_MATRIX * vec4(t, 0.0)).xyz * bump * bare);
+		c *= 0.82 + 0.36 * vnoise(q * 60.0) * bare + 0.18 * (1.0 - bare);
+	}
+	c = mix(c * ao, vec3(0.02, 0.0022, 0.0014) * (0.5 + 0.5 * h), gore * 0.9);
+	ALBEDO = mix(c, blood_col * (0.35 + 0.35 * h), wet * 0.92);
+	ROUGHNESS = mix(mix(r_, 0.42, gore), 0.4, wet);
+	SPECULAR = mix(0.5 * bare + 0.2 * (1.0 - bare), 0.5, max(gore, wet));
+	BACKLIGHT = c * 0.1 * h;
+	EMISSION = c * glow;
+#else
 	// the coat: darker along the back, lighter underneath, a little patchy, maybe spotted
 	float up = mn.y;
 	vec3 c = mix(base_col, back_col, smoothstep(0.35, 0.9, up));
@@ -448,6 +719,7 @@ void fragment() {
 	ROUGHNESS = mix(rough, 0.4, wet);
 	SPECULAR = mix(0.25, 0.45, wet);
 	BACKLIGHT = c * 0.12 * h;
+#endif
 }
 """
 
