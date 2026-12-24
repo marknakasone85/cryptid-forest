@@ -320,6 +320,7 @@ func _ready() -> void:
 	if group == "witch":
 		_crone = game.daylight < 0.35 or game.flags.has("witch_skin")
 	rig = Models.creature("witch_crone" if _crone else type, cid)
+	Mats.off_decals(rig["root"])
 	model = rig["root"]
 	add_child(model)
 	motion = MOTION.new(rig, "witch_crone" if _crone else type, cid)
@@ -2749,6 +2750,7 @@ func _set_form(crone: bool, force: bool = false) -> void:
 	if model:
 		model.queue_free()
 	rig = Models.creature("witch_crone" if crone else "witch")
+	Mats.off_decals(rig["root"])
 	model = rig["root"]
 	add_child(model)
 	motion = MOTION.new(rig, "witch_crone" if crone else type, cid)

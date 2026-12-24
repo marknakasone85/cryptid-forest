@@ -243,6 +243,8 @@ func _build_body() -> void:
 	body_root.add_child(rig["root"])
 	if is_local:
 		_set_layers(body_root, BODY_LAYER)
+	else:
+		Mats.off_decals(body_root)
 
 
 func _set_layers(n: Node, layer: int) -> void:

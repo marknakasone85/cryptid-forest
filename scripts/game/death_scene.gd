@@ -140,6 +140,7 @@ func _build_doll() -> void:
 	_rig = Models.human(jacket, Color(0.17, 0.2, 0.28), skin, victim.color, "beanie")
 	var root: Node3D = _rig["root"]
 	_doll.add_child(root)
+	Mats.off_decals(root)
 	root.position = Vector3(0, -CHEST, 0)
 	for i in range(2):
 		_limb(_rig["arms"][i], Vector3.DOWN, 0.64)
@@ -178,7 +179,7 @@ func _drop_things() -> void:
 	at.y = _ground(at + Vector3.UP, _floor) + 0.06
 	var lamp := SpotLight3D.new()
 	lamp.light_color = Color(1.0, 0.93, 0.8)
-	lamp.light_energy = 1.0 + 8.0 * night
+	lamp.light_energy = 2.0 + 7.0 * night
 	lamp.spot_range = 13.0
 	lamp.spot_angle = 44.0
 	lamp.spot_attenuation = 0.45
@@ -192,10 +193,10 @@ func _drop_things() -> void:
 	rim.omni_range = 7.0
 	add_child(rim)
 	rim.global_position = _start + _toward * 0.6 - away * 2.4 + Vector3.UP * 3.0
-	if mine and night > 0.0:   # and a very soft one from the camera's side, so nothing is lost in pure black
+	if mine:   # and a very soft one from the camera's side, so nothing is lost in pure black (or a hill's shadow)
 		var fill := OmniLight3D.new()
 		fill.light_color = Color(0.8, 0.85, 1.0)
-		fill.light_energy = 0.35 * night
+		fill.light_energy = lerpf(1.1, 0.35, night)
 		fill.omni_range = 6.5
 		add_child(fill)
 		fill.global_position = _middle() + _cam_offset(_cam_side) * 0.8 + Vector3.UP * 0.6
@@ -262,7 +263,7 @@ func _pick_side() -> void:
 
 
 func _cam_offset(a: float) -> Vector3:
-	return (_toward * -1.0).rotated(Vector3.UP, a) * _cam_r + Vector3.UP * (0.3 + _cam_r * 0.09)
+	return (_toward * -1.0).rotated(Vector3.UP, a) * _cam_r + Vector3.UP * (0.3 + _cam_r * 0.09 + (0.85 if _style == "maul" else 0.0))   # (over the bushes, down at you)
 
 
 ## How far along a -> b (0 to 1) you can see.
@@ -357,7 +358,7 @@ func _move_doll(real: float) -> void:
 			_vel.x = 0.0
 			_vel.z = 0.0
 			next = Vector3(_doll.global_position.x, next.y, _doll.global_position.z)
-		_floor = _ground(_doll.global_position + Vector3.UP * 0.3, _floor)
+		_floor = _ground(next + Vector3.UP * 1.1, _floor)   # (from well above: on a hillside it falls into the slope)
 		if next.y <= _floor + 0.16:
 			next.y = _floor + 0.16
 			_landed = true
@@ -460,18 +461,38 @@ func _tear(i: int, side: Vector3) -> void:
 	add_child(holder)
 	holder.global_position = middle
 	n.reparent(holder, true)
-	var red := Mats.solid(Color(0.2, 0.012, 0.01), 0.55)
 	var bone := Mats.solid(Color(0.85, 0.8, 0.7), 0.5)
 	var up: Vector3 = l["rest"]
-	Mats.ball(n, 0.07, up * 0.03, red, Vector3(1, 0.7, 1), 10)
-	Mats.cyl(n, 0.016, 0.02, 0.08, -up * 0.04, bone)
+	var r: float = [0.066, 0.1, 0.066, 0.1, 0.055][i]
+	_stump(n, -up * (0.035 if i == 4 else r * 0.62), r, -up)
+	Mats.cyl(n, 0.016, 0.02, 0.09, -up * (0.05 + r * 0.6), bone)
 	var stump: Vector3 = _doll.global_transform.affine_inverse() * at
-	Mats.ball(_doll, 0.085, stump, red, Vector3(1, 0.8, 1), 10)
+	_stump(_doll, stump + up * 0.02, r * 1.05, up)
 	_spurt(_doll, stump, side)
 	_spurt(n, Vector3.ZERO, -side)
 	Sfx.play_at("rip", at, 4.0, _rng.randf_range(0.9, 1.1), 45.0)
 	_bits.append({"node": holder, "vel": side * _rng.randf_range(2.0, 3.4) + Vector3.UP * _rng.randf_range(2.6, 4.0) - _toward * _rng.randf_range(0.0, 1.5),
 		"spin": Vector3(_rng.randf_range(-9, 9), _rng.randf_range(-6, 6), _rng.randf_range(-9, 9)), "r": 0.08, "rest": false, "blood": 0.05})
+
+
+## A ragged wound: lumps and shreds of wet red, no two alike.
+func _stump(on: Node3D, at: Vector3, r: float, out: Vector3) -> void:
+	var wet := StandardMaterial3D.new()
+	wet.albedo_color = Color(0.17, 0.008, 0.006)
+	wet.roughness = 0.62
+	wet.metallic_specular = 0.25
+	var dry := Mats.solid(Color(0.07, 0.004, 0.004), 0.95)
+	out = out.normalized() if out.length() > 0.01 else Vector3.UP
+	var a := out.cross(Vector3.RIGHT if absf(out.x) < 0.8 else Vector3.UP).normalized()
+	for k in range(9):
+		var ang := TAU * k / 9.0 + _rng.randf_range(-0.3, 0.3)
+		var side := a.rotated(out, ang)
+		var p := at + side * r * _rng.randf_range(0.35, 0.85) + out * _rng.randf_range(-0.012, 0.012)
+		Mats.ball(on, r * _rng.randf_range(0.28, 0.5), p, wet if k % 3 else dry, Vector3(1, _rng.randf_range(0.5, 1.1), 1), 6)
+		if k % 2 == 0:   # shreds of cloth and skin
+			var c := Mats.cyl(on, 0.002, r * 0.2, r * _rng.randf_range(0.7, 1.5), p + side * r * 0.25 + out * r * 0.4, dry if k % 4 else wet, Vector3.ZERO, 5)
+			c.basis = Basis(Quaternion(Vector3.UP, (out + side * _rng.randf_range(0.3, 1.2)).normalized()))
+	Mats.ball(on, r * 0.8, at - out * r * 0.25, dry, Vector3(1, 0.7, 1), 8)
 
 
 func _spurt(on: Node3D, at: Vector3, dir: Vector3) -> void:

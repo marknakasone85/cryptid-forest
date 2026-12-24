@@ -705,6 +705,14 @@ static func splat_texture() -> Texture2D:
 	return tex
 
 
+## Stains on the ground (decals) aren't painted onto this: a monster leaning over a pool of blood got a red face.
+static func off_decals(n: Node) -> void:
+	if n is GeometryInstance3D and (n as GeometryInstance3D).layers == 1:
+		(n as GeometryInstance3D).layers = 4
+	for c in n.get_children():
+		off_decals(c)
+
+
 ## Paints a splatter onto whatever surface is at `pos`, facing `normal`. Old ones fade away.
 static func decal(scene: Node3D, pos: Vector3, normal: Vector3, size: float, color: Color, life: float = 150.0, is_blood: bool = false) -> void:
 	var d := Decal.new()
