@@ -1791,7 +1791,13 @@ func _melee_fx() -> void:
 	Sfx.play_at("swing", global_position + Vector3.UP, -4.0, 1.0, 20.0)
 
 
+## Where a friend's weapon sits: long guns against the shoulder, the rest out in front.
+static func held_at(wid: String) -> Vector3:
+	return Vector3(0.17, 1.41, -0.14) if wid in ["shotgun", "rifle", "lever", "crossbow", "spear"] else Vector3(0.2, 1.33, -0.36)
+
+
 func _set_held(wid: String) -> void:
+	Models.human_unhold(rig)
 	if held:
 		held.queue_free()
 		held = null
@@ -1800,7 +1806,7 @@ func _set_held(wid: String) -> void:
 	var v := Models.weapon_view(wid, true, false)
 	held = v["root"]
 	body_root.add_child(held)
-	held.position = Vector3(0.22, 1.28, -0.32)
+	held.position = held_at(wid)
 	held.scale = Vector3.ONE * 1.1
 
 
@@ -1834,14 +1840,13 @@ func _remote_physics(delta: float) -> void:
 		body_root.rotation.x = lerpf(body_root.rotation.x, 0.0, k)
 		body_root.position.y = 0.0
 		Models.animate_human(rig, _anim_phase, _speed, 1.0 if crouching else 0.0, Time.get_ticks_msec() * 0.001)
-		var arms: Array = rig["arms"]
-		var aim := -1.3 - pitch * 0.8 if net_weapon != "" else 0.0
-		(arms[1] as Node3D).rotation.x = aim
+		var sw := 0.0
 		if swing_t < 1.0:
 			swing_t += delta / 0.3
-			(arms[1] as Node3D).rotation.x = -2.4 + swing_t * 2.0
+			sw = -1.1 * sin(PI * minf(swing_t, 1.0))
 		if held:
-			held.rotation.x = pitch * 0.8
+			held.rotation.x = pitch * 0.8 + sw
+			Models.human_hold(rig, held)
 	if name_tag:
 		name_tag.text = ("DOWN  " if downed else "") + player_name
 		name_tag.modulate = Color(1, 0.3, 0.3) if downed else color

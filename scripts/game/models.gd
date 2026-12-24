@@ -31,6 +31,41 @@ static func animate_human(rig: Dictionary, phase: float, speed: float, crouch: f
 	(rig["head"] as Node3D).rotation.z = sin(t * 0.7) * 0.02
 
 
+## A friend's arms reach for the hands on the weapon they're holding (`held`: weapon_view(id, true, false)).
+static func human_hold(rig: Dictionary, held: Node3D) -> void:
+	if not held.has_meta("hands"):
+		held.set_meta("hands", [held.find_child("HandL", true, false), held.find_child("HandR", true, false)])
+	var hands: Array = held.get_meta("hands")
+	var root: Node3D = rig["root"]
+	for i in range(2):
+		var own: Node3D = (rig["elbows"][i] as Node3D).get_child(1)   # their empty hand
+		var at: Node3D = hands[i]
+		own.visible = at == null or not at.is_visible_in_tree()
+		if at:
+			_reach(rig["arms"][i], rig["elbows"][i], root.to_local(at.global_position) + Vector3(0, -0.015, 0.045), Vector3(-0.5 if i == 0 else 0.5, -1.0, 0.25))
+
+
+static func human_unhold(rig: Dictionary) -> void:
+	for i in range(2):
+		((rig["elbows"][i] as Node3D).get_child(1) as Node3D).visible = true
+		(rig["arms"][i] as Node3D).rotation = Vector3.ZERO
+
+
+## Shoulder and elbow turned so the wrist gets to `to` (in the body's space), the elbow bending toward `hint`.
+static func _reach(sh: Node3D, el: Node3D, to: Vector3, hint: Vector3) -> void:
+	const UP := 0.29
+	const LOW := 0.265
+	var v := to - sh.position
+	var d := clampf(v.length(), 0.12, UP + LOW - 0.004)
+	var n := v.normalized()
+	var a := (UP * UP - LOW * LOW + d * d) / (2.0 * d)
+	var side := (hint - n * hint.dot(n)).normalized()
+	var e := n * a + side * sqrt(maxf(0.0, UP * UP - a * a))
+	var q := Quaternion(Vector3.DOWN, e.normalized())
+	sh.quaternion = q
+	el.quaternion = q.inverse() * Quaternion(Vector3.DOWN, (n * d - e).normalized())
+
+
 # ---------------------------------------------------------------- creatures (face +Z)
 const BEASTS := preload("res://scripts/game/beasts.gd")
 const CF2_BEASTS := preload("res://scripts/game/cf2_beasts.gd")   # Cryptid Forest 2's new monsters

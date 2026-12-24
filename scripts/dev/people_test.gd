@@ -29,12 +29,25 @@ func _ready() -> void:
 			var r := Models.human(Color(0.36, 0.33, 0.24), Color(0.17, 0.2, 0.28), Color(0.78, 0.6, 0.48), Color(0.85, 0.6, 0.1), "beanie")
 			Models.animate_human(r, 0.9, 3.5, 0.0, 0.0)
 			holder.add_child(r["root"])
+		elif id.begins_with("aim_"):   # a friend holding that weapon, as you see them
+			holder = Node3D.new()
+			var wid := id.trim_prefix("aim_")
+			var r := Models.human(Color(0.36, 0.33, 0.24), Color(0.17, 0.2, 0.28), Color(0.78, 0.6, 0.48), Color(0.1, 0.4, 0.8), "beanie")
+			Models.animate_human(r, 0.4, 1.5, 0.0, 0.0)
+			holder.add_child(r["root"])
+			var v: Node3D = Models.weapon_view(wid, true, false)["root"]
+			holder.add_child(v)
+			v.position = Player.held_at(wid)
+			v.scale = Vector3.ONE * 1.1
+			holder.set_meta("hold", [r, v])
 		else:
 			var n := Npc.new()
 			n.setup(id)
 			holder = n
 		add_child(holder)
 		holder.set_process(false)
+		if holder.has_meta("hold"):
+			Models.human_hold(holder.get_meta("hold")[0], holder.get_meta("hold")[1])
 		for l in holder.find_children("*", "Label3D", true, false):
 			l.visible = false
 		var tris := 0
