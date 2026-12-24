@@ -118,14 +118,15 @@ func _process(delta: float) -> void:
 			_patience *= 2.0
 			step = mini(step + 1, STEPS.size() - 1)
 			_apply()
+		elif not _lighter and float(STEPS[step]) < 0.7 and Settings.quality >= 1:
+			# first the things that cost a lot and you hardly see: bounced light, the furthest shadows
+			_lighter = true
+			world.apply_lighter()
+			_wait = 1.5
 		elif step < STEPS.size() - 1 and _rest <= 0.0:
 			_before = fps
 			step += 1
 			_apply()
-		elif step == STEPS.size() - 1 and fps < goal * 0.85 and not _lighter and Settings.quality >= 1:
-			_lighter = true
-			world.apply_lighter()
-			_wait = 2.0
 	else:
 		_good += LOOK
 		if _raised and _good > 10.0:

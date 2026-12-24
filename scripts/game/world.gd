@@ -975,7 +975,7 @@ void sky() {
 		vp.msaa_3d = Viewport.MSAA_DISABLED if Settings.quality >= 1 else Viewport.MSAA_2X
 
 
-## Still under 60 with the picture at its smallest (smooth.gd): no bounced light, simpler shadows, nearer.
+## Under 60 (smooth.gd): no bounced light, simpler shadows, nearer. Hard to notice, and a good fifth of the work.
 func apply_lighter() -> void:
 	env.ssil_enabled = false
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS

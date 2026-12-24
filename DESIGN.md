@@ -681,7 +681,7 @@ then the monster tearing them apart, kind of like Dead Space."
 - **Smooth 60** (scripts/game/smooth.gd): on a sharp screen the 3D world is drawn at a sensible size and Apple's
   MetalFX sharpens it to the full screen; words and menus stay full size. Under 60 it draws a little smaller,
   sees whether that helped (if not, it goes back: something else is slow), and grows again when there's room.
-  At its smallest and still slow it drops the bounced light. The older-Mac safety net (Low) still sits under it.
+  From two thirds down it drops the bounced light and the furthest shadows first (a fifth of the work, hard to see). The older-Mac safety net (Low) still sits under it.
 - **Friends aren't dropped while the game loads** (Net.be_patient): a computer that took over about 30 s to
   build the valley, or stalled for a few seconds just after, was taken for gone, and the friend fell out. Now it
   waits up to 3 minutes, for the first minute of play too. Tests: `--slow-load=SECS`, `--slow-start=SECS`.
