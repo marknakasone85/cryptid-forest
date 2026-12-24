@@ -134,7 +134,12 @@ func load_profile() -> void:
 	kills = data.get("kills", {})
 
 
+var frozen := false   # the home screen's monster guide is open: nothing that happens there is kept
+
+
 func save_profile() -> void:
+	if frozen:
+		return
 	var data := {
 		"name": player_name, "level": level, "xp": xp, "skills": skills, "money": money,
 		"items": items, "weapons": weapons, "slots": slots, "mags": mags, "armor": armor,

@@ -1,0 +1,112 @@
+extends RefCounted
+## The home screen's "Monsters & dangerous animals" (scripts/game/monster_show.gd shows it): what each one is, how
+## it gets you, how to beat it, and what's true about it. Plain words, short lines: kids read this.
+## The real animals' advice follows the US National Park Service's (black bears: don't run, don't play dead, fight
+## back if one really attacks; coyotes: big and loud, never run or turn your back). The legends: CRYPTIDS.md.
+
+## Any weapon stops all of them except the Hollow Witch.
+const ANY := "Every weapon works."
+
+const GROUPS := [["animal", "Real animals"], ["monster", "Monsters of Hollow Creek"], ["part2", "From Cryptid Forest 2"]]
+
+## place: where it stands (a World location), hour: what time it is there, dist: how far off you look at it from,
+## snd: the noise it makes (and its pitch).
+const LIST := [
+	{"kind": "bear", "group": "animal", "name": "Black bear", "place": "farm", "hour": 16.5, "dist": 3.6, "snd": "roar", "pitch": 0.9,
+		"what": "Big, strong and real. Black bears live all over the Appalachian mountains.",
+		"gets": "It charges, knocks you flat and mauls you.",
+		"beat": "Aim for the head. A rifle or a shotgun up close is best.",
+		"real_title": "If you meet a real one",
+		"real": "Don't run, and don't climb a tree: it does both better than you. Stand your ground, look big, make noise, and move away slowly. Never get near a cub. If a black bear really attacks, don't play dead: fight back, and go for its face."},
+	{"kind": "coyote", "group": "animal", "name": "Coyote", "place": "hiker_camp", "hour": 18.0, "dist": 2.8, "snd": "howl", "pitch": 1.4,
+		"what": "A wild dog about as big as a border collie. They often come in twos and threes.",
+		"gets": "It darts in, pulls you down and goes for the throat.",
+		"beat": "One good hit is enough: it runs off as soon as it's hurt.",
+		"real_title": "If you meet a real one",
+		"real": "Never run, and never turn your back on it. Be big and loud: wave your arms, yell and clap until it goes away. Pick up small children and small dogs."},
+	{"kind": "bobcat", "group": "animal", "name": "Bobcat", "place": "beacon_0", "hour": 16.0, "dist": 2.6, "snd": "hiss", "pitch": 0.9,
+		"what": "A wild cat twice the size of a house cat, with a stubby tail.",
+		"gets": "It pounces from cover and doesn't let go.",
+		"beat": "It's quick but not tough. A shotgun is hard to miss with.",
+		"real_title": "If you meet a real one",
+		"real": "Real bobcats are shy and keep away from people. Don't go closer. Back away slowly, facing it. If it won't leave, shout and wave your arms."},
+	{"kind": "bigfoot", "group": "monster", "name": "Bigfoot", "place": "cabin_1", "hour": 18.2, "dist": 5.0, "snd": "roar", "pitch": 0.6,
+		"what": "Two and a half metres of muscle and fur. It stalks you from tree to tree and climbs on your roof at night.",
+		"gets": "It picks you up and pulls you apart.",
+		"beat": "It takes a lot of hits. Aim for the head, keep your distance, and use fire or a steel trap to hold it.",
+		"real_title": "The legend",
+		"real": "The name is from 1958, when huge footprints turned up at Bluff Creek, California. Virginia's mountains have a Bigfoot of their own: the Woodbooger."},
+	{"kind": "wendigo", "group": "monster", "name": "Wendigo", "place": "hiker_camp", "hour": 19.3, "dist": 5.2, "snd": "shriek", "pitch": 0.6,
+		"what": "Starved, stretched and never full. When it's hunting it drops to all fours, and it's faster than you.",
+		"gets": "It holds you up to its teeth and tears.",
+		"beat": "Fire hurts it twice as much: torch, molotov, burning brush. Then shoot for the skull.",
+		"real_title": "The legend",
+		"real": "A winter spirit of hunger and greed in the stories of the Ojibwe, the Cree and other First Nations. The antlers came much later, from artists and films."},
+	{"kind": "hidebehind", "group": "monster", "name": "Hidebehind", "place": "silas", "hour": 19.0, "dist": 4.6, "snd": "mon_click", "pitch": 0.8,
+		"what": "Always behind you. It can only move while nobody is looking at it.",
+		"gets": "It reaches your back unseen, and that's that.",
+		"beat": "Look at it and it can't move. Shoot it while you're looking. With a friend, watch each other's backs.",
+		"real_title": "The legend",
+		"real": "A tall tale lumberjacks told about friends who never came back to camp. However fast you turn round, it's behind you."},
+	{"kind": "chupacabra", "group": "monster", "name": "Chupacabra", "place": "farm", "hour": 19.2, "dist": 2.9, "snd": "hiss", "pitch": 0.7,
+		"what": "Skin, bones and spines. It comes at night, and it's very fast.",
+		"gets": "It pins you to the ground and drinks.",
+		"beat": "Wait until it's close and use the shotgun. It can't take much.",
+		"real_title": "The legend",
+		"real": "Puerto Rico, 1995: farm animals were found dead, and the 'goat-sucker' got the blame. The ones people later caught in Texas were coyotes with a skin disease."},
+	{"kind": "grafton", "group": "monster", "name": "Grafton Monster", "place": "farm", "hour": 18.8, "dist": 5.0, "snd": "growl", "pitch": 0.5,
+		"what": "White, wet and headless. It lives by the river, and its mouth is in its chest.",
+		"gets": "It holds you up against its chest, and the chest opens.",
+		"beat": "It has no eyes, so stay still and quiet and it can't find you. No head means no head shots: hit the body.",
+		"real_title": "The legend",
+		"real": "In 1964 a newspaper reporter in Grafton, West Virginia, said he had seen it by the river. Years later he wondered if it was a man on a bicycle carrying boxes."},
+	{"kind": "mothman", "group": "monster", "name": "Mothman", "place": "hiker_camp", "hour": 20.0, "dist": 5.0, "snd": "moth_screech", "pitch": 1.0,
+		"what": "Wings, claws and two red eyes. It circles high up, then swoops.",
+		"gets": "It carries you up into the dark and lets you fall. In pieces.",
+		"beat": "Keep your flashlight on it and it flies off. Shoot when it comes low.",
+		"real_title": "The legend",
+		"real": "In November 1966 two couples near Point Pleasant, West Virginia, said a winged man with glowing red eyes chased their car. The town has a statue of it."},
+	{"kind": "witch", "group": "monster", "name": "The Hollow Witch", "place": "cabin_1", "hour": 22.0, "dist": 3.4, "snd": "cackle", "pitch": 1.0,
+		"what": "By day she's a white deer that stares at you. At night she's an old woman who follows you through the trees.",
+		"gets": "She throws a green potion on you, and pulls your melting body in two.",
+		"beat": "ONLY SILVER HURTS HER. Lead, blades and fire go straight through. Buy the derringer and silver bullets from Hank, or melt a silver dollar into bullets at a workbench.",
+		"real_title": "The legend",
+		"real": "Old mountain tales tell of witches who walk about as deer, and of hunters who could only hit them with silver."},
+	{"kind": "dwarf", "group": "monster", "name": "Hollow dwarf", "place": "beacon_0", "hour": 18.8, "dist": 2.7, "snd": "growl", "pitch": 1.5,
+		"what": "Little miners from under the hill, with big axes. They come in threes.",
+		"gets": "He bites your legs off and hammers the rest of you into the ground.",
+		"beat": "They hate light: a flashlight keeps them back. One at a time they go down easily.",
+		"real_title": "The legend",
+		"real": "Miners from Cornwall told of the knockers, little men who knock inside the rock before a cave-in. They brought the stories with them to America's mines."},
+	{"kind": "grey", "group": "monster", "name": "The Grey", "place": "farm", "hour": 20.6, "dist": 2.8, "snd": "grey_warble", "pitch": 1.0,
+		"what": "Small, thin and not from here. They come in a pack and look in at your windows.",
+		"gets": "It lifts you with its mind, puts one finger through you, and you come apart.",
+		"beat": "They run from a flashlight. Stay inside with your friends and shoot the ones on the roof.",
+		"real_title": "The legend",
+		"real": "Kentucky, 1955: two families said small creatures with glowing eyes came to their farmhouse and looked in at the windows all night long."},
+	{"kind": "bladenboro", "group": "part2", "name": "Beast of Bladenboro", "place": "silas", "hour": 18.6, "dist": 3.0, "snd": "growl", "pitch": 0.75,
+		"what": "A big black cat that lives down in the Deep Line. All you see down there is its eyes.",
+		"gets": "It drags you down by the neck.",
+		"beat": "It can't stand light in its eyes. Drive it off with your headlamp, or shoot it while it's dazzled.",
+		"real_title": "The legend",
+		"real": "In the winter of 1953 something killed dogs in Bladenboro, North Carolina. The papers called it a vampire beast. Nobody ever found out what it was."},
+	{"kind": "sheepsquatch", "group": "part2", "name": "Sheepsquatch", "place": "beacon_0", "hour": 18.3, "dist": 5.0, "snd": "cf2_bellow", "pitch": 1.0,
+		"what": "A sheep the size of a bear, on two legs, with a ram's horns. It hides in the smoke round Cinder Gap.",
+		"gets": "It butts you off your feet, then those claws pick you up.",
+		"beat": "It paws the ground before it charges, and it only charges straight: step aside, then shoot. Fire scares it.",
+		"real_title": "The legend",
+		"real": "West Virginia, 1990s: people told of something big, white and woolly with horns, drinking from the creeks."},
+	{"kind": "snallygaster", "group": "part2", "name": "Snallygaster", "place": "farm", "hour": 17.4, "dist": 6.4, "snd": "cf2_scream", "pitch": 1.0,
+		"what": "Half bird, half reptile, one huge eye, and a scream like a steam train.",
+		"gets": "It snatches you off the ground and tears you up in the air.",
+		"beat": "Shoot the big eye. A searchlight in it drives it off, and Number 9's steam knocks it out of the sky.",
+		"real_title": "The legend",
+		"real": "German settlers in Maryland called it Schneller Geist, the quick ghost."},
+]
+
+
+static func entry(kind: String) -> Dictionary:
+	for e: Dictionary in LIST:
+		if e["kind"] == kind:
+			return e
+	return {}

@@ -3464,6 +3464,10 @@ func _debug_spawns() -> void:
 		var ds: Node = load("res://scripts/dev/death_shots.gd").new()
 		ds.set("game", self)
 		add_child(ds)
+	if bool(Net.campaign.get("show", false)):   # the home screen's "Monsters & dangerous animals"
+		var ms: Node = load("res://scripts/game/monster_show.gd").new()
+		ms.set("game", self)
+		add_child(ms)
 	if Settings.has_arg("death-reel"):   # --death-reel: every monster's way of killing you, one after the other
 		var dr: Node = load("res://scripts/dev/death_reel.gd").new()
 		dr.set("game", self)

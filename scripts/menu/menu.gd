@@ -102,6 +102,8 @@ func _ready() -> void:
 		Engine.set_meta("menu_auto_connect_done", true)
 		if Settings.has_arg("solo") and not Net.is_online():
 			_do_play.call_deferred()   # (the same as pressing Play)
+		elif Settings.has_arg("show") and not Net.is_online():   # --show=bear: the monster guide, open at that one
+			_do_show.call_deferred()
 		elif Settings.has_arg("host") and not Net.is_online():
 			_do_host.call_deferred()
 		elif Settings.has_arg("menu-camp") and not Net.is_online():
@@ -219,6 +221,13 @@ func _do_play() -> void:
 	show_screen("lobby")
 
 
+func _do_show() -> void:
+	_save_name()
+	var err: String = Net.start_show()
+	if err != "":
+		_on_status(err)
+
+
 func _do_join(ip: String) -> void:
 	_save_name()
 	var err: String = Net.join_game(ip)
@@ -330,7 +339,11 @@ func _build_main() -> void:
 	var right := _vbox(12)
 	right.custom_minimum_size = Vector2(520, 0)
 	hb.add_child(right)
-	right.add_child(_spacer(110))
+	right.add_child(_spacer(12))
+	var mg := _button("Monsters & dangerous animals", _do_show, 24)
+	mg.custom_minimum_size = Vector2(0, 58)
+	right.add_child(mg)
+	right.add_child(_label("Meet them, see how they get you, and how to beat them.", 16, DIM))
 	var gp := _panel()
 	gp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(gp)

@@ -344,6 +344,23 @@ func part2_campaign(seed_value: int) -> Dictionary:
 		"beacons": [true, true, true], "difficulty": "easy", "start_at": "deep", "part": 2}
 
 
+## The home screen's "Monsters & dangerous animals" (monster_show.gd): a throwaway valley of its own, always the
+## same one. "" or why it can't.
+func start_show() -> String:
+	var err := host_game(true)
+	if err != "":
+		return err
+	var c := {"seed": 1977, "day": 1, "hour": 16.0, "chapter": 0, "progress": {}, "flags": {}, "beacons": [],
+		"difficulty": "normal", "best": 0}
+	if Settings.part2:
+		c = part2_chapter(1977, Story.P2)
+		c.erase("start_at")
+	c["replay"] = true   # (never saved)
+	c["show"] = true
+	_load_game.rpc(c)
+	return ""
+
+
 ## Host only: replay one chapter. It's a throwaway copy of the world: the main campaign isn't touched.
 func start_chapter(i: int, extra: Dictionary = {}) -> void:
 	if not multiplayer.is_server():
@@ -474,6 +491,8 @@ func show_loading() -> void:
 	if Settings.part2:
 		where = "Cinder Gap" if Story.map_of(int(campaign.get("chapter", Story.P2))) == "cinder" else "Big Laurel and the Deep Line"
 	lt.text = "Loading %s...\n\nBuilding the woods. The first time can take a minute." % where
+	if bool(campaign.get("show", false)):
+		lt.text = "Finding the monsters...\n\nThe first time can take a minute."
 	_loading.visible = true
 
 
