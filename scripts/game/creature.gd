@@ -317,12 +317,99 @@ func _physics_process(delta: float) -> void:
 				return
 		if state == DEAD:
 			_dead_tick(delta)
+		elif finishing:
+			pass
 		elif not frozen:
 			_ai(delta)
 		burning = burn_t > 0.0 and state != DEAD   # so `burning` reads the same on the host as on clients
-	else:
+	elif not finishing:
 		_puppet(delta)
+	if finishing:
+		_finish_tick(delta)
+		return
 	_animate(delta)
+
+
+# ------------------------------------------------------------ finishing someone off (death_scene.gd)
+const FINISH_LEN := 4.2
+var finishing := false      # it has hold of someone (everyone knows; the host's brain waits)
+var finish_t := 0.0
+var finish_at := Vector3.ZERO
+var finish_pid := 0
+var _finish_hurt := 0.0     # host: how much it's been hurt meanwhile; enough and it lets go
+
+
+func can_finish() -> bool:
+	return state != DEAD and not finishing and float(cfg.get("damage", 0.0)) > 0.0 and float(cfg["height"]) >= 0.5
+
+
+## How far in front of the person it stands.
+func finisher_reach() -> float:
+	return clampf(0.55 + float(cfg["height"]) * 0.28, 0.75, 1.35)
+
+
+func start_finisher(at: Vector3, face: float, pid: int) -> void:
+	finishing = true
+	finish_t = 0.0
+	finish_at = at
+	finish_pid = pid
+	_finish_hurt = 0.0
+	yaw = face
+	net_yaw = face
+	net_pos = at
+	velocity = Vector3.ZERO
+
+
+func stop_finisher() -> void:
+	if not finishing:
+		return
+	finishing = false
+	prev_pos = global_position
+	pose = POSE_NONE
+	if multiplayer.is_server() and state != DEAD:
+		atk_cd = 2.5
+		target_id = 0
+		goal = global_position + Vector3(sin(yaw), 0, cos(yaw)) * -18.0   # off it goes, back the way it came
+		_set_state(WANDER, 6.0)
+
+
+func _finish_tick(delta: float) -> void:
+	finish_t += delta
+	var k := 1.0 - exp(-11.0 * delta)
+	global_position = global_position.lerp(finish_at, k)
+	prev_pos = global_position
+	rotation.y = lerp_angle(rotation.y, yaw, k)
+	if state == DEAD or finish_t >= FINISH_LEN:
+		stop_finisher()
+		return
+	_animate(delta)
+	pose_finisher(finish_t)
+
+
+## (a plain version: swipes at them)
+func pose_finisher(ft: float) -> void:
+	pose = POSE_ATTACK if fmod(ft, 0.6) < 0.4 else POSE_NONE
+
+
+func finisher_style() -> String:
+	if group == "witch":
+		return "quiet"
+	if flying or type in ["mothman", "snallygaster"]:
+		return "carry"
+	return "lift" if float(cfg["height"]) >= 1.9 else "maul"
+
+
+## Where they're held by the chest (world space).
+func finisher_hold() -> Transform3D:
+	var h := float(cfg["height"])
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var o := global_position + f * (0.4 + h * 0.2)
+	match finisher_style():
+		"maul": o.y += 0.3
+		"carry": o.y += 1.35 + maxf(0.0, minf(finish_t, 3.0) - 0.7) * 0.7
+		"quiet": o.y += 1.45
+		_: o.y += h * 0.72
+	return Transform3D(Basis(Vector3.UP, yaw), o)
 
 
 # ------------------------------------------------------------ server brain
@@ -829,7 +916,9 @@ func _act(delta: float) -> void:
 			if st >= 0.35 and atk_cd <= 0.0:
 				atk_cd = float(cfg["attack_cd"])
 				if tp and tp.alive() and not tp.in_building and not _iron_safe(tp) and _reach_dist(tp.global_position) < float(cfg["attack_range"]) + 0.9:
-					game.damage_player(target_id, float(cfg["damage"]) * game.difficulty, global_position, float(cfg.get("knockback", 0.0)))
+					game.damage_player(target_id, float(cfg["damage"]) * game.difficulty, global_position, float(cfg.get("knockback", 0.0)), cid)
+					if finishing:
+						return
 				if group == "witch":
 					_vanish()
 					return
@@ -1153,6 +1242,11 @@ func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO
 	if group == "witch" and silver and multiplayer.is_server():
 		game.on_witch_wounded(hit_region(shots), _crone, attacker)   # tomorrow, someone in town wears a bandage there
 	hp -= dmg
+	if finishing and attacker != finish_pid:
+		_finish_hurt += dmg
+		if _finish_hurt > max_hp * 0.12 and hp > 0.0:   # get off them!
+			game._finisher_stop.rpc(cid)
+			game.announce("It let go!", Color(0.6, 1.0, 0.6))
 	_event("hurt", {"dir": dir, "shots": shots, "dmg": dmg / maxf(shots.size(), 1)} if not shots.is_empty() else dir)
 	if dir != Vector3.ZERO and state != LEAP:
 		# heavy hits knock things back and make them stagger; small things fly
@@ -2241,7 +2335,9 @@ func _think_hidebehind() -> void:
 			and game.line_of_sight(global_position + Vector3.UP * 1.4, p.eye_pos()):
 		atk_cd = float(cfg["attack_cd"])
 		grabs += 1
-		game.damage_player(p.peer_id, float(cfg["damage"]) * game.difficulty, global_position, float(cfg.get("knockback", 0.0)))
+		game.damage_player(p.peer_id, float(cfg["damage"]) * game.difficulty, global_position, float(cfg.get("knockback", 0.0)), cid)
+		if finishing:
+			return
 		_event("grab", p.peer_id)
 		_hb_cd = randf_range(15.0, 25.0)
 		_hb_slip(25.0, 35.0)
@@ -2677,7 +2773,9 @@ func _moth_strike(tp: Player) -> void:
 		dir.y = 0.0
 	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
 	# knocked along the line of the swoop
-	game.damage_player(tp.peer_id, float(cfg["damage"]) * game.difficulty, tp.global_position - dir * 2.0, float(cfg.get("knockback", 0.0)))
+	game.damage_player(tp.peer_id, float(cfg["damage"]) * game.difficulty, tp.global_position - dir * 2.0, float(cfg.get("knockback", 0.0)), cid)
+	if finishing:
+		return
 	pose = POSE_ATTACK
 	pose_t = 0.6
 	_event("attack")

@@ -430,7 +430,9 @@ func _butt(p: Player) -> void:
 	_sq_charging = false
 	butts += 1
 	# knocked along the line of the charge
-	game.damage_player(p.peer_id, float(cfg["damage"]) * game.difficulty, p.global_position - _sq_dir * 2.0, float(cfg.get("knockback", 0.0)))
+	game.damage_player(p.peer_id, float(cfg["damage"]) * game.difficulty, p.global_position - _sq_dir * 2.0, float(cfg.get("knockback", 0.0)), cid)
+	if finishing:
+		return
 	atk_cd = float(cfg["attack_cd"])
 	velocity = Vector3.ZERO
 	_set_state(ATTACK, 0.5)
@@ -729,8 +731,10 @@ func _sg_strike(tp: Player) -> void:
 		dir = tp.global_position - global_position
 		dir.y = 0.0
 	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
-	game.damage_player(tp.peer_id, float(cfg["damage"]) * game.difficulty, tp.global_position - dir * 2.0, float(cfg.get("knockback", 0.0)))
+	game.damage_player(tp.peer_id, float(cfg["damage"]) * game.difficulty, tp.global_position - dir * 2.0, float(cfg.get("knockback", 0.0)), cid)
 	strikes += 1
+	if finishing:
+		return
 	pose = POSE_ATTACK
 	pose_t = 0.6
 	_event("attack")

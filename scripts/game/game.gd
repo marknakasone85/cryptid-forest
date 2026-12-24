@@ -2732,15 +2732,79 @@ static func stuck_ammo_id(arrow: Variant) -> String:
 	return ""
 
 
-func damage_player(pid: int, dmg: float, from: Vector3, knockback: float) -> void:
+## `by`: the creature (its cid) that did it: if it kills you, you get to see how (death_scene.gd).
+func damage_player(pid: int, dmg: float, from: Vector3, knockback: float, by: int = 0) -> void:
 	if players.has(pid):
-		_hurt.rpc_id(pid, dmg, from, knockback)
+		_hurt.rpc_id(pid, dmg, from, knockback, by)
 
 
 @rpc("authority", "call_local", "reliable")
-func _hurt(dmg: float, from: Vector3, knockback: float) -> void:
+func _hurt(dmg: float, from: Vector3, knockback: float, by: int = 0) -> void:
 	if local_player:
-		local_player.take_damage(dmg, from, knockback)
+		local_player.take_damage(dmg, from, knockback, by)
+
+
+# ---------- how it kills you
+const DEATH_SCENE := preload("res://scripts/game/death_scene.gd")
+var death_scenes := {}   # player id -> the scene playing for them
+
+
+func request_finisher(by: int) -> void:
+	_finisher_req.rpc_id(1, by)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _finisher_req(by: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var pid := _sender()
+	var p: Player = players.get(pid)
+	var c: Creature = creatures.get(by)
+	if p == null or c == null or not c.can_finish():
+		return
+	var helped := false   # someone's still up: they can shoot it off, and get this one back on their feet
+	for id in players:
+		if id != pid and not (players[id] as Player).downed:
+			helped = true
+	# it stands right in front of them (or as near as the walls allow)
+	var to := c.global_position - p.global_position
+	to.y = 0.0
+	if to.length() < 0.1:
+		to = -p.global_basis.z
+	to = to.normalized()
+	var reach := c.finisher_reach()
+	var chest := p.global_position + Vector3.UP * 0.9
+	var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(chest, chest + to * (reach + 0.4), GameData.L_WORLD | GameData.L_DOOR))
+	if not wall.is_empty():
+		reach = maxf(0.35, chest.distance_to(wall["position"]) - 0.4)
+	var at := p.global_position + to * reach
+	var floor_hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.2, at + Vector3.DOWN * 3.0, GameData.L_WORLD))
+	if not floor_hit.is_empty():
+		at.y = (floor_hit["position"] as Vector3).y
+	_finisher.rpc(pid, by, at, atan2(-to.x, -to.z), not helped)
+
+
+@rpc("authority", "call_local", "reliable")
+func _finisher(pid: int, by: int, at: Vector3, face: float, full: bool) -> void:
+	var p: Player = players.get(pid)
+	var c: Creature = creatures.get(by)
+	if p == null or c == null or c.state == Creature.DEAD:
+		return
+	if is_instance_valid(death_scenes.get(pid)) and not death_scenes[pid].ended:   # (an old one may still be fading out)
+		return
+	c.start_finisher(at, face, pid)
+	var d := DEATH_SCENE.new()
+	d.setup(self, p, c, full)
+	death_scenes[pid] = d
+	add_child(d)
+
+
+## A friend hurt it enough that it let go.
+@rpc("authority", "call_local", "reliable")
+func _finisher_stop(by: int) -> void:
+	var c: Creature = creatures.get(by)
+	if c:
+		c.stop_finisher()
 
 
 func make_noise(pos: Vector3, radius: float) -> void:
@@ -2940,7 +3004,7 @@ func _revive_req(target_id: int) -> void:
 	var who := _sender()
 	var tp: Player = players.get(target_id)
 	var rp: Player = players.get(who)
-	if tp == null or rp == null or not tp.downed or tp.global_position.distance_to(rp.global_position) > 3.5:
+	if tp == null or rp == null or not tp.downed or tp.in_scene or tp.global_position.distance_to(rp.global_position) > 3.5:
 		return
 	_revived.rpc_id(target_id)
 	_award.rpc_id(who, 40, "Revived %s" % tp.player_name)

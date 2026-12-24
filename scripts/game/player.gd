@@ -518,7 +518,9 @@ func _local_physics(delta: float) -> void:
 	stamina_lock -= delta
 	# menus (while a panel is open the HUD handles Esc / Tab itself)
 	if game.started and not game.hud.is_ui_open():
-		if Input.is_action_just_pressed("pause"):
+		if in_scene:
+			pass   # (Esc skips the scene)
+		elif Input.is_action_just_pressed("pause"):
 			game.hud.toggle_pause()
 		elif not downed and Input.is_action_just_pressed("inventory"):
 			game.hud.toggle_inventory()
@@ -768,6 +770,8 @@ func _survival(delta: float) -> void:
 				_ride_down_t = 0.0
 				revive()
 			return
+		if in_scene:
+			return   # (it's got you: the seconds your friends have start when it lets go)
 		bleed -= delta
 		if bleed <= 0.0:
 			_black_out()
@@ -1454,7 +1458,7 @@ func _update_burn_fx(parent: Node3D, at: Vector3, size: float) -> void:
 		Mats.flicker(_burn_fx, Time.get_ticks_msec() * 0.001)
 
 
-func take_damage(amount: float, from_pos: Vector3, knockback: float) -> void:
+func take_damage(amount: float, from_pos: Vector3, knockback: float, by: int = 0) -> void:
 	if downed or not is_local:
 		return
 	var dmg := amount * (1.0 - GameData.armor_reduction(summary))
@@ -1471,7 +1475,21 @@ func take_damage(amount: float, from_pos: Vector3, knockback: float) -> void:
 		velocity.y = 3.0
 	if hp <= 0.0:
 		_go_down()
+		if by != 0 and not riding:
+			var c: Creature = game.creatures.get(by)
+			killer = str(c.cfg.get("name", "")) if c else ""
+			game.request_finisher(by)
 	_send_status()
+
+
+var in_scene := false   # a monster is finishing you off (death_scene.gd): the camera is out of your hands
+var killer := ""        # its name, for the words when you wake up
+
+
+## The scene is over: with nobody left to help you, you wake up in town at once.
+func scene_over(full: bool) -> void:
+	if downed and full:
+		_black_out()
 
 
 var last_hurt := ""   # what hurt you last (the test robot prints it when it goes down)
@@ -1489,6 +1507,7 @@ func _hurt_self(amount: float) -> void:
 func _go_down() -> void:
 	hp = 0.0
 	downed = true
+	killer = ""
 	bleed = float(game.diff["bleed"])
 	if game.players.size() <= 1:
 		bleed = minf(bleed, 10.0)   # nobody is coming to revive you: don't make a kid wait
@@ -1535,7 +1554,8 @@ func _black_out() -> void:
 	velocity = Vector3.ZERO
 	climbing = false
 	_trail.clear()
-	game.hud.big_title("You blacked out", ("Something dragged you back to the lamp room." if deep else "Somebody dragged you back to %s." % ("the station yard" if game.world.map == "cinder" else "Hollow Creek")) + (" You lost $%d." % lost if lost > 0 else ""))
+	var got := killer != ""
+	game.hud.big_title(("Torn apart" if Settings.blood else "It got you") if got else "You blacked out", ((killer + ".  ") if got else "") + ("Something dragged you back to the lamp room." if deep else "Somebody dragged you back to %s." % ("the station yard" if game.world.map == "cinder" else "Hollow Creek")) + (" You lost $%d." % lost if lost > 0 else ""))
 	Profile.save_profile()
 	_send_status()
 
@@ -1885,7 +1905,7 @@ func _local_view(delta: float) -> void:
 	hex_t = maxf(hex_t - delta, 0.0)
 	# flashlight flicker when the battery is low
 	_update_burn_fx(camera, Vector3(0.0, -0.75, -0.6), 0.7)
-	flashlight.visible = flashlight_on
+	flashlight.visible = flashlight_on and not in_scene
 	if flashlight_on:
 		var e := _light_energy()
 		if hex_t > 0.0:
@@ -1971,7 +1991,7 @@ func _viewmodel(delta: float, w: Dictionary, hspeed: float) -> void:
 	rot.z += sin(_idle_t * 0.8) * 0.005 * still
 	vm_root.position = vm_root.position.lerp(pos, 1.0 - exp(-16.0 * delta))
 	vm_root.rotation = vm_root.rotation.lerp(rot, 1.0 - exp(-14.0 * delta))
-	vm_root.visible = not scoped
+	vm_root.visible = not scoped and not in_scene
 	var root: Node3D = vm["root"]
 	var lean := [Vector3.ZERO, Vector3.ZERO]
 	if GUNS.has(weapon_id):

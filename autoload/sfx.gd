@@ -40,6 +40,8 @@ func _ready() -> void:
 	gens.merge(_cf2_gens())   # Cryptid Forest 2's new monsters (the section at the end)
 	gens.merge(_gear_gens())   # Cryptid Forest 2's gear (below)
 	gens.merge(_trap_gens())   # steel traps (the section at the end)
+	gens["crunch"] = [_crunch, false]   # a monster finishing you off (death_scene.gd)
+	gens["rip"] = [_rip, false]
 	for key in gens:
 		var path := "%s/%s.res" % [dir, key]
 		var s: AudioStreamWAV = null
@@ -1133,4 +1135,45 @@ func _chain() -> PackedFloat32Array:
 				var f: float = h[1]
 				v += (sin(TAU * f * d) + 0.5 * sin(TAU * f * 1.47 * d)) * exp(-d * 60.0) * float(h[2])
 		o[i] = v
+	return o
+
+
+# ------------------------------------------------------------ a monster finishing you off
+## Teeth going through something: a wet thud with a burst of cracks in it.
+func _crunch() -> PackedFloat32Array:
+	var o := _buf(0.5)
+	var cracks: Array = []
+	for k in range(11):
+		cracks.append([pow(randf(), 1.4) * 0.24, randf_range(700.0, 2400.0), randf_range(0.4, 1.0)])
+	var a := 0.0
+	var b := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		a += (_nz() - a) * 0.16
+		b += (a - b) * 0.3
+		var v := b * 3.2 * exp(-t * 13.0) + sin(TAU * (70.0 - 40.0 * t) * t) * exp(-t * 15.0) * 0.9
+		for c in cracks:
+			var d: float = t - float(c[0])
+			if d >= 0.0 and d < 0.03:
+				v += _nz() * exp(-d * 190.0) * float(c[2]) * 1.1 + sin(TAU * float(c[1]) * d) * exp(-d * 230.0) * 0.5
+		o[i] = tanh(v * 1.5)
+	return o
+
+
+## Cloth and worse tearing: rough noise that rises, in ragged bursts.
+func _rip() -> PackedFloat32Array:
+	var o := _buf(0.6)
+	var a := 0.0
+	var b := 0.0
+	var g := 0.0
+	var gate := 1.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		if i % 110 == 0:
+			gate = randf_range(0.15, 1.0)
+		g += (gate - g) * 0.05
+		a += (_nz() - a) * (0.25 + 0.4 * t)
+		b += (a - b) * 0.12
+		var env := smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.32, 0.6, t))
+		o[i] = tanh(((a - b) * 2.4 * g + b * 1.8) * 1.5) * env
 	return o

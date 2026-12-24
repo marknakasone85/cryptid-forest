@@ -3437,6 +3437,127 @@ func _follow() -> void:
 ## yourself does nothing, it's kept in the save, a bear that steps on it is caught (SNAP: hurt, and can't
 ## walk for a few seconds, then it tears free), looking at it and tapping E puts it back in your pack, and a
 ## squirrel or the Hidebehind never set it off.
+## Every monster that can kill you: the scene plays, gives the camera and the HUD back, and you wake up.
+func _death_check() -> void:
+	await _park_friends(true)
+	for c0 in game.creatures.keys():
+		game.remove_creature(c0)
+	game._t_spawn = 99999.0
+	var was_god: bool = godmode
+	godmode = false
+	var blood0: bool = Settings.blood
+	Settings.blood = true
+	var spot: Vector3 = game.world.locations.get("cabin_1", me.global_position)
+	var bad: Array = []
+	var styles := {}
+	var kinds: Array = []
+	for k in GameData.CREATURES:
+		var cf: Dictionary = GameData.CREATURES[k]
+		if float(cf.get("damage", 0.0)) > 0.0 and float(cf["height"]) >= 0.5:
+			kinds.append(str(k))
+	var half := Settings.arg("pt-death")   # --pt-death=a or b: half of the monsters each, to run side by side
+	if half in ["a", "b"]:
+		kinds = range(kinds.size()).filter(func(i: int) -> bool: return i % 2 == (0 if half == "a" else 1)).map(func(i: int) -> String: return kinds[i])
+	Engine.time_scale = 3.0
+	for k: String in kinds:
+		var r := await _die_to(k, spot, true)
+		styles[r["style"]] = int(styles.get(r["style"], 0)) + 1
+		if r["why"] != "":
+			bad.append("%s: %s" % [k, r["why"]])
+	Engine.time_scale = 1.0
+	_check(bad.is_empty(), "all %d monsters finish you off and you wake up after it %s %s" % [kinds.size(), str(styles), str(bad) if not bad.is_empty() else ""])
+	# a friend still up: it only mauls you, lets go, and you lie there waiting for them
+	var m := await _die_to("dogman" if GameData.CREATURES.has("dogman") else kinds[0], spot, false)
+	_check(m["why"] == "", "with a friend still up it lets go and you can still be saved %s" % m["why"])
+	# hurt enough, it drops you early
+	me.revive()
+	me.hp = me.max_hp
+	var c: Creature = game.spawn_creature(kinds[0], me.global_position + Vector3(2, 0.3, 0))
+	await _wait(0.2)
+	game._finisher.rpc(me.peer_id, c.cid, me.global_position + Vector3(1, 0, 0), 0.0, false)
+	await _wait(1.2)
+	var held: bool = c.finishing
+	c.take_hit(c.max_hp * 0.2, 99, false, Vector3.RIGHT)
+	await _wait(0.1)
+	_check(held and not c.finishing, "shooting it makes it let go")
+	await _wait(4.5)
+	game.remove_creature(c.cid)
+	# the Blood setting off: nothing comes off
+	Settings.blood = false
+	var n := await _die_to(kinds[0], spot, true)
+	_check(n["why"] == "" and int(n["torn"]) == 0, "with Blood off nothing comes off (%d) %s" % [int(n["torn"]), n["why"]])
+	Settings.blood = blood0
+	godmode = was_god
+
+
+func _die_to(kind: String, spot: Vector3, full: bool) -> Dictionary:
+	var out := {"why": "", "style": "", "torn": 0}
+	me.revive()
+	me.hp = me.max_hp
+	me.global_position = spot + Vector3(0, 0.4, 0)
+	me.velocity = Vector3.ZERO
+	await _wait(0.4)
+	var c: Creature = game.spawn_creature(kind, me.global_position + Vector3(2.0, 0.2, 0.5))
+	if c == null:
+		out["why"] = "didn't spawn"
+		return out
+	await _wait(0.15)
+	out["style"] = c.finisher_style()
+	if full:
+		me.hp = 1.0
+		game.damage_player(me.peer_id, 999.0, c.global_position, 3.0, c.cid)
+	else:
+		me.hp = 0.0
+		me._go_down()
+		game._finisher.rpc(me.peer_id, c.cid, me.global_position + Vector3(1.1, 0, 0), -PI * 0.5, false)
+	await _wait(0.1)
+	var d = game.death_scenes.get(me.peer_id)
+	if not is_instance_valid(d) or d.beast != c:
+		out["why"] = "no scene"
+		game.remove_creature(c.cid)
+		return out
+	var why: Array = []
+	var seen := {"cam": false, "near": INF, "hits": 0}
+	var t := 0.0
+	while t < 7.0 and is_instance_valid(d) and not d.ended:
+		if d._cam.current:
+			seen["cam"] = true
+		if d.t > 1.7 and d.t < 3.1 and is_instance_valid(c):
+			seen["near"] = minf(seen["near"], d._doll.global_position.distance_to(c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.5))
+			if not d._doll.global_position.is_finite():
+				why.append("the body flew off")
+				break
+		seen["hits"] = d.hits_done
+		out["torn"] = d.torn
+		t += get_process_delta_time()
+		await get_tree().process_frame
+	if t >= 7.0:
+		why.append("never ended")
+	if not seen["cam"]:
+		why.append("no camera")
+	if int(seen["hits"]) != 4:
+		why.append("%d hits" % int(seen["hits"]))
+	if float(seen["near"]) > float(c.cfg["height"]) * 0.8 + 1.4 if is_instance_valid(c) else false:
+		why.append("you were %.1f m from it" % float(seen["near"]))
+	if full and Settings.blood and int(out["torn"]) < 2:
+		why.append("only %d parts came off" % int(out["torn"]))
+	if not full and int(out["torn"]) > 0:
+		why.append("it tore you apart with a friend up")
+	await _wait(0.2)
+	if not me.camera.current or not game.hud.root.visible or me.in_scene or not me.body_root.visible:
+		why.append("the view didn't come back (camera %s, hud %s, in_scene %s)" % [me.camera.current, game.hud.root.visible, me.in_scene])
+	if full and (me.downed or me.global_position.distance_to(spot) < 5.0):
+		why.append("didn't wake up in town (downed=%s)" % me.downed)
+	if not full and (not me.downed or me.bleed < 1.0):
+		why.append("not lying there (downed=%s bleed=%.0f)" % [me.downed, me.bleed])
+	if is_instance_valid(c):
+		if c.finishing:
+			why.append("it never let go")
+		game.remove_creature(c.cid)
+	out["why"] = ", ".join(why)
+	return out
+
+
 func _trap_check() -> void:
 	await _park_friends(true)
 	for c0 in game.creatures.keys():
@@ -4486,6 +4607,8 @@ func _run() -> void:
 		await _gorge_check()
 	elif Settings.has_arg("pt-doors"):   # --pt-doors: really walk in through every building's door (both valleys)
 		await _doors_check()
+	elif Settings.has_arg("pt-death"):   # --pt-death: every monster's way of finishing you off
+		await _death_check()
 	elif Settings.has_arg("pt-trap"):   # --pt-trap: only the steel trap checks (quick)
 		await _trap_check()
 	elif Settings.has_arg("pt-cf2-monsters"):   # --pt-cf2-monsters: Cryptid Forest 2's new monsters (scripts/dev/pt_cf2_monsters.gd)
