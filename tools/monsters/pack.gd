@@ -8,6 +8,14 @@ func _init() -> void:
 	DirAccess.make_dir_recursive_absolute("res://art/monsters")
 	var total := 0
 	for f in DirAccess.get_files_at(from):
+		if f.ends_with(".png"):   # kept as a finished texture, so nobody has to import it
+			var im := Image.load_from_file(from.path_join(f))
+			im.generate_mipmaps()
+			var tx := "res://art/monsters/%s.res" % f.get_basename()
+			ResourceSaver.save(ImageTexture.create_from_image(im), tx, ResourceSaver.FLAG_COMPRESS)
+			total += FileAccess.get_file_as_bytes(tx).size()
+			print("%s %d KB" % [f.get_basename(), FileAccess.get_file_as_bytes(tx).size() / 1024])
+			continue
 		if not f.ends_with(".bin"):
 			continue
 		var b := FileAccess.get_file_as_bytes(from.path_join(f))

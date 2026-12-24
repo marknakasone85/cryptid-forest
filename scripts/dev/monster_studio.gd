@@ -110,6 +110,9 @@ func _run() -> void:
 			Models.animate_creature(rig, float(opts.get("phase", "0.4")), float(opts.get("speed", "0")), 1.0 + i / 60.0, pose)
 		if rig.has("eyes"):
 			(rig["eyes"] as StandardMaterial3D).emission_energy_multiplier *= float(opts.get("glow", "1.0"))
+		if rig.has("lips"):
+			for i in range(2):
+				(rig["lips"][i] as Node3D).rotation.y = (-1.0 if i == 0 else 1.0) * float(opts.get("jaw", "0.12")) * 1.8
 		if rig.has("jaw"):
 			(rig["jaw"] as Node3D).rotation.x = float(opts.get("jaw", "0.12"))
 		if opts.has("skull") and rig.has("skull"):   # where head shots count, as a see-through ball

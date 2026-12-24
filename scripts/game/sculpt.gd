@@ -296,7 +296,14 @@ static func baked(key: String, mirror: bool = false) -> ArrayMesh:
 		arr[Mesh.ARRAY_INDEX] = idx
 		m = ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	# for shots, as in tube(): neighbouring triangles in bunches, each with a ball round it
+	_for_shots(m, v, idx, key)
+	m.set_meta("baked", true)
+	_meshes[k] = m
+	return m
+
+
+## For shots, as in tube(): neighbouring triangles in bunches, each with a ball round it.
+static func _for_shots(m: ArrayMesh, v: PackedVector3Array, idx: PackedInt32Array, key: String) -> void:
 	var tris := PackedVector3Array()
 	tris.resize(idx.size())
 	for i in range(idx.size()):
@@ -316,8 +323,57 @@ static func baked(key: String, mirror: bool = false) -> ArrayMesh:
 	var ab := m.get_aabb()
 	m.set_meta("ball", [ab.get_center(), ab.size.length() * 0.5 + 0.001])
 	m.set_meta("key", key)
-	m.set_meta("baked", true)
-	_meshes[k] = m
+
+
+## A moth's wing (fore and hind in one), 1.85 m from the body out along `sx`, cupped a little, ragged and torn:
+## its picture (art/monsters/moth_wing.res) says where there's wing at all.
+static func moth_wing(sx: float) -> ArrayMesh:
+	var key := "moth_wing%d" % int(sx)
+	if _meshes.has(key):
+		return _meshes[key]
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var idx := PackedInt32Array()
+	var w := 9
+	var d := 7
+	for i in range(w + 1):
+		for j in range(d + 1):
+			var a := float(i) / w
+			var b := float(j) / d
+			v.append(Vector3(sx * a * 1.85, 0.16 * a * (1.0 - a) + 0.05 * sin(b * PI) - 0.08 * a * a + 0.018 * sin(b * 19.0) * a, 0.5 - b * 1.3))
+			uv.append(Vector2(a, b))
+			n.append(Vector3(sx * 0.12 * (a - 0.4), 1.0, 0.25 * cos(b * 19.0) * a).normalized())
+			if i < w and j < d:
+				var p := i * (d + 1) + j
+				var q := p + d + 1
+				idx.append_array([p, p + 1, q, q, p + 1, q + 1] if sx < 0.0 else [p, q, p + 1, q, q + 1, p + 1])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = n
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_for_shots(m, v, idx, key)
+	_meshes[key] = m
+	return m
+
+
+static func moth_wing_material() -> StandardMaterial3D:
+	if _mats.has("_moth_wing"):
+		return _mats["_moth_wing"]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://art/monsters/moth_wing.res")
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.5
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 0.95
+	m.metallic_specular = 0.2
+	m.backlight_enabled = true   # thin: the moon and headlights show dimly through
+	m.backlight = Color(0.16, 0.09, 0.06)
+	_mats["_moth_wing"] = m
 	return m
 
 
@@ -381,9 +437,14 @@ static func eye_material(kind: String, iris: Color, white: Color) -> StandardMat
 						pupil = 1.0 - smoothstep(0.09, 0.14, r)
 					"blind":
 						pupil = 0.35 * (1.0 - smoothstep(0.1, 0.3, r))
+					"facet":   # an insect's: hundreds of little lenses and a small dark middle that seems to follow you
+						pupil = 1.0 - smoothstep(0.1, 0.24, r)
+						streak = 0.62 + 0.5 * maxf(0.0, sin(p.x * 44.0) * sin(p.y * 44.0 + p.x * 22.0))
 					_:
 						pupil = 1.0 - smoothstep(0.2, 0.26, r)
 				var ir := 0.62 if kind != "pin" else 0.42
+				if kind == "facet":
+					ir = 0.97
 				var in_iris := 1.0 - smoothstep(ir - 0.05, ir + 0.03, r)
 				var c := iris * (streak * lerpf(1.15, 0.45, smoothstep(ir * 0.55, ir, r)))
 				var vein := maxf(0.0, sin(an * 9.0 + r * 5.0 + sin(r * 21.0) * 0.6) - 0.72) * 3.0 * smoothstep(ir, 1.0, r)
@@ -676,7 +737,7 @@ void fragment() {
 	c = mix(c * ao, vec3(0.02, 0.0022, 0.0014) * (0.5 + 0.5 * h), gore * 0.9);
 	ALBEDO = mix(c, blood_col * (0.35 + 0.35 * h), wet * 0.92);
 	ROUGHNESS = mix(mix(r_, 0.42, gore), 0.4, wet);
-	SPECULAR = mix(0.5 * bare + 0.2 * (1.0 - bare), 0.5, max(gore, wet));
+	SPECULAR = mix(mix(0.2, mix(0.5, 0.08, smoothstep(0.45, 0.9, vc.a)), bare), 0.5, max(gore * 0.7, wet));
 	BACKLIGHT = c * 0.1 * h;
 	EMISSION = c * glow;
 #else

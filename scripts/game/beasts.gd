@@ -526,7 +526,7 @@ static func _biped_limbs(body: Node3D, key: String, leg: Dictionary, arm: Dictio
 		foot.call(l[1], lp[lp.size() - 1])
 		legs.append(l[0])
 		shins.append(l[1])
-	for sx: float in [-1.0, 1.0]:
+	for sx: float in ([] if arm.is_empty() else [-1.0, 1.0]):
 		var at: Vector3 = arm["at"]
 		var ap := _v3(arm["lo_p"])
 		var a := _limb(body, key + "_arm", Vector3(at.x * sx, at.y, at.z), _v3(arm["up_p"]), _v2(arm["up_r"]), ap, _v2(arm["lo_r"]), look, lo_look)
@@ -556,135 +556,68 @@ static func bigfoot() -> Dictionary:
 		"forearms": ar[1], "eyes": ey[0], "balls": ey[1], "jaw": jaw, "kind": "biped", "head_h": 2.32, "skull": skull}
 
 
-## Wendigo: 2.9 m of starved, stretched grey skin over bone: a sunken belly and ribs that stand out, a
-## ragged pelt over its shoulders, arms down past its knees ending in long claws, knobbly knees, hooves,
-## and a deer's skull for a head with great branching antlers and burning white eyes.
+## Wendigo: 2.9 m of starved, stretched grey hide over bone: every rib, the knobs of its spine, a belly sucked in
+## to nothing and a hole torn in its side; a ragged mane over its shoulders, arms down past its knees ending in
+## long black claws, hooves, and for a head a long deer's skull with cracked bone, rags of flesh, a jaw full of
+## fangs that drops wide open, one great antler and one broken, and a cold light far back in its sockets.
 static func wendigo() -> Dictionary:
 	var root := Node3D.new()
-	var skin := S.skin(Color(0.17, 0.15, 0.14), 0.62, 1.4, 0.1)
-	var look := bare(skin)
-	var bone := S.skin(Color(0.62, 0.58, 0.5), 0.6, 0.8)
-	var dark := Mats.solid(Color(0.02, 0.015, 0.015), 0.9)
-	var body := Node3D.new()
-	root.add_child(body)
-	_p(body, "wd_torso", _v3([0, 1.35, 0.0, 0, 1.55, 0.02, 0, 1.78, 0.06, 0, 2.02, 0.09, 0, 2.26, 0.08, 0, 2.45, 0.04, 0, 2.56, 0.07]),
-		_v2([0.17, 0.12, 0.125, 0.085, 0.165, 0.115, 0.21, 0.14, 0.24, 0.13, 0.2, 0.11, 0.1, 0.08]), look, Vector3.ZERO, Vector3.ZERO, 16)
-	for i in range(5):
-		var y := 1.86 + i * 0.1
-		for sx: float in [-1.0, 1.0]:
-			S.part(body, S.tube("wd_rib%d%s" % [i, "L" if sx < 0 else "R"], _v3([sx * 0.19, y + 0.02, 0.06, sx * 0.21, y - 0.01, 0.15, sx * 0.13, y - 0.05, 0.22, sx * 0.03, y - 0.06, 0.235]),
-				_v2([0.016, 0.016, 0.018, 0.018, 0.016, 0.016, 0.012, 0.012]), 6, 3), bone)
-	for i in range(9):   # the spine down its back
-		Mats.ball(body, 0.028, Vector3(0, 1.5 + i * 0.12, -0.12 + (0.02 if i > 4 else 0.0)), bone, Vector3(1.2, 0.8, 1.0), 8)
-	var pelt := furry({"base": Color(0.13, 0.11, 0.1), "back": Color(0.1, 0.085, 0.075), "len": 0.08, "density": 120.0, "droop": 0.9})
-	_p(body, "wd_pelt", _v3([0, 2.5, 0.0, 0, 2.3, -0.02, 0, 2.08, -0.02, 0, 1.9, 0.0]), _v2([0.19, 0.1, 0.25, 0.11, 0.22, 0.1, 0.1, 0.05]), pelt, Vector3.ZERO, Vector3.ZERO, 12)
-	_p(body, "wd_neck", _v3([0, 2.5, 0.06, 0, 2.6, 0.14, 0, 2.66, 0.22]), _v2([0.065, 0.065, 0.055, 0.055, 0.05, 0.05]), look)
-	var head := Node3D.new()
-	head.position = Vector3(0, 2.68, 0.27)
-	body.add_child(head)
-	_p(head, "wd_skull", _v3([0, 0.02, -0.1, 0, 0.035, 0.0, 0, 0.0, 0.12, 0, -0.04, 0.23, 0, -0.06, 0.29]),
-		_v2([0.1, 0.11, 0.115, 0.12, 0.08, 0.08, 0.05, 0.05, 0.035, 0.035]), bare(bone), Vector3.ZERO, Vector3.ZERO, 14)
-	_p(head, "wd_jaw", _v3([0, -0.09, -0.02, 0, -0.1, 0.1, 0, -0.09, 0.22]), _v2([0.07, 0.03, 0.05, 0.025, 0.03, 0.02]), bare(bone), Vector3.ZERO, Vector3.ZERO, 10)
-	for i in range(5):
-		for sx: float in [-1.0, 1.0]:
-			Mats.cyl(head, 0.0, 0.008, 0.04, Vector3(sx * (0.035 - i * 0.004), -0.065, 0.1 + i * 0.03), bone, Vector3(PI, 0, 0), 4)
-	for sx: float in [-1.0, 1.0]:
-		Mats.ball(head, 0.042, Vector3(sx * 0.068, 0.04, 0.07), dark, Vector3(0.9, 1.0, 0.8), 8)
-	var em := _eyes(head, Color(0.85, 0.95, 1.0), 4.0, 0.066, Vector3(0, 0.04, 0.095), 0.022)
-	for sx: float in [-1.0, 1.0]:
-		var k := "wd_antler%s" % ("L" if sx < 0 else "R")
-		var base := Vector3(sx * 0.08, 0.12, -0.04)
-		_spike(S.part(head, S.tube(k, _v3([0, 0, 0, sx * 0.12, 0.2, -0.06, sx * 0.3, 0.38, -0.04, sx * 0.42, 0.55, 0.05, sx * 0.44, 0.7, 0.14]),
-			_v2([0.04, 0.04, 0.032, 0.032, 0.024, 0.024, 0.016, 0.016, 0.006, 0.006]), 7, 3), bone, base))
-		for tn: Array in [[0.12, 0.2, -0.06, 0.25, 0.12], [0.3, 0.38, -0.04, 0.27, 0.16], [0.4, 0.52, 0.03, 0.2, -0.1]]:
-			_spike(S.part(head, S.tube(k + "t%.2f" % tn[0], _v3([sx * tn[0], tn[1], tn[2], sx * (tn[0] + 0.04), tn[1] + tn[3], tn[2] + tn[4]]),
-				_v2([0.014, 0.014, 0.004, 0.004]), 6, 2), bone, base))
-	var skull := Mats.ball(head, 0.17, Vector3.ZERO, bone, Vector3(0.85, 1.1, 1.25))
-	skull.visible = false
-	var lims := _biped_limbs(body, "wd",
-		{"at": Vector3(0.13, 1.38, 0.0), "up_p": [0, 0.05, 0, 0, -0.35, 0.04, 0, -0.68, 0.03], "up_r": [0.09, 0.09, 0.062, 0.065, 0.048, 0.05],
-			"lo_p": [0, 0, 0, 0, -0.35, -0.04, 0, -0.64, -0.02], "lo_r": [0.058, 0.058, 0.045, 0.05, 0.034, 0.034]},
-		{"at": Vector3(0.27, 2.4, 0.05), "up_p": [0, 0.03, 0, 0, -0.36, 0.02, 0, -0.72, 0.0], "up_r": [0.07, 0.07, 0.048, 0.048, 0.044, 0.044],
-			"lo_p": [0, 0, 0, 0, -0.35, 0.03, 0, -0.68, 0.04], "lo_r": [0.05, 0.05, 0.04, 0.04, 0.032, 0.03]},
-		look, {},
-		func(j: Node3D, end: Vector3) -> void:
-			_hoof(j, end + Vector3(0, -0.02, 0.02), 0.05, dark),
-		func(j: Node3D, end: Vector3) -> void:
-			for f in range(4):
-				var fx := (f - 1.5) * 0.024
-				S.part(j, S.tube("wd_claw", _v3([0, 0, 0, 0, -0.12, 0.02, 0, -0.26, 0.07]), _v2([0.012, 0.012, 0.008, 0.008, 0.001, 0.001]), 5, 2), bone,
-					end + Vector3(fx, -0.02, 0.0), Vector3(0, 0, fx * 3.0)))
-	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
-		"forearms": lims["forearms"], "eyes": em, "kind": "biped", "head_h": 2.68, "skull": skull}
+	var look := clay({"len": 0.1, "density": 170.0, "droop": 1.0, "clump": 24.0, "bump": 0.8, "grain": 5.0})
+	var hide := clay({"bump": 0.8, "grain": 5.0}, false)
+	var bone := clay({"bump": 0.45, "grain": 9.0}, false)
+	var body := _joint(root, Vector3.ZERO)
+	_c(body, "wd_torso", look)
+	var head := _joint(body, Vector3(0, 2.68, 0.27))
+	_c(head, "wd_head", bone)
+	_spike(_c(head, "wd_antlers", bone))
+	var jaw := _joint(head, Vector3(0, -0.055, -0.005))
+	_c(jaw, "wd_jaw", bone)
+	var ey := _eyeballs(head, "pin", Color(0.85, 0.95, 1.0), Color(0.05, 0.06, 0.07), Vector3(0.062, 0.03, 0.062), 0.017, 0.45)
+	var skull := _skull(head, 0.17, Vector3(0, 0.005, 0.045), Vector3(0.8, 0.95, 1.35))
+	var ar := _clay_limbs(body, "wd_arm", Vector3(0.27, 2.4, 0.05), Vector3(0.0, -0.73, 0.0), hide)
+	var lg := _clay_limbs(body, "wd_leg", Vector3(0.12, 1.38, 0.0), Vector3(0, -0.69, 0.035), hide)
+	return {"root": root, "body": body, "head": head, "legs": lg[0], "shins": lg[1], "arms": ar[0],
+		"forearms": ar[1], "eyes": ey[0], "balls": ey[1], "jaw": jaw, "kind": "biped", "head_h": 2.68, "skull": skull}
 
 
 ## The Hidebehind (a lumberjack tall tale): always behind you, never seen. Tall and thin as a sapling, with
-## bark for skin, twigs growing from its shoulders and head, arms down past its knees ending in long twig
-## fingers, and two tiny pale eyes in a narrow head. Standing still among the trees, it could be one.
+## bark for skin, twigs and moss growing on it, a hollow right through its chest, roots for feet, arms down past
+## its knees ending in long twig fingers, and a face like knots in a trunk: two dark holes with a tiny pale light
+## in each and a crooked crack full of splinters. Standing still among the trees, it could be one.
 static func hidebehind() -> Dictionary:
 	var root := Node3D.new()
-	var bark := S.skin(Color(0.2, 0.17, 0.13), 0.95, 2.2, 0.0)
-	var look := bare(bark)
-	var twig := Mats.solid(Color(0.16, 0.13, 0.1), 0.95)
-	var body := Node3D.new()
-	root.add_child(body)
-	_p(body, "hb_torso", _v3([0, 1.2, 0.0, 0, 1.42, 0.01, 0, 1.66, 0.04, 0, 1.86, 0.08, 0, 1.98, 0.1]),
-		_v2([0.085, 0.065, 0.075, 0.058, 0.09, 0.062, 0.12, 0.07, 0.08, 0.06]), look, Vector3.ZERO, Vector3.ZERO, 12)
-	_p(body, "hb_neck", _v3([0, 1.96, 0.1, 0, 2.06, 0.15, 0, 2.12, 0.19]), _v2([0.035, 0.035, 0.03, 0.03, 0.028, 0.028]), look)
-	for i in range(4):   # bark ridges and a knot or two
-		Mats.ball(body, 0.03, Vector3(0.05 * (1 if i % 2 == 0 else -1), 1.35 + i * 0.16, 0.06 + i * 0.01), bark, Vector3(0.7, 1.6, 0.6), 6)
-	var head := Node3D.new()
-	head.position = Vector3(0, 2.16, 0.21)
-	body.add_child(head)
-	_p(head, "hb_head", _v3([0, -0.06, -0.03, 0, 0.04, 0.0, 0, 0.13, 0.01, 0, 0.2, -0.01]),
-		_v2([0.045, 0.05, 0.062, 0.066, 0.05, 0.055, 0.02, 0.025]), look, Vector3.ZERO, Vector3.ZERO, 10)
-	var em := _eyes(head, Color(0.86, 0.92, 0.8), 1.6, 0.04, Vector3(0, 0.06, 0.055), 0.011)
-	var skull := Mats.ball(head, 0.08, Vector3(0, 0.06, 0.0), bark, Vector3(0.9, 1.6, 0.9))
-	skull.visible = false
-	# twigs growing out of its head and shoulders
-	for tw: Array in [[head, Vector3(0.02, 0.19, -0.01), Vector3(0.3, 0, -0.4), 0.22], [head, Vector3(-0.03, 0.17, 0.0), Vector3(-0.2, 0, 0.5), 0.17],
-			[body, Vector3(0.12, 1.96, 0.06), Vector3(0.1, 0, -0.9), 0.3], [body, Vector3(-0.12, 1.95, 0.05), Vector3(-0.2, 0, 0.95), 0.26]]:
-		_spike(Mats.cyl(tw[0], 0.004, 0.014, float(tw[3]), (tw[1] as Vector3) + Vector3(0, float(tw[3]) * 0.4, 0), twig, tw[2], 5))
-	var lims := _biped_limbs(body, "hb",
-		{"at": Vector3(0.085, 1.24, 0.0), "up_p": [0, 0.03, 0, 0, -0.32, 0.03, 0, -0.6, 0.02], "up_r": [0.05, 0.055, 0.038, 0.042, 0.03, 0.032],
-			"lo_p": [0, 0, 0, 0, -0.32, -0.04, 0, -0.6, -0.02], "lo_r": [0.03, 0.032, 0.026, 0.028, 0.02, 0.022]},
-		{"at": Vector3(0.15, 1.9, 0.08), "up_p": [0, 0.02, 0, 0, -0.38, 0.03, 0, -0.72, 0.05], "up_r": [0.038, 0.04, 0.03, 0.032, 0.024, 0.026],
-			"lo_p": [0, 0, 0, 0, -0.38, 0.06, 0, -0.7, 0.1], "lo_r": [0.024, 0.026, 0.02, 0.022, 0.016, 0.018]},
-		look, {},
-		func(j: Node3D, end: Vector3) -> void:   # long, root-like toes
-			for f in range(3):
-				var fx := (f - 1.0) * 0.03
-				S.part(j, S.tube("hb_toe", _v3([0, 0, 0, 0, -0.02, 0.08, 0, -0.03, 0.16]), _v2([0.014, 0.014, 0.01, 0.01, 0.004, 0.004]), 5, 2), bark,
-					end + Vector3(fx, -0.01, 0.0), Vector3(0, fx * 4.0, 0)),
-		func(j: Node3D, end: Vector3) -> void:   # long twig fingers
-			for f in range(4):
-				var fx := (f - 1.5) * 0.02
-				S.part(j, S.tube("hb_finger", _v3([0, 0, 0, 0, -0.1, 0.02, 0, -0.2, 0.05]), _v2([0.008, 0.008, 0.006, 0.006, 0.002, 0.002]), 5, 2), bark,
-					end + Vector3(fx, -0.01, 0.0), Vector3(0, 0, fx * 3.0)))
-	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
-		"forearms": lims["forearms"], "eyes": em, "kind": "biped", "head_h": 2.22, "skull": skull}
+	var bark := clay({"bump": 1.0, "grain": 6.0}, false)
+	var body := _joint(root, Vector3.ZERO)
+	_c(body, "hb_torso", bark)
+	var head := _joint(body, Vector3(0, 2.16, 0.21))
+	_c(head, "hb_head", bark)
+	var ey := _eyeballs(head, "pin", Color(0.86, 0.92, 0.8), Color(0.05, 0.05, 0.04), Vector3(0.0275, 0.05, 0.048), 0.0105, 0.1)
+	var skull := _skull(head, 0.08, Vector3(0, 0.06, 0.01), Vector3(0.95, 1.75, 0.95))
+	var ar := _clay_limbs(body, "hb_arm", Vector3(0.15, 1.9, 0.08), Vector3(0, -0.74, 0.05), bark)
+	var lg := _clay_limbs(body, "hb_leg", Vector3(0.085, 1.24, 0.0), Vector3(0, -0.61, 0.02), bark)
+	return {"root": root, "body": body, "head": head, "legs": lg[0], "shins": lg[1], "arms": ar[0],
+		"forearms": ar[1], "eyes": ey[0], "balls": ey[1], "kind": "biped", "head_h": 2.22, "skull": skull}
 
 
 ## A 1955 Kelly-Hopkinsville "little man": 1.1 m, spindly, long arms, a bulb head with huge black
-## almond eyes. Smooth skin that glows faintly so they read at night.
+## almond eyes sunk under a wrinkled brow, veins over its skull and a thin slit of a mouth full of tiny teeth.
+## Its skin glows faintly so they read at night.
 static func grey() -> Dictionary:
 	var root := Node3D.new()
-	var skin := S.skin(Color(0.6, 0.68, 0.6), 0.42, 0.25, 0.35, 0.3)
+	var skin := S.skin(Color(0.36, 0.41, 0.36), 0.42, 0.3, 0.35, 0.3)
 	var look := bare(skin)
-	var black := Mats.solid(Color(0.015, 0.015, 0.02), 0.06, 0.4)
+	var wrinkled := clay({"bump": 0.3, "grain": 14.0, "glow": 0.3}, false)
+	var black := Mats.solid(Color(0.012, 0.012, 0.016), 0.05, 0.4)
 	var body := Node3D.new()
 	root.add_child(body)
-	_p(body, "gr_torso", _v3([0, 0.44, 0.0, 0, 0.55, 0.0, 0, 0.68, 0.0, 0, 0.8, 0.0]), _v2([0.078, 0.058, 0.066, 0.052, 0.085, 0.06, 0.07, 0.05]), look)
-	_p(body, "gr_neck", _v3([0, 0.79, 0, 0, 0.9, 0.01]), _v2([0.026, 0.026, 0.022, 0.022]), look, Vector3.ZERO, Vector3.ZERO, 8)
+	_c(body, "gr_torso", wrinkled)
 	var head := Node3D.new()
 	head.position = Vector3(0, 0.89, 0.0)
 	body.add_child(head)
-	_p(head, "gr_head", _v3([0, -0.08, 0.06, 0, -0.02, 0.04, 0, 0.08, 0.0, 0, 0.18, -0.02, 0, 0.25, -0.03]),
-		_v2([0.033, 0.03, 0.075, 0.068, 0.15, 0.14, 0.16, 0.16, 0.08, 0.09]), look, Vector3.ZERO, Vector3.ZERO, 18)
+	_c(head, "gr_head", wrinkled)
 	for sx: float in [-1.0, 1.0]:
-		var e := Mats.ball(head, 0.056, Vector3(sx * 0.066, 0.045, 0.125), black, Vector3(1.0, 0.55, 0.45))
+		var e := Mats.ball(head, 0.057, Vector3(sx * 0.066, 0.043, 0.108), black, Vector3(1.0, 0.56, 0.6))
 		e.rotation = Vector3(0, sx * 0.4, sx * 0.42)
-	Mats.box(head, Vector3(0.026, 0.004, 0.01), Vector3(0, -0.06, 0.1), black)
 	var em := _eyes(head, Color(0.85, 0.95, 1.0), 1.5, 0.074, Vector3(0, 0.06, 0.15), 0.007)
 	var skull := Mats.ball(head, 0.16, Vector3(0, 0.1, -0.01), skin, Vector3(1.0, 1.05, 1.05))
 	skull.visible = false
@@ -718,12 +651,11 @@ static func dwarf() -> Dictionary:
 	var head := Node3D.new()
 	head.position = Vector3(0, 0.95, 0.03)
 	body.add_child(head)
-	_p(head, "dw_head", _v3([0, -0.08, 0.0, 0, 0.0, 0.0, 0, 0.1, -0.01]), _v2([0.11, 0.11, 0.13, 0.13, 0.11, 0.12]), bare(skin))
-	Mats.ball(head, 0.04, Vector3(0, -0.01, 0.13), skin, Vector3(0.9, 1.1, 1.0))
+	_c(head, "dw_head", clay({"bump": 0.4, "grain": 13.0}, false))
 	var beard := furry({"base": Color(0.46, 0.44, 0.41), "len": 0.035, "density": 260.0, "droop": 1.0})
-	_p(head, "dw_beard", _v3([0, -0.05, 0.07, 0, -0.17, 0.11, 0, -0.31, 0.1, 0, -0.39, 0.06]), _v2([0.11, 0.05, 0.11, 0.055, 0.08, 0.045, 0.025, 0.02]), beard, Vector3.ZERO, Vector3.ZERO, 12)
+	_p(head, "dw_beard", _v3([0, -0.11, 0.065, 0, -0.19, 0.1, 0, -0.31, 0.1, 0, -0.39, 0.06]), _v2([0.1, 0.045, 0.105, 0.05, 0.08, 0.045, 0.025, 0.02]), beard, Vector3.ZERO, Vector3.ZERO, 12)
 	Mats.cyl(head, 0.13, 0.15, 0.08, Vector3(0, 0.1, 0), Mats.solid(Color(0.3, 0.3, 0.28), 0.4, 0.8))
-	var em := _eyes(head, Color(1.0, 0.85, 0.3), 3.5, 0.05, Vector3(0, 0.02, 0.11), 0.02)
+	var ey := _eyeballs(head, "round", Color(1.0, 0.8, 0.25), Color(0.5, 0.42, 0.3), Vector3(0.048, 0.011, 0.096), 0.0175, 0.12)
 	var skull := Mats.ball(head, 0.14, Vector3.ZERO, skin)
 	skull.visible = false
 	var lims := _biped_limbs(body, "dw",
@@ -742,7 +674,7 @@ static func dwarf() -> Dictionary:
 	Mats.cyl(pick, 0.015, 0.015, 0.5, Vector3(0, 0, 0.12), Mats.solid(Color(0.3, 0.2, 0.1)), Vector3(PI * 0.5, 0, 0), 5)
 	Mats.box(pick, Vector3(0.32, 0.04, 0.04), Vector3(0, 0, 0.36), Mats.solid(Color(0.4, 0.4, 0.42), 0.4, 0.8))
 	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
-		"forearms": lims["forearms"], "eyes": em, "kind": "biped", "head_h": 0.95, "skull": skull}
+		"forearms": lims["forearms"], "eyes": ey[0], "balls": ey[1], "kind": "biped", "head_h": 0.95, "skull": skull}
 
 
 # ------------------------------------------------------------------ the Hollow Witch
@@ -754,98 +686,62 @@ static func witch_deer() -> Dictionary:
 	return r
 
 
-## By night: a bent old woman in a long dark dress and a woollen shawl pulled over her head, grey hair
-## hanging out of it, a pale, sharp-nosed face, glowing eyes, long fingers and a crooked stick.
+## By night: a bent old woman in a torn black dress and a woollen shawl pulled over her head: a grey, sunken face
+## with a hooked nose, clouded eyes that glow far back in their sockets, wet ropes of hair, a mouth torn too wide
+## with a few long rotten teeth, bony fingers ending in black nails, and a crooked stick.
 static func crone() -> Dictionary:
 	var root := Node3D.new()
-	var dress := bare(S.skin(Color(0.09, 0.08, 0.09), 0.95, 1.0))
-	var shawl := furry({"base": Color(0.17, 0.14, 0.13), "back": Color(0.14, 0.11, 0.1), "len": 0.012, "density": 600.0, "droop": 0.3})
-	var skin_m := S.skin(Color(0.6, 0.58, 0.52), 0.75, 1.6, 0.25)
-	var skin := bare(skin_m)
-	var hair := furry({"base": Color(0.46, 0.46, 0.44), "len": 0.018, "density": 380.0, "droop": 1.0})
-	var body := Node3D.new()
-	root.add_child(body)
-	_p(body, "cr_skirt", _v3([0, 0.06, 0, 0, 0.4, 0.0, 0, 0.8, 0.0, 0, 0.98, 0.01]), _v2([0.3, 0.27, 0.24, 0.21, 0.17, 0.14, 0.15, 0.12]), dress, Vector3.ZERO, Vector3.ZERO, 18)
-	_p(body, "cr_torso", _v3([0, 0.95, 0.01, 0, 1.15, 0.05, 0, 1.3, 0.1]), _v2([0.15, 0.12, 0.16, 0.12, 0.13, 0.1]), dress)
-	_p(body, "cr_shawl", _v3([-0.22, 1.29, 0.07, 0, 1.36, 0.04, 0.22, 1.29, 0.07]), _v2([0.12, 0.09, 0.16, 0.12, 0.12, 0.09]), shawl, Vector3.ZERO, Vector3.ZERO, 12)
-	_p(body, "cr_cape", _v3([0, 1.34, 0.0, 0, 1.15, -0.06, 0, 0.95, -0.06]), _v2([0.2, 0.1, 0.2, 0.09, 0.12, 0.05]), shawl, Vector3.ZERO, Vector3.ZERO, 12)
-	var head := Node3D.new()
-	head.position = Vector3(0, 1.44, 0.15)
-	body.add_child(head)
-	_p(head, "cr_face", _v3([0, -0.1, 0.02, 0, -0.02, 0.0, 0, 0.07, -0.02]), _v2([0.055, 0.055, 0.08, 0.085, 0.072, 0.078]), skin)
-	_p(head, "cr_nose", _v3([0, 0.01, 0.07, 0, -0.03, 0.115, 0, -0.05, 0.12]), _v2([0.016, 0.018, 0.012, 0.012, 0.006, 0.006]), skin, Vector3.ZERO, Vector3.ZERO, 8)
-	_p(head, "cr_hood", _v3([0, -0.16, -0.05, 0, 0.0, -0.05, 0, 0.1, -0.03, 0, 0.15, 0.02]), _v2([0.12, 0.1, 0.12, 0.11, 0.11, 0.1, 0.05, 0.05]), shawl)
-	for sx: float in [-1.0, 1.0]:
-		_p(head, "cr_hair", _v3([0, 0.03, 0, 0, -0.12, 0.01, 0, -0.26, 0.0]), _v2([0.016, 0.012, 0.014, 0.01, 0.007, 0.006]), hair, Vector3(sx * 0.082, -0.02, -0.005), Vector3(0, 0, sx * 0.1), 8)
-	var em := _eyes(head, Color(0.75, 0.88, 0.75), 1.2, 0.03, Vector3(0, 0.012, 0.072), 0.011)
-	Mats.box(head, Vector3(0.05, 0.006, 0.01), Vector3(0, -0.06, 0.078), Mats.solid(Color(0.15, 0.05, 0.05)))
-	var skull := Mats.ball(head, 0.1, Vector3(0, -0.01, 0.0), skin_m, Vector3(0.9, 1.1, 1.0))
-	skull.visible = false
-	var lims := _biped_limbs(body, "cr",
+	var wool := clay({"len": 0.016, "density": 620.0, "droop": 0.6, "clump": 60.0, "bump": 0.4})
+	var cloth := clay({"bump": 0.35, "grain": 9.0}, false)
+	var skin := clay({"bump": 0.35, "grain": 16.0}, false)
+	var body := _joint(root, Vector3.ZERO)
+	_c(body, "cr_skirt", cloth)
+	_c(body, "cr_torso", cloth)
+	_c(body, "cr_shawl", wool)
+	var head := _joint(body, Vector3(0, 1.44, 0.15))
+	_c(head, "cr_head", skin)
+	_c(head, "cr_hood", wool)
+	var jaw := _joint(head, Vector3(0, -0.05, 0.0))
+	_c(jaw, "cr_jaw", skin)
+	var ey := _eyeballs(head, "blind", Color(0.75, 0.9, 0.75), Color(0.55, 0.55, 0.48), Vector3(0.0295, 0.0145, 0.0575), 0.0125, 0.1)
+	var skull := _skull(head, 0.1, Vector3(0, -0.01, 0.015), Vector3(0.95, 1.15, 1.05))
+	var ar := _clay_limbs(body, "cr_arm", Vector3(0.19, 1.28, 0.06), Vector3(0, -0.26, 0.02), cloth, skin)
+	var lg := _biped_limbs(body, "cr",
 		{"at": Vector3(0.08, 0.75, 0.0), "up_p": [0, 0.02, 0, 0, -0.35, 0.01], "up_r": [0.05, 0.05, 0.042, 0.042],
-			"lo_p": [0, 0, 0, 0, -0.34, 0.0], "lo_r": [0.04, 0.04, 0.032, 0.032]},
-		{"at": Vector3(0.19, 1.3, 0.07), "up_p": [0, 0.01, 0, 0, -0.26, 0.02], "up_r": [0.046, 0.046, 0.036, 0.036],
-			"lo_p": [0, 0, 0, 0, -0.25, 0.05], "lo_r": [0.036, 0.036, 0.026, 0.026]},
-		dress, {},
+			"lo_p": [0, 0, 0, 0, -0.34, 0.0], "lo_r": [0.04, 0.04, 0.032, 0.032]}, {},
+		bare(S.skin(Color(0.09, 0.08, 0.09), 0.95, 1.0)), {},
 		func(j: Node3D, end: Vector3) -> void:
 			_p(j, "cr_boot", _v3([0, -0.0, -0.04, 0, -0.03, 0.04, 0, -0.035, 0.09]), _v2([0.04, 0.035, 0.045, 0.03, 0.035, 0.02]), bare(Mats.solid(Color(0.06, 0.05, 0.05), 0.6)), end, Vector3.ZERO, 8),
-		func(j: Node3D, end: Vector3) -> void:
-			for f in range(4):
-				var fx := (f - 1.5) * 0.013
-				S.part(j, S.tube("cr_finger", _v3([0, 0, 0, 0, -0.06, 0.01, 0, -0.11, 0.04]), _v2([0.007, 0.007, 0.006, 0.006, 0.003, 0.003]), 5, 2), skin_m,
-					end + Vector3(fx, -0.02, 0.0), Vector3(0, 0, fx * 4.0)))
+		Callable())
 	# her crooked stick, in the right hand
-	var stick := Mats.cyl(lims["forearms"][1] as Node3D, 0.012, 0.016, 1.15, Vector3(0, -0.6, 0.1), Mats.solid(Color(0.22, 0.15, 0.09), 0.9), Vector3(0.12, 0, 0), 6)
-	stick.set_meta("spike", true)
-	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
-		"forearms": lims["forearms"], "eyes": em, "kind": "biped", "head_h": 1.44, "skull": skull, "witch": "crone"}
+	var stick := _spike(S.part(ar[1][0], S.tube("cr_stick", _v3([0, 0.02, 0.1, 0.012, -0.25, 0.085, -0.014, -0.55, 0.12, 0.01, -0.85, 0.1, 0, -1.16, 0.13]),
+		_v2([0.024, 0.02, 0.014, 0.014, 0.017, 0.016, 0.013, 0.013, 0.01, 0.01]), 6, 2), S.skin(Color(0.13, 0.09, 0.06), 0.9, 1.6)))
+	stick.name = "Stick"
+	return {"root": root, "body": body, "head": head, "legs": lg["legs"], "shins": lg["shins"], "arms": ar[0],
+		"forearms": ar[1], "eyes": ey[0], "balls": ey[1], "jaw": jaw, "kind": "biped", "head_h": 1.44, "skull": skull, "witch": "crone"}
 
 
 # ------------------------------------------------------------------ the Grafton Monster
-## The Grafton Monster (Grafton, WV, 1964): 2.5 m of smooth, pale, faintly shining skin, broad shoulders
-## that slope away from a rounded hump where a head should be, long arms down to its knees ending in long
-## fingers, and nothing above the shoulders at all. No head, so no eyes and no skull: the rig's "head" is
-## an empty node at the top of its chest (head_h at its shoulders), and there's no head shot to make
-## (Creature._add_head_hitbox finds no skull and adds no head ball). "eyes" is a material on nothing, for
-## the code that dims every creature's eyes.
+## The Grafton Monster (Grafton, WV, 1964): 2.5 m of wet, pale skin with blue veins under it, broad shoulders
+## that slope away from a hump where a head should be, ribs and the knobs of its spine pushing through, long arms
+## down to its knees ending in long fingers, and nothing above the shoulders at all. No head, so no eyes and no
+## skull: the rig's "head" is an empty node at the top of its chest (head_h at its shoulders), and there's no head
+## shot to make (Creature._add_head_hitbox finds no skull and adds no head ball). "eyes" is a material on nothing,
+## for the code that dims every creature's eyes. What looks like a scar down its chest is a mouth: two lips
+## (rig "lips") that swing open on rows of teeth when it roars or grabs somebody.
 static func grafton() -> Dictionary:
 	var root := Node3D.new()
-	var skin := S.skin(Color(0.84, 0.83, 0.79), 0.42, 0.3, 0.4, 0.1)
-	var look := bare(skin)
-	var nail := Mats.solid(Color(0.46, 0.44, 0.42), 0.35)
-	var body := Node3D.new()
-	root.add_child(body)
-	# wide hips, a narrow waist, a deep chest swelling up into the shoulders, hunched a little forward,
-	# and a smooth rounded top
-	_p(body, "gf_torso", _v3([0, 0.98, 0.0, 0, 1.22, 0.02, 0, 1.5, 0.03, 0, 1.78, 0.05, 0, 2.02, 0.07, 0, 2.22, 0.07, 0, 2.36, 0.08]),
-		_v2([0.25, 0.17, 0.26, 0.18, 0.22, 0.16, 0.3, 0.2, 0.39, 0.23, 0.42, 0.22, 0.27, 0.17]), look, Vector3.ZERO, Vector3.ZERO, 18)
-	# the broad, sloping shoulders: one heavy yoke from arm to arm, highest in the middle
-	_p(body, "gf_yoke", _v3([-0.56, 2.04, 0.04, -0.3, 2.24, 0.05, 0, 2.32, 0.06, 0.3, 2.24, 0.05, 0.56, 2.04, 0.04]),
-		_v2([0.17, 0.14, 0.21, 0.16, 0.19, 0.14, 0.21, 0.16, 0.17, 0.14]), look, Vector3.ZERO, Vector3.ZERO, 14)
-	# the shoulder blades, standing out under the skin of its back
+	var look := clay({"bump": 0.22, "grain": 5.0, "glow": 0.03}, false)
+	var body := _joint(root, Vector3.ZERO)
+	_c(body, "gf_torso", look)
+	var head := _joint(body, Vector3(0, 2.36, 0.08))
+	var lips: Array = []
 	for sx: float in [-1.0, 1.0]:
-		S.part(body, S.tube("gf_blade%s" % ("L" if sx < 0 else "R"), _v3([sx * 0.12, 2.14, -0.12, sx * 0.21, 2.0, -0.14, sx * 0.24, 1.84, -0.11]),
-			_v2([0.08, 0.035, 0.09, 0.04, 0.06, 0.03]), 10, 3), skin)
-	# where a neck would be: just the round top of the chest (head_h). Nothing above it.
-	var head := Node3D.new()
-	head.position = Vector3(0, 2.36, 0.08)
-	body.add_child(head)
+		var p := _joint(body, Vector3(sx * 0.112, 1.8, 0.262))
+		_c(p, "gf_lip_l" if sx > 0.0 else "gf_lip_r", look, sx)
+		lips.append(p)
 	var em := StandardMaterial3D.new()
-	em.albedo_color = Color(0.84, 0.83, 0.79)
-	var lims := _biped_limbs(body, "gf",
-		{"at": Vector3(0.15, 1.12, 0.0), "up_p": [0, 0.06, 0, 0, -0.26, 0.03, 0, -0.52, 0.03], "up_r": [0.16, 0.16, 0.135, 0.135, 0.085, 0.09],
-			"lo_p": [0, 0, 0, 0, -0.25, -0.03, 0, -0.5, -0.02], "lo_r": [0.085, 0.09, 0.075, 0.08, 0.052, 0.058]},
-		{"at": Vector3(0.56, 2.04, 0.04), "up_p": [0, 0.03, 0, 0, -0.3, 0.01, 0, -0.62, 0.02], "up_r": [0.11, 0.11, 0.09, 0.095, 0.068, 0.072],
-			"lo_p": [0, 0, 0, 0, -0.3, 0.03, 0, -0.6, 0.05], "lo_r": [0.068, 0.07, 0.058, 0.06, 0.042, 0.044]},
-		look, {},
-		func(j: Node3D, end: Vector3) -> void:
-			_p(j, "gf_foot", _v3([0, -0.01, -0.07, 0, -0.04, 0.08, 0, -0.06, 0.22]), _v2([0.06, 0.05, 0.08, 0.04, 0.07, 0.03]), look, end, Vector3.ZERO, 12),
-		func(j: Node3D, end: Vector3) -> void:
-			_p(j, "gf_palm", _v3([0, 0.02, 0, 0, -0.08, 0.01, 0, -0.14, 0.02]), _v2([0.055, 0.03, 0.065, 0.032, 0.058, 0.028]), look, end, Vector3.ZERO, 10)
-			for f in range(4):
-				var fx := (f - 1.5) * 0.03
-				var fin := S.part(j, S.tube("gf_finger", _v3([0, 0, 0, 0, -0.1, 0.015, 0, -0.2, 0.04]), _v2([0.016, 0.016, 0.014, 0.014, 0.009, 0.009]), 6, 2), skin,
-					end + Vector3(fx, -0.13, 0.02), Vector3(0, 0, fx * 2.5))
-				Mats.ball(fin, 0.011, Vector3(0, -0.205, 0.045), nail, Vector3(1.0, 1.6, 0.7), 6))
-	return {"root": root, "body": body, "head": head, "legs": lims["legs"], "shins": lims["shins"], "arms": lims["arms"],
-		"forearms": lims["forearms"], "eyes": em, "kind": "biped", "head_h": 2.36}
+	var ar := _clay_limbs(body, "gf_arm", Vector3(0.56, 2.02, 0.04), Vector3(0, -0.63, 0.02), look)
+	var lg := _clay_limbs(body, "gf_leg", Vector3(0.15, 1.12, 0.0), Vector3(0, -0.53, 0.03), look)
+	return {"root": root, "body": body, "head": head, "legs": lg[0], "shins": lg[1], "arms": ar[0],
+		"forearms": ar[1], "eyes": em, "lips": lips, "kind": "biped", "head_h": 2.36}
