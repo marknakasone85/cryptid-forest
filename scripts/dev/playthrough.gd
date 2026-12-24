@@ -3575,12 +3575,14 @@ func _death_check() -> void:
 
 ## Two computers (--host --pt-death-lan and --join --follow): what each sees when the other is caught.
 func _death_lan() -> void:
-	for i in range(120):
+	for i in range(300):   # (loading takes a while on a busy computer)
 		if game.players.size() > 1:
 			break
 		await _wait(0.5)
 	await _wait(3.0)
 	_check(game.players.size() == 2, "a friend joined")
+	if game.players.size() < 2:
+		return
 	for c0 in game.creatures.keys():
 		game.remove_creature(c0)
 	game._t_spawn = 99999.0

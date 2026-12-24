@@ -673,6 +673,8 @@ then the monster tearing them apart, kind of like Dead Space."
   MetalFX sharpens it to the full screen; words and menus stay full size. Under 60 it draws a little smaller,
   sees whether that helped (if not, it goes back: something else is slow), and grows again when there's room.
   At its smallest and still slow it drops the bounced light. The older-Mac safety net (Low) still sits under it.
+- **Friends aren't dropped while the game loads** (Net.be_patient): a computer that took over about 30 s to
+  build the valley was taken for gone, and the friend fell out before the game began. Now it waits up to 3 minutes.
 - Robot checks: `--pt-guns`, `--pt-death` (every monster), `--pt-death-lan` with a `--follow` friend. Speed:
   `--bench=SECS`. Pictures: scenes/gun_test.tscn, scenes/people_test.tscn, `--death=KIND --death-sheet=FILE`.
 

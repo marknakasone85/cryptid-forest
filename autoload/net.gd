@@ -208,6 +208,7 @@ func _register(summary: Dictionary, tag: String, version: String) -> void:
 	_send_roster()
 	if in_game:
 		# Late joiners drop straight into the running world.
+		be_patient(id, true)
 		_load_game.rpc_id(id, campaign_snapshot())
 
 
@@ -416,9 +417,23 @@ func _load_game(c: Dictionary) -> void:
 	# Building the valley holds the window still for a few seconds (longer the first time, and on an older
 	# Mac): show "Loading" first, so it never looks stuck. The game takes it away once it's drawing.
 	show_loading()
+	for id in ([1] if not multiplayer.is_server() else Array(multiplayer.get_peers())):
+		be_patient(id, true)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
+
+
+## A computer that's building the valley says nothing for a while (half a minute on a busy or older Mac), and
+## the connection used to take it for gone: the friend was dropped while the game loaded. So wait up to three
+## minutes for it, and go back to noticing a lost friend quickly (5 to 30 s) once it's in.
+func be_patient(id: int, on: bool) -> void:
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if peer == null or not (id in multiplayer.get_peers()):
+		return
+	var p := peer.get_peer(id)
+	if p:
+		p.set_timeout(32, 120000 if on else 5000, 180000 if on else 30000)
 
 
 func show_loading() -> void:

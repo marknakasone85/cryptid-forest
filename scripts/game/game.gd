@@ -101,6 +101,8 @@ var start_at := ""           # "deep": the Part 2 preview button starts everyone
 
 func _ready() -> void:
 	_watch_loading()
+	if Settings.has_arg("slow-load"):   # --slow-load=SECS: pretend to be a very slow computer (tests)
+		OS.delay_msec(int(float(Settings.arg("slow-load")) * 1000.0))
 	_warm_bodies()
 	var c: Dictionary = Net.campaign if not Net.campaign.is_empty() else Net.new_campaign()
 	campaign_seed = int(c.get("seed", 1))
@@ -335,6 +337,7 @@ func _mark_loaded(id: int) -> void:
 	if id == 1:
 		_begin()
 		return
+	Net.be_patient(id, false)   # they're in: notice quickly again if they drop out
 	var state := {"day": day, "hour": hour, "chapter": chapter, "progress": progress, "flags": flags,
 		"beacons": _beacon_states(), "spots": world.spots.map(func(s): return s["available"]),
 		"doors": world.buildings.map(func(b): return b.door_open),
@@ -354,6 +357,7 @@ func _mark_loaded(id: int) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _world_state(s: Dictionary) -> void:
+	Net.be_patient(1, false)
 	day = int(s["day"])
 	hour = float(s["hour"])
 	chapter = int(s["chapter"])
