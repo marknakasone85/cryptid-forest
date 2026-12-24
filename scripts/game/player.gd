@@ -1481,7 +1481,7 @@ func take_damage(amount: float, from_pos: Vector3, knockback: float, by: int = 0
 		if by != 0 and not riding and not (game.world.deep and game.world.deep.aboard()):   # (not on the moving train or boat)
 			var c: Creature = game.creatures.get(by)
 			killer = str(c.cfg.get("name", "")) if c else ""
-			game.request_finisher(by)
+			game.request_finisher(by, global_position)
 	_send_status()
 
 

@@ -669,6 +669,10 @@ then the monster tearing them apart, kind of like Dead Space."
   nothing torn off. With **a friend still up** it only mauls you and lets go, so they can still get you back on
   your feet; they see it happen, and enough hurt (12% of its health) makes it let go early. Nobody can pull you
   up while it has hold of you, and your time doesn't run down meanwhile. The host decides; every computer plays it.
+  The witch lets go and vanishes at any shot; the Snallygaster and the Hidebehind can be shot off too. Fire counts.
+  No scene on the moving train or boat. The review caught: friends couldn't save each other from the witch or the
+  Snallygaster, monsters that slip away after striking sliding back across the map, a Revive prompt that did
+  nothing, and a friend who was still loading counting as help.
 - **Smooth 60** (scripts/game/smooth.gd): on a sharp screen the 3D world is drawn at a sensible size and Apple's
   MetalFX sharpens it to the full screen; words and menus stay full size. Under 60 it draws a little smaller,
   sees whether that helped (if not, it goes back: something else is slow), and grows again when there's room.

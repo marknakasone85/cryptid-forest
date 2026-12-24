@@ -18,7 +18,7 @@ func _ready() -> void:
 	await get_tree().create_timer(0.3, true).timeout
 	if Settings.has_arg("death-friend"):
 		me._go_down()
-		game._finisher.rpc(me.peer_id, c.cid, me.global_position + ahead * c.finisher_reach(), atan2(-ahead.x, -ahead.z), false)
+		game._finisher.rpc(me.peer_id, c.cid, me.global_position + ahead * c.finisher_reach(), atan2(-ahead.x, -ahead.z), false, me.global_position)
 	else:
 		me.hp = 1.0
 		game.damage_player(me.peer_id, 999.0, c.global_position, 0.0, c.cid)

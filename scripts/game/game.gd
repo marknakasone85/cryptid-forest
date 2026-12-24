@@ -2774,12 +2774,12 @@ var death_scenes := {}   # player id -> the scene playing for them
 var _strikes := {}       # host: player id -> the last creature that hit them, and where it stood
 
 
-func request_finisher(by: int) -> void:
-	_finisher_req.rpc_id(1, by)
+func request_finisher(by: int, here: Vector3) -> void:
+	_finisher_req.rpc_id(1, by, here)
 
 
 @rpc("any_peer", "call_local", "reliable")
-func _finisher_req(by: int) -> void:
+func _finisher_req(by: int, here: Vector3) -> void:
 	if not multiplayer.is_server():
 		return
 	var pid := _sender()
@@ -2795,28 +2795,39 @@ func _finisher_req(by: int) -> void:
 	if not struck.is_empty() and int(struck["by"]) == by and now - float(struck["at"]) < 4.0:
 		c.global_position = struck["pos"]   # (the witch and the Hidebehind are gone the moment they've struck)
 		c.prev_pos = c.global_position
-	# it stands right in front of them (or as near as the walls allow)
-	var to := c.global_position - p.global_position
+	# it stands right in front of them (or as near as the walls allow). Their own computer says where they are:
+	# running, they're a step further on than they look from here
+	if here.distance_to(p.global_position) > 12.0:
+		here = p.global_position
+	var to := c.global_position - here
 	to.y = 0.0
 	if to.length() < 0.1:
 		to = -p.global_basis.z
 	to = to.normalized()
-	var reach := c.finisher_reach()
-	var chest := p.global_position + Vector3.UP * 0.9
-	var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(chest, chest + to * (reach + 0.4), GameData.L_WORLD | GameData.L_DOOR))
-	if not wall.is_empty():
-		reach = maxf(0.35, chest.distance_to(wall["position"]) - 0.4)
-	var at := p.global_position + to * reach
+	var want := c.finisher_reach()
+	var chest := here + Vector3.UP * 0.9
+	var reach := 0.0
+	var ahead := to
+	for deg: float in [0.0, 40.0, -40.0, 80.0, -80.0, 130.0, -130.0, 180.0]:   # a wall in the way? the clearest side
+		var way := ahead.rotated(Vector3.UP, deg_to_rad(deg))
+		var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(chest, chest + way * (want + 0.4), GameData.L_WORLD | GameData.L_DOOR))
+		var room := want if wall.is_empty() else maxf(0.35, chest.distance_to(wall["position"]) - 0.4)
+		if room > reach + 0.05:
+			reach = room
+			to = way
+		if wall.is_empty():
+			break
+	var at := here + to * reach
 	var floor_hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.2, at + Vector3.DOWN * 3.0, GameData.L_WORLD))
 	if not floor_hit.is_empty():
 		at.y = (floor_hit["position"] as Vector3).y
 	if c.trapped_t > 0.0:   # held in a steel trap: it drags you to it
 		at = c.global_position
-	_finisher.rpc(pid, by, at, atan2(-to.x, -to.z), not helped)
+	_finisher.rpc(pid, by, at, atan2(-to.x, -to.z), not helped, here)
 
 
 @rpc("authority", "call_local", "reliable")
-func _finisher(pid: int, by: int, at: Vector3, face: float, full: bool) -> void:
+func _finisher(pid: int, by: int, at: Vector3, face: float, full: bool, here: Vector3) -> void:
 	var p: Player = players.get(pid)
 	var c: Creature = creatures.get(by)
 	if p == null or c == null or c.state == Creature.DEAD:
@@ -2825,7 +2836,7 @@ func _finisher(pid: int, by: int, at: Vector3, face: float, full: bool) -> void:
 		return
 	c.start_finisher(at, face, pid)
 	var d := DEATH_SCENE.new()
-	d.setup(self, p, c, full)
+	d.setup(self, p, c, full, here)
 	death_scenes[pid] = d
 	add_child(d)
 

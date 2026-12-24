@@ -103,7 +103,8 @@ var _leaving := -1.0
 var _blood := true
 
 
-func setup(g, p: Player, c: Creature, all_out: bool) -> void:
+func setup(g, p: Player, c: Creature, all_out: bool, here: Vector3) -> void:
+	_start = here
 	game = g
 	victim = p
 	beast = c
@@ -116,7 +117,6 @@ func setup(g, p: Player, c: Creature, all_out: bool) -> void:
 func _ready() -> void:
 	_rng.seed = hash([victim.peer_id, beast.cid, int(game.now)])
 	_style = beast.finisher_style()
-	_start = victim.global_position
 	_floor = _ground(_start + Vector3.UP * 0.8, _start.y)
 	_toward = beast.finish_at - _start
 	_toward.y = 0.0

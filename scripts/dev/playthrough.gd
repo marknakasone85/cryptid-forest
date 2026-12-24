@@ -3385,8 +3385,8 @@ func _follow() -> void:
 				scenes_seen[ds.get_instance_id()] = true
 				_check(ds.mine == (pid == me.peer_id) and (ds._cam != null) == ds.mine and (me.camera.current != ds.mine),
 					"follower: %s death scene plays here too (%s)" % ["my" if ds.mine else "the host's", "torn apart" if ds.full else "mauled"])
-				_check(is_instance_valid(ds.beast) and ds.beast.global_position.distance_to(ds._start) < 5.0 and ds._toward.dot((ds.beast.finish_at - ds._start).normalized()) > 0.7,
-					"follower: the %s is right there, facing them" % (str(ds.beast.type) if is_instance_valid(ds.beast) else "monster"))
+				_check(is_instance_valid(ds.beast) and ds.beast.global_position.distance_to(ds._start) < 5.0 and ds._toward.dot(((ds.beast.finish_at - ds._start) * Vector3(1, 0, 1)).normalized()) > 0.7,
+					"follower: the %s is right there, facing them (%.1f m, at %s, them %s, %.1f s in)" % [str(ds.beast.type), ds.beast.global_position.distance_to(ds._start), str(ds.beast.finish_at.round()), str(ds._start.round()), ds.t] if is_instance_valid(ds.beast) else "follower: the monster is still there")
 		# the cave under Cinder Gap (the host's --pt-cave): its lights, bridge and boat, here too (joining late too)
 		var cdp = game.world.deep
 		if cdp and cdp.layout_id == "cinder" and not cave["told"]:
@@ -3559,7 +3559,7 @@ func _death_check() -> void:
 	me.hp = me.max_hp
 	var c: Creature = game.spawn_creature(kinds[0], me.global_position + Vector3(2, 0.3, 0))
 	await _wait(0.2)
-	game._finisher.rpc(me.peer_id, c.cid, me.global_position + Vector3(1, 0, 0), 0.0, false)
+	game._finisher.rpc(me.peer_id, c.cid, me.global_position + Vector3(1, 0, 0), 0.0, false, me.global_position)
 	await _wait(1.2)
 	var held: bool = c.finishing
 	c.take_hit(c.max_hp * 0.2, 99, false, Vector3.RIGHT)
@@ -3688,7 +3688,7 @@ func _die_to(kind: String, spot: Vector3, full: bool) -> Dictionary:
 	else:
 		me.hp = 0.0
 		me._go_down()
-		game._finisher.rpc(me.peer_id, c.cid, me.global_position + Vector3(1.1, 0, 0), -PI * 0.5, false)
+		game._finisher.rpc(me.peer_id, c.cid, me.global_position + Vector3(1.1, 0, 0), -PI * 0.5, false, me.global_position)
 	await _wait(0.1)
 	var d = game.death_scenes.get(me.peer_id)
 	if not is_instance_valid(d) or d.beast != c:
