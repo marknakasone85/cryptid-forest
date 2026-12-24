@@ -62,6 +62,7 @@ var full := false
 var mine := false            # it's you: camera, bars, skip
 var t := 0.0
 var hits_done := 0
+var _fill: OmniLight3D   # a soft light from the camera's side (only for whoever it's happening to)
 var torn := 0                # how many parts have come off (the robot checks)
 var ended := false
 var skipped := false
@@ -185,7 +186,7 @@ func _drop_things() -> void:
 	lamp.spot_attenuation = 0.45
 	lamp.shadow_enabled = true
 	add_child(lamp)
-	lamp.look_at_from_position(at, _start + _toward * 0.8 + Vector3.UP * (1.0 + float(beast.cfg["height"]) * 0.25))
+	lamp.look_at_from_position(at, _start + _toward * 0.8 + Vector3.UP * (1.0 + float(beast.cfg["height"]) * 0.25 + (1.2 if _style == "carry" else 0.0)))
 	Mats.cyl(lamp, 0.028, 0.02, 0.2, Vector3(0, 0, 0.12), Mats.solid(Color(0.08, 0.08, 0.09), 0.4, 0.6), Vector3(PI * 0.5, 0, 0))
 	var rim := OmniLight3D.new()   # a little cold light from behind, so its outline shows against the dark
 	rim.light_color = Color(0.55, 0.7, 1.0)
@@ -196,10 +197,11 @@ func _drop_things() -> void:
 	if mine:   # and a very soft one from the camera's side, so nothing is lost in pure black (or a hill's shadow)
 		var fill := OmniLight3D.new()
 		fill.light_color = Color(0.8, 0.85, 1.0)
-		fill.light_energy = lerpf(1.1, 0.35, night)
+		fill.light_energy = lerpf(1.1, 0.35 if _style != "carry" else 1.3, night)
 		fill.omni_range = 6.5
 		add_child(fill)
 		fill.global_position = _middle() + _cam_offset(_cam_side) * 0.8 + Vector3.UP * 0.6
+		_fill = fill
 
 
 func _build_view() -> void:
@@ -247,7 +249,7 @@ func _build_view() -> void:
 ## The side with the clearest view of both of you (not through a tree, a wall or a hill).
 func _pick_side() -> void:
 	var h := float(beast.cfg["height"])
-	_cam_r = clampf(1.7 + h * 0.75, 2.5, 4.6)
+	_cam_r = clampf(1.7 + h * 0.75, 2.5, 4.6) * (1.25 if _style == "carry" else 1.0)
 	var mid := _middle()
 	var best := -1.0
 	var flip := 1.0 if _rng.randf() < 0.5 else -1.0
@@ -580,9 +582,14 @@ func _move_camera(delta: float) -> void:
 	var u := t - POV
 	var mid := _middle()
 	var aim := mid.lerp(_doll.global_position, 0.45)
+	if _style == "carry":   # up into the air with you, and down again
+		mid.y += maxf(_doll.global_position.y - mid.y, 0.0) * 0.45
+		aim = _doll.global_position + Vector3.UP * 0.4 * (1.0 - smoothstep(DROP, DROP + 0.3, t))
 	if t > DROP and _beast_ok():   # at the end: low by the body, looking up at it
 		aim = aim.lerp((_doll.global_position + face) * 0.5, smoothstep(DROP, DROP + 0.6, t))
-	_look = aim if first else _look.lerp(aim, 1.0 - exp(-6.0 * delta))
+	_look = aim if first else _look.lerp(aim, 1.0 - exp((-6.0 if _style != "carry" else -11.0) * delta))
+	if _fill:
+		_fill.global_position = aim + _cam_offset(_cam_side) * 0.7 + Vector3.UP * 0.6
 	var low := smoothstep(DROP - 0.2, LEN, t) * 0.8
 	var off := _cam_offset(_cam_side + u * 0.09 * signf(_cam_side)) * (1.0 - 0.07 * u) + Vector3.DOWN * 0.75 * low
 	var at := mid + off

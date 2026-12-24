@@ -3672,7 +3672,7 @@ func _die_to(kind: String, spot: Vector3, full: bool) -> Dictionary:
 		if d._cam.current:
 			seen["cam"] = true
 		if d.t > 1.7 and d.t < 3.1 and is_instance_valid(c):
-			seen["near"] = minf(seen["near"], d._doll.global_position.distance_to(c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.5))
+			seen["near"] = minf(seen["near"], d._doll.global_position.distance_to(c.finisher_hold().origin))
 			if not d._doll.global_position.is_finite():
 				why.append("the body flew off")
 				break
@@ -3686,8 +3686,8 @@ func _die_to(kind: String, spot: Vector3, full: bool) -> Dictionary:
 		why.append("no camera")
 	if int(seen["hits"]) != 4:
 		why.append("%d hits" % int(seen["hits"]))
-	if float(seen["near"]) > float(c.cfg["height"]) * 0.8 + 1.4 if is_instance_valid(c) else false:
-		why.append("you were %.1f m from it" % float(seen["near"]))
+	if float(seen["near"]) > 0.6:
+		why.append("you were %.1f m from its grip" % float(seen["near"]))
 	if full and Settings.blood and int(out["torn"]) < 2:
 		why.append("only %d parts came off" % int(out["torn"]))
 	if not full and int(out["torn"]) > 0:
