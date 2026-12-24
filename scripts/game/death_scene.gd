@@ -464,7 +464,7 @@ func _tear(i: int, side: Vector3) -> void:
 	var bone := Mats.solid(Color(0.85, 0.8, 0.7), 0.5)
 	var up: Vector3 = l["rest"]
 	var r: float = [0.066, 0.1, 0.066, 0.1, 0.055][i]
-	_stump(n, -up * (0.035 if i == 4 else r * 0.62), r, -up)
+	_stump(n, -up * (0.085 if i == 4 else r * 0.62), r, -up)
 	Mats.cyl(n, 0.016, 0.02, 0.09, -up * (0.05 + r * 0.6), bone)
 	var stump: Vector3 = _doll.global_transform.affine_inverse() * at
 	_stump(_doll, stump + up * 0.02, r * 1.05, up)
