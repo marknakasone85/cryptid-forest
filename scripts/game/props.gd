@@ -19,6 +19,8 @@ const Z90 := Vector3(0.0, 0.0, PI * 0.5)   # turns a Y-axis cylinder to lie alon
 const DRIVER_R := 0.7
 const CRANK := 0.3
 
+const WOODS := preload("res://scripts/game/woods.gd")
+
 static var _cache := {}
 
 
@@ -33,24 +35,37 @@ class Batch:
 			parts[mat] = []
 		(parts[mat] as Array).append([mesh, xf])
 
+	## Mesh arrays with their own texture positions (Mats.plank, Mats.pole...).
+	func piece(mat: Material, arrays: Array, xf: Transform3D) -> void:
+		if not parts.has(mat):
+			parts[mat] = []
+		(parts[mat] as Array).append([arrays, xf])
+
 	func box(mat: Material, size: Vector3, pos: Vector3, rot: Vector3 = Vector3.ZERO) -> void:
-		var m := BoxMesh.new()
-		m.size = size
-		add(mat, m, Transform3D(Basis.from_euler(rot), pos))
+		box_xf(mat, size, Transform3D(Basis.from_euler(rot), pos))
 
 	func box_xf(mat: Material, size: Vector3, xf: Transform3D) -> void:
+		if mat and mat.has_meta("wood"):
+			var key := hash(xf.origin)
+			piece(Mats.timber(mat), Mats.plank(size, key, -1, Mats.board_shade(key)), xf)
+			return
 		var m := BoxMesh.new()
 		m.size = size
 		add(mat, m, xf)
 
 	func cyl(mat: Material, r_top: float, r_bot: float, h: float, pos: Vector3, rot: Vector3 = Vector3.ZERO, seg: int = 12) -> void:
+		var xf := Transform3D(Basis.from_euler(rot), pos)
+		if mat and mat.has_meta("wood"):
+			var key := hash(pos)
+			piece(Mats.timber(mat), Mats.pole(r_top, r_bot, h, seg, key, Mats.board_shade(key)), xf)
+			return
 		var m := CylinderMesh.new()
 		m.top_radius = r_top
 		m.bottom_radius = r_bot
 		m.height = h
 		m.radial_segments = seg
 		m.rings = 1
-		add(mat, m, Transform3D(Basis.from_euler(rot), pos))
+		add(mat, m, xf)
 
 	func ball(mat: Material, r: float, pos: Vector3, scl: Vector3 = Vector3.ONE, seg: int = 12) -> void:
 		var m := SphereMesh.new()
@@ -65,34 +80,48 @@ class Batch:
 		for mat: Material in parts:
 			var verts := PackedVector3Array()
 			var norms := PackedVector3Array()
+			var tans := PackedFloat32Array()
+			var uvs := PackedVector2Array()
+			var cols := PackedColorArray()
 			var idx := PackedInt32Array()
 			for part: Array in parts[mat]:
-				var mesh: Mesh = part[0]
+				var own := part[0] is Array      # it has its own texture positions
+				var arr: Array = part[0] if own else (part[0] as Mesh).surface_get_arrays(0)
 				var xf: Transform3D = part[1]
-				var nb := xf.basis.inverse().transposed()
-				var arr := mesh.surface_get_arrays(0)
 				var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-				var nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 				var base := verts.size()
-				for k in range(v.size()):
-					verts.append(xf * v[k])
-					norms.append((nb * nn[k]).normalized())
+				verts.append_array(xf * v)
+				var nn: PackedVector3Array = Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO) * (arr[Mesh.ARRAY_NORMAL] as PackedVector3Array)
+				var sc := xf.basis.get_scale()
+				if not sc.is_equal_approx(Vector3.ONE):
+					for k in range(nn.size()):
+						nn[k] = nn[k].normalized()
+				norms.append_array(nn)
+				if own:
+					uvs.append_array(arr[Mesh.ARRAY_TEX_UV])
+					cols.append_array(arr[Mesh.ARRAY_COLOR])
+					var t: PackedFloat32Array = arr[Mesh.ARRAY_TANGENT]
+					for k in range(0, t.size(), 4):
+						var tv := (xf.basis * Vector3(t[k], t[k + 1], t[k + 2])).normalized()
+						t[k] = tv.x
+						t[k + 1] = tv.y
+						t[k + 2] = tv.z
+					tans.append_array(t)
 				var iv: Variant = arr[Mesh.ARRAY_INDEX]
-				if iv == null:
+				if iv == null or (iv as PackedInt32Array).is_empty():
 					for k in range(v.size()):
 						idx.append(base + k)
 				else:
-					var ip: PackedInt32Array = iv
-					if ip.is_empty():
-						for k in range(v.size()):
-							idx.append(base + k)
-					else:
-						for k in ip:
-							idx.append(base + k)
+					for k: int in (iv as PackedInt32Array):
+						idx.append(base + k)
 			var a := []
 			a.resize(Mesh.ARRAY_MAX)
 			a[Mesh.ARRAY_VERTEX] = verts
 			a[Mesh.ARRAY_NORMAL] = norms
+			if uvs.size() == verts.size():
+				a[Mesh.ARRAY_TANGENT] = tans
+				a[Mesh.ARRAY_TEX_UV] = uvs
+				a[Mesh.ARRAY_COLOR] = cols
 			a[Mesh.ARRAY_INDEX] = idx
 			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 			am.surface_set_material(am.get_surface_count() - 1, mat)
@@ -387,6 +416,13 @@ static func _tex_mat(img: Image, uv: float, rough: float, metal: float = 0.0, wo
 	return m
 
 
+## A little unevenness, from the rock picture.
+static func _pitted(m: StandardMaterial3D, k: float) -> void:
+	m.normal_enabled = Settings.quality >= 1
+	m.normal_texture = load("res://art/woods/rock_n.webp")
+	m.normal_scale = k
+
+
 ## Blackened steel with blooms of rust.
 static func _rust(base: Color) -> StandardMaterial3D:
 	var key := "rust" + base.to_html()
@@ -403,6 +439,7 @@ static func _rust(base: Color) -> StandardMaterial3D:
 			var c := base.lerp(rust, t)
 			img.set_pixel(x, y, Color(c.r * k, c.g * k, c.b * k))
 	var m := _tex_mat(img, 0.45, 0.72, 0.45)
+	_pitted(m, 0.3)
 	_cache[key] = m
 	return m
 
@@ -412,27 +449,7 @@ static func _stone(tint: Color) -> StandardMaterial3D:
 	var key := "stone" + tint.to_html()
 	if _cache.has(key):
 		return _cache[key]
-	var nz := _noise_img(21, 0.08, 3)
-	var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
-	var rows: Array[int] = [3, 2, 3, 2]
-	for y in range(128):
-		var row := floori(y / 32.0)
-		var ly := y - row * 32
-		var bw := 128.0 / rows[row]
-		var shift := row * 23
-		for x in range(128):
-			var sx := (x + shift) % 128
-			var bi := floori(sx / bw)
-			var lx := float(sx) - bi * bw
-			var edge := minf(minf(float(ly), 31.0 - ly), minf(lx, bw - 1.0 - lx))
-			var h := fposmod(sin(float(row * 7 + bi * 13) * 12.9898) * 43758.5453, 1.0)
-			var v := (0.78 + 0.3 * h) * (0.8 + 0.35 * nz.get_pixel(x, y).r)
-			if edge < 1.5:
-				v = 0.38
-			elif edge < 3.5:
-				v *= 0.84
-			img.set_pixel(x, y, Color(tint.r * v, tint.g * v, tint.b * v))
-	var m := _tex_mat(img, 0.42, 0.95)
+	var m := Mats.clad("masonry", tint, 0.42, 0.95, 1.0)
 	_cache[key] = m
 	return m
 
@@ -441,16 +458,7 @@ static func _stone(tint: Color) -> StandardMaterial3D:
 static func _rock() -> StandardMaterial3D:
 	if _cache.has("rock"):
 		return _cache["rock"]
-	var a := _noise_img(31, 0.05, 4)
-	var c := _noise_img(32, 0.06, 1, true)
-	var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
-	for y in range(128):
-		for x in range(128):
-			var v := 0.55 + 0.6 * a.get_pixel(x, y).r
-			if c.get_pixel(x, y).r < 0.09:
-				v *= 0.45
-			img.set_pixel(x, y, Color(0.27 * v, 0.26 * v, 0.24 * v))
-	var m := _tex_mat(img, 0.3, 0.97)
+	var m := Mats.clad("rock", Color(0.24, 0.23, 0.215), 0.34, 0.95, 1.1)
 	_cache["rock"] = m
 	return m
 
@@ -459,14 +467,7 @@ static func _rock() -> StandardMaterial3D:
 static func _gravel() -> StandardMaterial3D:
 	if _cache.has("gravel"):
 		return _cache["gravel"]
-	var a := _noise_img(41, 0.6, 1)
-	var b := _noise_img(42, 0.12, 2)
-	var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
-	for y in range(128):
-		for x in range(128):
-			var v := 0.45 + 0.55 * a.get_pixel(x, y).r + 0.25 * b.get_pixel(x, y).r
-			img.set_pixel(x, y, Color(0.3 * v, 0.285 * v, 0.26 * v))
-	var m := _tex_mat(img, 0.9, 1.0, 0.0, true)
+	var m := Mats.clad("soil", Color(0.27, 0.27, 0.27), 1.1, 1.0, 1.1, true)
 	_cache["gravel"] = m
 	return m
 
@@ -510,7 +511,9 @@ static func _pile(parent: Node3D, half: Vector3, lumps_n: int, seed_v: int) -> v
 		var p := Vector3(sin(th) * cos(ph) * half.x, cos(th) * half.y, sin(th) * sin(ph) * half.z) * 0.96
 		var sc := rng.randf_range(0.6, 1.4)
 		xf.append(Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)) * Basis.from_scale(Vector3(sc, sc * 0.8, sc)), p))
-	_multi(parent, _box_mesh(Vector3(0.09, 0.08, 0.1)), coal, xf)
+	for i in range(xf.size()):
+		xf[i] = xf[i].scaled_local(Vector3(0.062, 0.055, 0.068))
+	_multi(parent, WOODS.rock(1, true), coal, xf)
 
 
 static func _coal() -> StandardMaterial3D:
@@ -523,7 +526,8 @@ static func _coal() -> StandardMaterial3D:
 		for x in range(128):
 			var v := 0.03 + 0.03 * c.get_pixel(x, y).r + 0.16 * pow(a.get_pixel(x, y).r, 6.0)
 			img.set_pixel(x, y, Color(v, v, v * 1.08))
-	var m := _tex_mat(img, 1.6, 0.82, 0.05)
+	var m := _tex_mat(img, 1.6, 0.72, 0.05)
+	_pitted(m, 1.0)
 	_cache["coal"] = m
 	return m
 

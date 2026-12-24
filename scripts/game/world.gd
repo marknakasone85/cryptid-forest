@@ -10,6 +10,7 @@ const CHUNK := 90.0
 const DEEP_Y := -48.0
 const DEEP_TOP := -20.0
 const DEEP := preload("res://scripts/game/deep.gd")   # preloaded: exported builds can miss class names
+const PROPS := preload("res://scripts/game/props.gd")
 const WOODS := preload("res://scripts/game/woods.gd")   # the trees', bushes' and rocks' meshes and materials
 
 var terrain: Terrain
@@ -61,6 +62,12 @@ var side_sign := 1.0             # which side of the track the station is on (Ci
 
 
 func build(seed_value: int, map_name: String = "hollow") -> void:
+	Mats.in_world = true
+	_build(seed_value, map_name)
+	Mats.in_world = false
+
+
+func _build(seed_value: int, map_name: String) -> void:
 	map = map_name
 	rng.seed = seed_value
 	terrain = Terrain.new(seed_value)
@@ -565,16 +572,7 @@ func _build_farm() -> void:
 	add_child(barn)
 	barn.global_position = _ground_at(house.to_global(Vector3(-11.0, 0, -4.0)))
 	barn.rotation.y = house.rotation.y + 0.3
-	var red := Mats.wood(Color(0.45, 0.12, 0.08))
-	Mats.box(barn, Vector3(7.0, 4.5, 9.0), Vector3(0, 2.25, 0), red)
-	var roof := MeshInstance3D.new()
-	var pm := PrismMesh.new()
-	pm.size = Vector3(7.8, 2.4, 9.6)
-	roof.mesh = pm
-	roof.material_override = Mats.wood(Color(0.2, 0.18, 0.16))
-	roof.position = Vector3(0, 5.7, 0)
-	barn.add_child(roof)
-	Mats.box(barn, Vector3(2.6, 3.2, 0.1), Vector3(0, 1.6, 4.52), Mats.wood(Color(0.3, 0.08, 0.06)))
+	_barn(barn)
 	var sb := StaticBody3D.new()
 	sb.collision_layer = GameData.L_WORLD
 	barn.add_child(sb)
@@ -593,6 +591,47 @@ func _build_farm() -> void:
 	else:
 		Mats.cyl(ufo, 4.5, 4.5, 0.8, Vector3.ZERO, Mats.solid(Color(0.6, 0.6, 0.65), 0.4, 0.8))
 	ufo.visible = false
+
+
+## The red barn: upright boards with their paint going, white trim, big braced doors, a shingle roof.
+func _barn(barn: Node3D) -> void:
+	var b = PROPS.Batch.new()
+	var red := Mats.timber(Mats.wood(Color(0.42, 0.12, 0.085)))
+	var trim := Mats.wood(Color(0.55, 0.52, 0.47))
+	var n := 0
+	for side in range(4):
+		var long := 9.0 if side % 2 == 0 else 7.0
+		var off := 3.5 if side % 2 == 0 else 4.5
+		var turn := Basis(Vector3.UP, PI * 0.5 * (side + 1))
+		for i in range(int(long / 0.25)):
+			n += 1
+			var x := -long * 0.5 + 0.125 + i * 0.25
+			# the ends run up into the gable
+			var top := 4.5 if side % 2 == 0 else 4.5 + 2.4 * (1.0 - absf(x) / 3.9) - 0.06
+			b.piece(red, Mats.plank(Vector3(0.24, top, 0.05 + (i % 2) * 0.012), n, 1, Mats.board_shade(n)), Transform3D(turn, turn * Vector3(x, top * 0.5, off - 0.02)))
+		for e: float in [-1.0, 1.0]:
+			b.box_xf(trim, Vector3(0.16, 4.5, 0.05), Transform3D(turn, turn * Vector3(e * (long * 0.5 - 0.06), 2.25, off + 0.03)))
+	for e: float in [-1.0, 1.0]:      # the doors, a cross on each
+		b.piece(red, Mats.plank(Vector3(1.28, 3.2, 0.05), 3 + int(e), 1, Color(0.7, 0.7, 0.7)), Transform3D(Basis(), Vector3(e * 0.65, 1.6, 4.54)))
+		for y: float in [0.1, 1.6, 3.1]:
+			b.box(trim, Vector3(1.24, 0.15, 0.04), Vector3(e * 0.65, y, 4.585))
+		for x: float in [0.08, 1.22]:
+			b.box(trim, Vector3(0.13, 3.1, 0.04), Vector3(e * x, 1.6, 4.585))
+		for y: float in [0.85, 2.35]:
+			b.box(trim, Vector3(1.75, 0.11, 0.03), Vector3(e * 0.65, y, 4.575), Vector3(0, 0, e * (0.88 if y < 1.0 else -0.88)))
+	b.box(Mats.solid(Color(0.03, 0.025, 0.02)), Vector3(1.1, 1.1, 0.04), Vector3(0, 4.75, 4.55))      # the hay door, open
+	for e: float in [-0.6, 0.6]:
+		b.box(trim, Vector3(0.1, 1.3, 0.06), Vector3(e, 4.75, 4.56))
+		b.box(trim, Vector3(1.3, 0.1, 0.06), Vector3(0, 4.75 + e, 4.56))
+	var ang := atan2(2.4, 3.9)
+	var ln := sqrt(3.9 * 3.9 + 2.4 * 2.4) + 0.12
+	for e: float in [-1.0, 1.0]:
+		var turn := Basis(Vector3.UP, PI * 0.5 * e) * Basis(Vector3.RIGHT, ang)
+		b.piece(Mats.surf("shingles", Color(0.25, 0.235, 0.215), 0.95), Mats.plank(Vector3(9.7, 0.07, ln), 0, 0, Color.WHITE, Vector3(e, 0, 0), -1.5),
+			Transform3D(turn, Vector3(0, 6.93, 0) + turn * Vector3(0, -0.03, ln * 0.5)))
+		for z: float in [-4.85, 4.85]:
+			b.box_xf(trim, Vector3(0.04, 0.18, ln), Transform3D(turn, Vector3(0, 6.93, 0) + turn * Vector3(z, -0.07, ln * 0.5)))
+	b.bake(barn, "Barn")
 
 
 ## A soft glow so a story pickup stands out at night.
@@ -1151,16 +1190,10 @@ func _town() -> void:
 		add_child(truck)
 		truck.global_position = tp
 		truck.rotation.y = _face_yaw(along) + (0.1 if k % 2 == 0 else PI + 0.1)
-		var paint := Mats.solid(Color.from_hsv(rng.randf(), 0.35, 0.3), 0.7, 0.3)
+		_old_truck(truck, Color.from_hsv(rng.randf(), 0.35, 0.3))
 		var tb := StaticBody3D.new()
 		tb.collision_layer = GameData.L_WORLD
 		truck.add_child(tb)
-		Mats.box(truck, Vector3(1.9, 0.9, 4.6), Vector3(0, 0.75, 0), paint)
-		Mats.box(truck, Vector3(1.8, 0.75, 1.8), Vector3(0, 1.55, 0.6), paint)
-		Mats.box(truck, Vector3(1.7, 0.5, 0.05), Vector3(0, 1.6, 1.51), Mats.glass())
-		for wx: float in [-0.95, 0.95]:
-			for wz: float in [-1.4, 1.5]:
-				Mats.cyl(truck, 0.38, 0.38, 0.28, Vector3(wx, 0.38, wz), Mats.solid(Color(0.05, 0.05, 0.05)), Vector3(0, 0, PI * 0.5), 10)
 		var tcs := CollisionShape3D.new()
 		var tbs := BoxShape3D.new()
 		tbs.size = Vector3(1.9, 1.9, 4.6)
@@ -1244,6 +1277,62 @@ func _town() -> void:
 		Mats.box(bridge, Vector3(2.4, 0.2, ramp_len), ramp.position, Mats.wood(Color(0.33, 0.24, 0.16)), ramp.rotation)
 	locations["bridge_a"] = mid + span * -(len * 0.5 + 6.0)   # just off each end, on the ground (for tests)
 	locations["bridge_b"] = mid + span * (len * 0.5 + 6.0)
+
+
+## A rusted-out pickup from the fifties, nose to +Z.
+func _old_truck(truck: Node3D, c: Color) -> void:
+	var b = PROPS.Batch.new()
+	var paint: Material = PROPS._rust(c)
+	var iron: Material = PROPS._rust(Color(0.07, 0.065, 0.06))
+	var chrome := Mats.solid(Color(0.42, 0.4, 0.37), 0.45, 0.7)
+	var glass := Mats.solid(Color(0.035, 0.045, 0.05), 0.12, 0.3)
+	var rubber := Mats.solid(Color(0.035, 0.035, 0.035), 0.95)
+	var bed := Mats.wood(Color(0.27, 0.22, 0.17))
+	var across := Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0))      # a side view, drawn (forward, up)
+	b.box(iron, Vector3(0.85, 0.14, 4.2), Vector3(0, 0.52, 0))
+	# cab, seen from the side
+	b.add(paint, PROPS._extrude(PackedVector2Array([Vector2(-0.42, 0.62), Vector2(0.78, 0.62), Vector2(0.78, 1.2), Vector2(0.5, 1.74),
+		Vector2(0.34, 1.84), Vector2(-0.28, 1.86), Vector2(-0.42, 1.76)]), 0.76, -0.76, 40.0), Transform3D(across, Vector3.ZERO))
+	for s: float in [-1.0, 1.0]:
+		b.add(glass, PROPS._extrude(PackedVector2Array([Vector2(-0.26, 1.26), Vector2(0.62, 1.26), Vector2(0.4, 1.68), Vector2(-0.26, 1.7)]), 0.006, -0.006),
+			Transform3D(across, Vector3(s * 0.762, 0, 0)))
+		b.box(paint, Vector3(0.02, 0.5, 0.03), Vector3(s * 0.765, 1.48, 0.12))
+		b.box(chrome, Vector3(0.03, 0.03, 0.12), Vector3(s * 0.775, 1.12, -0.2))
+		b.box(iron, Vector3(0.22, 0.04, 1.3), Vector3(s * 0.86, 0.5, 0.2))      # running board
+	b.box(glass, Vector3(1.32, 0.46, 0.02), Vector3(0, 1.46, 0.655), Vector3(-0.478, 0, 0))
+	b.box(glass, Vector3(1.0, 0.32, 0.02), Vector3(0, 1.5, -0.425))
+	# bonnet, grille, lamps
+	b.add(paint, PROPS._extrude(PackedVector2Array([Vector2(-0.56, 0.62), Vector2(0.56, 0.62), Vector2(0.58, 0.98), Vector2(0.44, 1.16), Vector2(0.2, 1.22),
+		Vector2(-0.2, 1.22), Vector2(-0.44, 1.16), Vector2(-0.58, 0.98)]), 2.05, 0.7, 50.0), Transform3D())
+	b.box(iron, Vector3(0.78, 0.4, 0.03), Vector3(0, 0.86, 2.06))
+	for i in range(5):
+		b.box(chrome, Vector3(0.74, 0.022, 0.03), Vector3(0, 0.71 + i * 0.078, 2.08))
+	for s: float in [-1.0, 1.0]:
+		b.cyl(chrome, 0.13, 0.13, 0.1, Vector3(s * 0.7, 0.94, 2.0), Vector3(PI * 0.5, 0, 0), 14)
+		b.cyl(Mats.solid(Color(0.5, 0.5, 0.45), 0.15, 0.1), 0.11, 0.11, 0.02, Vector3(s * 0.7, 0.94, 2.055), Vector3(PI * 0.5, 0, 0), 14)
+	b.box(chrome, Vector3(1.8, 0.15, 0.06), Vector3(0, 0.5, 2.24))
+	b.box(iron, Vector3(1.6, 0.13, 0.06), Vector3(0, 0.5, -2.26))
+	# bed: a plank floor between tin sides
+	b.box(bed, Vector3(1.4, 0.06, 1.8), Vector3(0, 0.76, -1.36))
+	for s: float in [-1.0, 1.0]:
+		b.box(paint, Vector3(0.05, 0.46, 1.84), Vector3(s * 0.72, 0.94, -1.36))
+		b.box(paint, Vector3(0.12, 0.04, 1.84), Vector3(s * 0.74, 1.18, -1.36))
+	b.box(paint, Vector3(1.44, 0.44, 0.05), Vector3(0, 0.94, -0.46))
+	b.box(paint, Vector3(1.44, 0.44, 0.05), Vector3(0, 0.94, -2.26))
+	# wheels under round wings
+	var arch := PackedVector2Array()
+	for i in range(9):
+		arch.append(Vector2(cos(PI * i / 8.0), sin(PI * i / 8.0) * 0.96) * 0.54)
+	for i in range(9):
+		arch.append(Vector2(cos(PI - PI * i / 8.0), sin(PI - PI * i / 8.0) * 0.96) * 0.48)
+	for s: float in [-1.0, 1.0]:
+		for z: float in [-1.4, 1.5]:
+			b.add(paint, PROPS._extrude(arch, 0.17, -0.17, 50.0), Transform3D(across, Vector3(s * 0.78, 0.4, z)))
+			b.cyl(rubber, 0.38, 0.38, 0.2, Vector3(s * 0.8, 0.38, z), Vector3(0, 0, PI * 0.5), 18)
+			b.cyl(rubber, 0.33, 0.33, 0.24, Vector3(s * 0.8, 0.38, z), Vector3(0, 0, PI * 0.5), 18)
+			b.cyl(iron, 0.2, 0.2, 0.25, Vector3(s * 0.8, 0.38, z), Vector3(0, 0, PI * 0.5), 14)
+			b.cyl(chrome, 0.09, 0.09, 0.27, Vector3(s * 0.8, 0.38, z), Vector3(0, 0, PI * 0.5), 12)
+	b.bake(truck, "Truck")
 
 
 func _lamp(p: Vector3) -> void:

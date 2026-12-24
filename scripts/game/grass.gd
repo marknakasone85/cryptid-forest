@@ -176,6 +176,8 @@ func _step(n: int) -> void:
 		var col := Color(0.06, 0.11, 0.03).lerp(Color(0.11, 0.16, 0.045), tint)
 		if straw:
 			col = Color(0.2, 0.17, 0.07).lerp(Color(0.26, 0.21, 0.09), tint)
+		if world.map == "cinder":      # a dry valley: most of it has gone to straw
+			col = col.lerp(Color(0.27, 0.23, 0.13), 0.35 + 0.4 * tint)
 		(_job["cols"] as Array).append(col)
 	_job["i"] = stop
 	if stop >= per_cell:

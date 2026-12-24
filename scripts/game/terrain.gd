@@ -509,8 +509,17 @@ void fragment() {
 	vec2 us = turn * p * 0.47;
 	vec3 sc = texture(soil_c, us).rgb;
 	vec3 sn = texture(soil_n, us).rgb;
+#ifdef FINE
+	vec2 us2 = p * 0.39 + 0.41;
+	sc = mix(sc, texture(soil_c, us2).rgb, other);
+	vec3 sn2 = texture(soil_n, us2).rgb;
+#endif
 	float grain = dot(sc, vec3(0.3, 0.6, 0.1)) * 8.5;      // about 1
 	vec2 sbump = tip(sn) * turn;
+#ifdef FINE
+	sbump = mix(sbump, tip(sn2), other);
+	sn = mix(sn, sn2, other);
+#endif
 	// each layer creeps in between the leaves first: the sheltered spots go before the high ones
 	float peek = (0.72 - shade) * 0.55;
 	// moss and thin grass
@@ -533,8 +542,12 @@ void fragment() {
 	rough = mix(rough, 0.55, mk * 0.8);
 	// roads (packed gravel, leaves blown to the sides) and the railway's ballast
 	float road = smoothstep(0.25, 0.7, COLOR.r + (n2 - 0.5) * 0.35 + peek * 0.5);
-	vec3 stones = texture(soil_c, p * mix(0.55, 1.25, step(0.5, COLOR.g))).rgb;
-	vec3 stn = texture(soil_n, p * mix(0.55, 1.25, step(0.5, COLOR.g))).rgb;
+	float small = mix(0.62, 1.25, step(0.5, COLOR.g));
+	vec3 stones = texture(soil_c, p * small).rgb;
+	vec3 stn = texture(soil_n, p * small).rgb;
+#ifdef FINE
+	stones = mix(stones, texture(soil_c, turn * p * small * 0.71).rgb, other);
+#endif
 	vec3 way = mix(stones * gravel * 8.0, vec3(dot(stones, vec3(0.33))) * vec3(1.0, 0.96, 0.9) * 0.85, COLOR.g * 0.7) * (0.75 + 0.5 * n2);
 	col = mix(col, way, road);
 	bump = mix(bump, tip(stn) * 1.2, road);
@@ -564,9 +577,12 @@ void fragment() {
 #endif
 		// big stains and ledges, so a far wall isn't one flat colour
 		float big = dot(textureGrad(rock_c, q.zy * 0.17, gx.zy * 0.17, gy.zy * 0.17).rgb * w.x + textureGrad(rock_c, q.xy * 0.17, gx.xy * 0.17, gy.xy * 0.17).rgb * w.z + textureGrad(rock_c, q.xz * 0.17, gx.xz * 0.17, gy.xz * 0.17).rgb * w.y, vec3(0.33));
-		rc *= 0.35 + big * 3.4;
+		// (a long way off only the big shapes show: the small ones would repeat)
+		float away = smoothstep(18.0, 80.0, length(VERTEX));
+		float stain = texture(detail, vec2((wpos.x + wpos.z) * 0.03, wpos.y * 0.006)).r;
+		rc = mix(rc, vec3(0.2, 0.185, 0.155), away * 0.85) * mix(0.3 + big * 3.7, 0.5 + 0.55 * n0 + 0.45 * n1, away * 0.75) * (0.55 + 0.9 * stain);
 		float k = smoothstep(0.25, 0.7, rk + (rs - 0.7) * 0.5);
-		vec3 rt = vec3(0.0, a.g - 0.5, a.r - 0.5) * w.x + vec3(b.r - 0.5, 0.0, 0.5 - b.g) * w.y + vec3(c.r - 0.5, c.g - 0.5, 0.0) * w.z;
+		vec3 rt = vec3(0.0, 0.5 - a.g, a.r - 0.5) * w.x + vec3(b.r - 0.5, 0.0, 0.5 - b.g) * w.y + vec3(c.r - 0.5, 0.5 - c.g, 0.0) * w.z;
 		float cap = smoothstep(0.62, 0.8, wnorm.y + (rc.g - 0.2) * 0.8) * smoothstep(0.45, 0.6, n2);      // mossy ledges
 		col = mix(col, mix(rc * rock * 5.2, mc, cap * 0.7), k);
 		tilt = mix(tilt, rt * 2.8, k);

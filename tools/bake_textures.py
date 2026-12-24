@@ -431,6 +431,43 @@ def tone(c):
     return tuple(int(np.clip(q, 0, 1) * 255) for q in c) + (255,)
 
 
+def masonry():
+    """Six courses of rough-dressed stone blocks, the mortar washed out between them."""
+    r = np.random.default_rng(900)
+    rows = 6
+    wx, wy = (fbm(8, 8, 901, 4) - 0.5) * 9, (fbm(8, 8, 902, 4) - 0.5) * 9
+    yy, xx = np.mgrid[0:N, 0:N].astype(float)
+    x, y = (xx + wx) % N, (yy + wy) % N
+    hrow = N / rows
+    row = np.floor(y / hrow).astype(int) % rows
+    grain, big, fine = fbm(10, 10, 903, 5), fbm(4, 4, 904, 3), fbm(48, 48, 905, 3)
+    h, col = np.zeros((N, N)), np.zeros((N, N, 3))
+    for k in range(rows):
+        cuts, at = [], r.uniform(0, 60)
+        start = at
+        while at < start + N - 55:
+            cuts.append(at)
+            at += r.uniform(80, 175)
+        m = row == k
+        for i, c0 in enumerate(cuts):
+            c1 = cuts[i + 1] if i + 1 < len(cuts) else cuts[0] + N
+            lx = (x - c0) % N
+            inside = m & (lx < c1 - c0)
+            ly = y - k * hrow
+            e = np.minimum(np.minimum(lx, c1 - c0 - lx), np.minimum(ly, hrow - ly))
+            round_ = smooth(2.0, 13.0, e + (grain - 0.5) * 9)
+            tilt = (lx / (c1 - c0) - 0.5) * r.uniform(-0.12, 0.12) + (ly / hrow - 0.5) * r.uniform(-0.1, 0.1)
+            hh = round_ * (0.62 + r.uniform(-0.08, 0.1) + tilt + 0.26 * (grain - 0.5) + 0.07 * fine)
+            v = r.uniform(0.74, 1.16)
+            c = np.array((0.5, 0.48, 0.44)) * v * np.array((r.uniform(0.96, 1.07), 1.0, r.uniform(0.92, 1.05)))
+            cc = c[None, None] * (0.72 + 0.4 * grain + 0.22 * (fine - 0.5))[..., None]
+            cc = mix(cc, np.full_like(cc, 1.0) * np.array((0.2, 0.18, 0.155)), 1 - smooth(1.0, 6.0, e + (grain - 0.5) * 6))
+            h[inside], col[inside] = hh[inside], cc[inside]
+    damp = smooth(0.52, 0.75, big)
+    col = col * (1 - 0.35 * damp)[..., None]
+    save("masonry", col, np.clip(h, 0, 1), 11.0)
+
+
 def bough():
     """A hemlock's flat spray: side twigs off a drooping stem, both thick with short needles."""
     r = np.random.default_rng(800)
@@ -613,7 +650,7 @@ def leaves():
 
 
 if __name__ == "__main__":
-    todo = sys.argv[1:] or ["bark_pine", "bark_oak", "litter", "soil", "rock", "boards", "shingles", "leaves"]
+    todo = sys.argv[1:] or ["bark_pine", "bark_oak", "litter", "soil", "rock", "boards", "shingles", "masonry", "leaves"]
     os.makedirs(OUT, exist_ok=True)
     for t in todo:
         globals()[t]()

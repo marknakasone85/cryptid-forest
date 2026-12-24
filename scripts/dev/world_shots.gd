@@ -25,7 +25,10 @@ const SHOTS := {
 	"cabin_night": ["hollow", ["cabin_1", 7, 9], "cabin_1", 22.5, true, 2.0, 1.65],
 	"station": ["hollow", ["station", 6, 6], "engine_cab", 10.0, false, 2.0, 1.65],
 	"mine": ["hollow", ["mine", 0, 14], "mine", 15.0, false, 3.0, 1.65],
-	"farm": ["hollow", ["farm", 2, 24], "farmhouse", 16.5, false, 4.0, 1.65],
+	"farm": ["hollow", ["farm", 2, 22], "farmhouse", 16.5, false, -6.0, 7.0],
+	"tunnel": ["hollow", ["tunnel", 10, -24], "tunnel", 11.0, false, 3.0, 1.65],
+	"inside": ["hollow", "store_inside", "store_wall", 20.0, false, -4.0, 1.65],
+	"nell_in": ["hollow", "nell_inside_view", "nell_skin_face", 20.0, false, 0.0, 1.5],
 	"nell": ["hollow", "nell_cabin_view", "nell_cabin_face", 17.0, false, 2.0, 1.65],
 	"deep": ["hollow", "deep_junction", "deep_gas", 12.0, true, 0.0, 1.65],
 	"gap_town": ["cinder", ["company_town", 6, 18], "company_town", 15.0, false, 3.0, 1.65],
@@ -33,6 +36,8 @@ const SHOTS := {
 	"gap_gorge": ["cinder", "gorge_path_top", "trestle_a", 14.0, false, -6.0, 1.65],
 	"gap_lodge": ["cinder", ["lodge", 14, 16], "lodge", 17.5, false, 3.0, 1.65],
 	"gap_night": ["cinder", ["hank_lost", 9, 6], 250.0, 23.0, true, 1.0, 1.65],
+	"gap_store": ["cinder", ["company_store_front", 8, -9], "company_store", 11.0, false, 3.0, 1.65],
+	"ballroom": ["cinder", "cave_ballroom", "cave_longhall", 12.0, true, 4.0, 1.65],
 	"cave": ["cinder", "cave_entry", "cave_stairs", 12.0, true, 0.0, 1.65],
 }
 

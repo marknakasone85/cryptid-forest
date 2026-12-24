@@ -73,7 +73,7 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
 	vec3 soft = mix(COLOR.rgb, vec3(dot(COLOR.rgb, vec3(0.35, 0.55, 0.1))), grey);
 	vec3 tint = mix(soft, vec3(0.23, 0.2, 0.18), wood * (1.0 - tint_wood));
-	ALBEDO = t.rgb * tint * 2.15;
+	ALBEDO = t.rgb * tint * 2.35;
 	// rounded like the crown it's part of, and the same on both sides (but never turned away from you: that shines)
 	vec3 nn = normalize(puff);
 	NORMAL = normalize(nn + VIEW * max(0.0, 0.25 - dot(nn, VIEW)));
@@ -188,7 +188,7 @@ void fragment() {
 	vec3 c = texture(col, ux).rgb * w.x + texture(col, uy).rgb * w.y + texture(col, uz).rgb * w.z;
 	vec3 nx = texture(nrm, ux).rgb; vec3 ny = texture(nrm, uy).rgb; vec3 nz = texture(nrm, uz).rgb;
 	float ao = nx.b * w.x + ny.b * w.y + nz.b * w.z;
-	vec3 bump = vec3(0.0, nx.g - 0.5, nx.r - 0.5) * w.x + vec3(ny.r - 0.5, 0.0, 0.5 - ny.g) * w.y + vec3(nz.r - 0.5, nz.g - 0.5, 0.0) * w.z;
+	vec3 bump = vec3(0.0, 0.5 - nx.g, nx.r - 0.5) * w.x + vec3(ny.r - 0.5, 0.0, 0.5 - ny.g) * w.y + vec3(nz.r - 0.5, 0.5 - nz.g, 0.0) * w.z;
 	vec3 n = normalize(normalize(wn) + bump * 1.5);
 	float moss = smoothstep(0.35, 0.8, n.y + (c.g - 0.45) * 0.9) * mossy * smoothstep(0.3, 0.55, texture(col, wp.xz * 0.11).g + 0.06);
 	vec3 a = c * COLOR.rgb * 2.2;
@@ -378,9 +378,9 @@ static func pine(variant: int, far: bool) -> Mesh:
 	r.seed = 9100 + variant
 	var st := _begin()
 	var p: Dictionary = [
-		{"y0": 0.17, "levels": 15, "n": 6, "reach": 3.0, "pow": 0.8, "lift": 0.12, "droop": 0.5, "wide": 0.95, "fold": 0.2},
-		{"y0": 0.27, "levels": 10, "n": 6, "reach": 3.2, "pow": 0.6, "lift": 0.18, "droop": 0.12, "wide": 0.95, "fold": 0.16},
-		{"y0": 0.12, "levels": 18, "n": 6, "reach": 2.45, "pow": 0.95, "lift": -0.05, "droop": 0.42, "wide": 0.9, "fold": 0.22},
+		{"y0": 0.17, "levels": 16, "n": 7, "reach": 3.0, "pow": 0.8, "lift": 0.12, "droop": 0.52, "wide": 0.8, "fold": 0.24},
+		{"y0": 0.27, "levels": 12, "n": 7, "reach": 3.2, "pow": 0.6, "lift": 0.18, "droop": 0.14, "wide": 0.76, "fold": 0.2},
+		{"y0": 0.12, "levels": 19, "n": 6, "reach": 2.45, "pow": 0.95, "lift": -0.05, "droop": 0.42, "wide": 0.85, "fold": 0.26},
 		{"y0": 0.35, "levels": 5, "n": 2, "reach": 1.5, "pow": 0.7, "lift": 0.05, "droop": 0.3, "wide": 0.7, "fold": 0.1}][variant]
 	var levels: int = p["levels"]
 	var each: int = p["n"]
@@ -399,10 +399,10 @@ static func pine(variant: int, far: bool) -> Mesh:
 		var a0 := r.randf() * TAU
 		for j in range(cnt):
 			var a := a0 + TAU * (j + r.randf_range(-0.22, 0.22)) / cnt
-			var ln := l0 * r.randf_range(0.72, 1.1)
+			var ln := l0 * r.randf_range(0.6, 1.14)
 			var d := Vector3(cos(a), 0, sin(a))
 			var side := Vector3(-sin(a), 0, cos(a))
-			var y1 := y + r.randf_range(-0.2, 0.2)
+			var y1 := y + r.randf_range(-0.3, 0.3)
 			var lift := float(p["lift"]) + 0.55 * t * t      # the top boughs reach up
 			var droop := float(p["droop"]) * (1.0 - 0.7 * t)
 			var path: Array = []
@@ -411,7 +411,7 @@ static func pine(variant: int, far: bool) -> Mesh:
 				var u := float(k) / segs
 				path.append(Vector3(0, y1, 0) + d * (0.04 + ln * u) + Vector3.UP * ln * (lift * u - droop * u * u))
 			var wide := minf(ln * float(p["wide"]), 2.3) * widen
-			side = side.rotated(d, r.randf_range(-0.25, 0.25))
+			side = side.rotated(d, r.randf_range(-0.45, 0.45))
 			_card(st, path, side, wide, 0.0 if far else wide * float(p["fold"]), BOUGH, norm, 0.3 + 0.12 * t, 0.85 + 0.15 * t, 1.0)
 	# the leader
 	if variant != 3:
@@ -427,7 +427,7 @@ static func pine(variant: int, far: bool) -> Mesh:
 			var d := Vector3(cos(a), r.randf_range(-0.3, 0.2), sin(a)).normalized()
 			_card(st, [Vector3(0, y, 0), Vector3(0, y, 0) + d * ln * 0.5, Vector3(0, y, 0) + d * ln + Vector3.DOWN * 0.12 * ln],
 				Vector3(-sin(a), r.randf_range(-0.6, 0.6), cos(a)).normalized(), ln * 0.5, 0.0, TWIGS, norm, 0.55, 0.8, 0.3, true)
-	var m := _finish(st, leaf_mat(0.0, variant == 3))
+	var m := _finish(st, leaf_mat(0.0, variant == 3, 0.0, 0.4))
 	_c[key] = m
 	return m
 
