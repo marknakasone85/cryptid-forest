@@ -225,6 +225,10 @@ func _ready() -> void:
 				hud.show_inv_tab("guide")
 			else:
 				hud.open_rest())
+	if Settings.has_arg("bench-sweep"):   # --bench-sweep: what each effect costs (scripts/dev/bench_sweep.gd)
+		var bs: Node = load("res://scripts/dev/bench_sweep.gd").new()
+		bs.set("game", self)
+		add_child(bs)
 	if Settings.has_arg("bench"):   # --bench=SECS: how fast it draws (scripts/dev/bench.gd)
 		var bn: Node = load("res://scripts/dev/bench.gd").new()
 		bn.set("game", self)
