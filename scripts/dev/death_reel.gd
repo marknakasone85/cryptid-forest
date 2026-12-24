@@ -15,9 +15,9 @@ const SHOW := [
 	["hidebehind", "Hidebehind", "You never saw it coming", "silas", 19.0],
 	["mothman", "Mothman", "Carries you up into the dark", "hiker_camp", 19.6],
 	["snallygaster", "Snallygaster", "Part 2. Snatches you off the ground", "farm", 17.8],
-	["witch", "The Hollow Witch", "No blood. Something worse", "cabin_1", 21.5],
+	["witch", "The Hollow Witch", "Her mouth opens, and goes on opening", "cabin_1", 21.5],
 	["dwarf", "Dwarf", "Takes you down under the hill", "beacon_0", 19.0],
-	["grey", "The Grey", "Doesn't even touch you", "farm", 21.0],
+	["grey", "The Grey", "Lifts you without a touch", "farm", 21.0],
 ]
 
 var game
