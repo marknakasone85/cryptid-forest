@@ -1364,6 +1364,13 @@ func _scan() -> void:
 	if lack_text != "":
 		_set_target({"key": "sp_lack", "kind": "none"}, lack_text)
 		return
+	# a steel trap you're looking straight down at wins over firewood or a crate close by (not in the middle of
+	# holding E on something: a glance down doesn't stop that)
+	if _hold_key == "":
+		var ts: Dictionary = game.traps.interact_at(pos, eye_pos(), look, true, 0.97)
+		if not ts.is_empty():
+			_set_target(ts, str(ts["text"]))
+			return
 	for s in game.world.spots:
 		# a crate inside a cabin only counts when you're inside too (not through the wall at the door)
 		if s["available"] and (s["pos"] as Vector3).distance_to(pos) < 3.0 \

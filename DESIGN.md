@@ -678,7 +678,10 @@ then the monster tearing them apart, kind of like Dead Space."
   sees whether that helped (if not, it goes back: something else is slow), and grows again when there's room.
   At its smallest and still slow it drops the bounced light. The older-Mac safety net (Low) still sits under it.
 - **Friends aren't dropped while the game loads** (Net.be_patient): a computer that took over about 30 s to
-  build the valley was taken for gone, and the friend fell out before the game began. Now it waits up to 3 minutes.
+  build the valley, or stalled for a few seconds just after, was taken for gone, and the friend fell out. Now it
+  waits up to 3 minutes, for the first minute of play too. Tests: `--slow-load=SECS`, `--slow-start=SECS`.
+- **No hitch when a monster first appears:** its hit shapes are worked out on the loading screen (Creature.warm_hulls).
+- **A trap you look straight down at wins** over firewood or a crate close by.
 - **Realistic woods** (art/woods, woods.gd). Trees, bushes, ground and buildings use original pictures baked by
   `tools/bake_textures.py` (rerun it, then re-import, to change them). `_forest()` still makes the same random
   calls in the same order, so every computer builds the same world; it only fills lists, which `_plant()` turns

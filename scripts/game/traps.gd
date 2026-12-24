@@ -194,7 +194,7 @@ func on_this_map() -> bool:
 ## What E does near a trap, for Player._scan: {} when there's none. `looking` = one you're looking at, up to
 ## a couple of steps away (it wins over the cabin door it guards); otherwise any trap right at your feet.
 ## Never through a wall.
-func interact_at(pos: Vector3, eye: Vector3, look: Vector3, looking: bool) -> Dictionary:
+func interact_at(pos: Vector3, eye: Vector3, look: Vector3, looking: bool, straight: float = 0.9) -> Dictionary:
 	var best := -1
 	var best_d := INF
 	for id in traps:
@@ -203,7 +203,7 @@ func interact_at(pos: Vector3, eye: Vector3, look: Vector3, looking: bool) -> Di
 		if absf(tp.y - pos.y) > 1.6:
 			continue
 		if looking:
-			if d > 2.6 or look.dot((tp - eye).normalized()) < 0.9:
+			if d > 2.6 or look.dot((tp - eye).normalized()) < straight:
 				continue
 		elif d > 1.1:
 			continue

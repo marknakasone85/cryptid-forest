@@ -3833,7 +3833,24 @@ func _trap_check() -> void:
 	await _walk_to(tp + (away - tp).normalized() * 1.6)
 	_look_at(tp)
 	await _wait(0.4)
-	_check(str(me.interact_text).contains("Pick up the steel trap"), "look at the trap and E offers to pick it up ('%s')" % me.interact_text)
+	var sees := str(me.interact_text).contains("Pick up the steel trap")
+	_check(sees, "look at the trap and E offers to pick it up ('%s')%s" % [me.interact_text, "" if sees else " [%.1f m away, %.1f m lower, looking %.2f, in sight %s, downed %s, still there %s]" % [
+		Vector2(tp.x - me.global_position.x, tp.z - me.global_position.z).length(), me.global_position.y - tp.y,
+		me.look_dir().dot((tp - me.eye_pos()).normalized()), str(game.traps._in_sight(me.eye_pos(), tp)), str(me.downed), str(game.traps.traps.has(tid))]])
+	# with firewood lying right beside it, the trap you're looking at still wins
+	if sees and not game.world.spots.is_empty():
+		var wood: Dictionary = {}
+		for sp in game.world.spots:
+			if str(sp["kind"]) == "wood" and sp["available"]:
+				wood = sp
+				break
+		if not wood.is_empty():
+			var was: Vector3 = wood["pos"]
+			wood["pos"] = tp + Vector3(0.4, 0.0, 0.4)
+			await _wait(0.3)
+			_check(str(me.interact_text).contains("Pick up the steel trap"), "with firewood right beside it, the trap you look at wins ('%s')" % me.interact_text)
+			wood["pos"] = was
+			await _wait(0.2)
 	await _press("interact")
 	await _wait(0.6)
 	_check(not game.traps.traps.has(tid) and Profile.count("trap") == n0 + 1, "tap E and it's back in your pack")
