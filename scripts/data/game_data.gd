@@ -4,10 +4,10 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.15.1"   # both computers need the same version to play together
+const GAME_VERSION := "0.16.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "Fixed: you can walk in through every door, even when someone stands next to it (look at the door and press E). New: steel traps! Buy one at Hank's (or make one from 2 scrap at a workbench) and press Y to set it. A monster that steps on it is stuck for a few seconds. Cryptid Forest 2 is finished too!"
-const WHATS_NEW_2 := "Fixed in Cinder Gap: every door works (the stair house by Opal's lodge, the school, the church, the store, the mine office), and the stair house now stands beside the lodge, its door facing away from it. Fall into the gorge and the creek breaks your fall: hold E to climb up the rocks. The footbridge has no ledge at the end any more. Plus steel traps: press Y to set one (Hank sells them)."
+const WHATS_NEW := "Everything looks real now, and it is scarier. You hold your guns in your hands, and they pump, load and throw out the empties. New monsters, new woods, log cabins and a new town. And if something catches you, you see exactly how it ends: E skips it. Is a friend caught? Shoot the monster and it lets go! Too gory? Turn off Blood in Settings."
+const WHATS_NEW_2 := "Everything looks real now, and it is scarier. You hold your guns in your hands, and they pump, load and throw out the empties. New monsters, new woods and real buildings in Cinder Gap. And if something catches you, you see exactly how it ends: E skips it. Is a friend caught? Shoot the monster and it lets go! Too gory? Turn off Blood in Settings."
 
 # Collision layers (bit values).
 const L_WORLD := 1
