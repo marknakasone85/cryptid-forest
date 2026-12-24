@@ -59,7 +59,7 @@ static func leaf_mat(base_h: float = 0.0, tint_wood: bool = false, gloss: float 
 		sh.code = """
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords;
-uniform sampler2D leaves : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D leaves : source_color, filter_linear_mipmap, repeat_disable;
 uniform float base_h = 0.0;
 uniform float tint_wood = 0.0;
 uniform float gloss = 0.0;

@@ -481,108 +481,156 @@ void vertex() {
 }
 // how a picture's bumps tip the ground's normal (x, z); its third colour is how sheltered each spot is
 vec2 tip(vec3 n) { return vec2(n.r - 0.5, 0.5 - n.g) * 2.0; }
+// Reading a picture is what costs time here, so each is read only where it shows. (Inside an "if" the graphics
+// card can't tell how fast the picture goes by, so it's told: dx and dy, or tx and ty for the turned ones.)
+#define FLAT(pic, k) textureGrad(pic, p * k, dx * k, dy * k).rgb
+#define TURNED(pic, k, off) textureGrad(pic, tp * k + off, tx * k, ty * k).rgb
 void fragment() {
 	vec2 p = wpos.xz;
 	mat2 turn = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+	vec2 tp = turn * p;
+	vec3 dx3 = dFdx(wpos);
+	vec3 dy3 = dFdy(wpos);
+	vec2 dx = dx3.xz;
+	vec2 dy = dy3.xz;
+	vec2 tx = turn * dx;
+	vec2 ty = turn * dy;
 	float n0 = texture(detail, p * 0.0043).r;
 	float n1 = texture(detail, p * 0.021).r;
 	float n2 = texture(detail, p * 0.11).r;
 	float n3 = texture(detail, p * 0.9).r;
 	float slope = 1.0 - wnorm.y;
-	// --- fallen leaves
-	vec2 ua = p * 0.58;
-	vec3 lc = texture(litter_c, ua).rgb;
-	vec3 ln = texture(litter_n, ua).rgb;
-	vec2 bump = tip(ln);
-#ifdef FINE
-	vec2 ub = turn * p * 0.41 + 0.37;
-	float other = smoothstep(0.42, 0.58, n2 * 0.7 + n3 * 0.3);
-	vec3 ln2 = texture(litter_n, ub).rgb;
-	lc = mix(lc, texture(litter_c, ub).rgb, other);
-	bump = mix(bump, tip(ln2) * turn, other);
-	ln = mix(ln, ln2, other);
-#endif
-	vec3 col = lc * litter * 12.0;
-	float shade = ln.b;
+	float dist = length(VERTEX);
+	float rk = smoothstep(0.2, 0.36, slope + (n1 - 0.5) * 0.2 + (n2 - 0.5) * 0.12);      // rock, where it's steep
+	vec3 col = vec3(0.0);
+	vec2 bump = vec2(0.0);
+	float shade = 0.7;
 	float rough = 0.93;
-	// --- earth (also the grain of the moss, the gravel and the mud)
-	vec2 us = turn * p * 0.6;
-	vec3 sc = texture(soil_c, us).rgb;
-	vec3 sn = texture(soil_n, us).rgb;
+	vec3 mc = mix(grass_a, grass_b, n2) * (0.7 + 0.5 * n3);      // moss and thin grass
+	if (rk < 1.0) {
+		// --- fallen leaves
+		vec3 lc = vec3(0.0);
+		vec3 ln = vec3(0.0);
 #ifdef FINE
-	vec2 us2 = p * 0.5 + 0.41;
-	sc = mix(sc, texture(soil_c, us2).rgb, other);
-	vec3 sn2 = texture(soil_n, us2).rgb;
+		float other = smoothstep(0.42, 0.58, n2 * 0.7 + n3 * 0.3);
+#else
+		const float other = 0.0;
 #endif
-	float grain = dot(sc, vec3(0.3, 0.6, 0.1)) * 8.5;      // about 1
-	vec2 sbump = tip(sn) * turn;
+		if (other < 1.0) {
+			lc = FLAT(litter_c, 0.58);
+			ln = FLAT(litter_n, 0.58);
+			bump = tip(ln);
+		}
+		if (other > 0.0) {
+			vec3 ln2 = TURNED(litter_n, 0.41, 0.37);
+			lc = mix(lc, TURNED(litter_c, 0.41, 0.37), other);
+			bump = mix(bump, tip(ln2) * turn, other);
+			ln = mix(ln, ln2, other);
+		}
+		col = lc * litter * 12.0;
+		shade = ln.b;
+		// each layer creeps in between the leaves first: the sheltered spots go before the high ones
+		float peek = (0.72 - shade) * 0.55;
+		// moss
+		float moss = smoothstep(0.44, 0.6, n1 * 0.62 + n2 * 0.38 + peek * 0.6);
+		moss *= 1.0 - COLOR.b * 0.7;
+		if (moss > 0.0) {
+			vec3 mn = FLAT(litter_n, 1.9);
+			col = mix(col, mc * mix(0.55, 1.5, mn.b), moss * 0.82);
+			bump = mix(bump, tip(mn) * 0.6, moss * 0.8);
+		}
+		// bare earth: worn round the places people use, and here and there in the woods
+		float bare = max(COLOR.b * 1.25 * (0.55 + 0.9 * n2), smoothstep(0.6, 0.72, n2 * 0.6 + (1.0 - n1) * 0.4) * 0.8);
+		bare = smoothstep(0.3, 0.62, bare + peek);
+		// mud along the water
+		float mk = 1.0 - smoothstep(0.25, 1.7, wpos.y + (n2 - 0.5) * 0.8);
+		// roads (packed gravel, leaves blown to the sides) and the railway's ballast
+		float road = smoothstep(0.25, 0.7, COLOR.r + (n2 - 0.5) * 0.35 + peek * 0.5);
+		// burn scars: grey ash and black char round the dead town and the mine, patchy at the edges
+		float burn = 0.0;
+		if (ash1.z > 0.0) { burn = max(burn, 1.0 - smoothstep(ash1.z * 0.6, ash1.z, distance(p, ash1.xy) + (n1 - 0.5) * ash1.z * 0.5)); }
+		if (ash2.z > 0.0) { burn = max(burn, 1.0 - smoothstep(ash2.z * 0.6, ash2.z, distance(p, ash2.xy) + (n1 - 0.5) * ash2.z * 0.5)); }
+		if (max(max(bare, mk), burn) * (1.0 - road) > 0.0) {
+			vec3 sc = TURNED(soil_c, 0.6, 0.0);
+			vec3 sn = TURNED(soil_n, 0.6, 0.0);
+			vec2 sbump = tip(sn) * turn;
 #ifdef FINE
-	sbump = mix(sbump, tip(sn2), other);
-	sn = mix(sn, sn2, other);
+			if (other > 0.0 && dist < 30.0) {      // (further off you can't tell)
+				float o2 = other * (1.0 - smoothstep(20.0, 30.0, dist));
+				vec3 sn2 = FLAT(soil_n, 0.5);
+				sc = mix(sc, FLAT(soil_c, 0.5), o2);
+				sbump = mix(sbump, tip(sn2), o2);
+				sn = mix(sn, sn2, o2);
+			}
 #endif
-	// each layer creeps in between the leaves first: the sheltered spots go before the high ones
-	float peek = (0.72 - shade) * 0.55;
-	// moss and thin grass
-	float moss = smoothstep(0.44, 0.6, n1 * 0.62 + n2 * 0.38 + peek * 0.6);
-	moss *= 1.0 - COLOR.b * 0.7;
-	vec3 mc = mix(grass_a, grass_b, n2) * mix(0.55, 1.5, texture(litter_n, p * 1.9).b) * (0.7 + 0.5 * n3);
-	col = mix(col, mc, moss * 0.82);
-	bump = mix(bump, tip(texture(litter_n, p * 1.9).rgb) * 0.6, moss * 0.8);
-	// bare earth: worn round the places people use, and here and there in the woods
-	float bare = max(COLOR.b * 1.25 * (0.55 + 0.9 * n2), smoothstep(0.6, 0.72, n2 * 0.6 + (1.0 - n1) * 0.4) * 0.8);
-	bare = smoothstep(0.3, 0.62, bare + peek);
-	col = mix(col, sc * earth * 7.0, bare);
-	bump = mix(bump, sbump, bare);
-	shade = mix(shade, sn.b, bare);
-	// mud along the water
-	float mk = 1.0 - smoothstep(0.25, 1.7, wpos.y + (n2 - 0.5) * 0.8);
-	col = mix(col, mud * grain, mk);
-	bump = mix(bump, sbump * 0.7, mk);
-	shade = mix(shade, sn.b, mk);
-	rough = mix(rough, 0.55, mk * 0.8);
-	// roads (packed gravel, leaves blown to the sides) and the railway's ballast
-	float road = smoothstep(0.25, 0.7, COLOR.r + (n2 - 0.5) * 0.35 + peek * 0.5);
-	float small = mix(0.62, 1.25, step(0.5, COLOR.g));
-	vec3 stones = texture(soil_c, p * small).rgb;
-	vec3 stn = texture(soil_n, p * small).rgb;
+			float grain = dot(sc, vec3(0.3, 0.6, 0.1)) * 8.5;      // about 1
+			col = mix(col, sc * earth * 7.0, bare);
+			bump = mix(bump, sbump, bare);
+			shade = mix(shade, sn.b, bare);
+			col = mix(col, mud * grain, mk);
+			bump = mix(bump, sbump * 0.7, mk);
+			shade = mix(shade, sn.b, mk);
+			rough = mix(rough, 0.55, mk * 0.8);
+			col = mix(col, mix(ash_col, ash_col * 2.6, n2) * mix(0.5, 1.5, shade) * (0.6 + 0.4 * grain), burn * 0.9);
+		}
+		if (road > 0.0) {
+			float small = mix(0.62, 1.25, step(0.5, COLOR.g));
+			vec3 stones = FLAT(soil_c, small);
+			vec3 stn = FLAT(soil_n, small);
 #ifdef FINE
-	stones = mix(stones, texture(soil_c, turn * p * small * 0.71).rgb, other);
+			if (other > 0.0) {
+				stones = mix(stones, TURNED(soil_c, small * 0.71, 0.0), other);
+			}
 #endif
-	vec3 way = mix(stones * gravel * 8.0, vec3(dot(stones, vec3(0.33))) * vec3(1.0, 0.96, 0.9) * 0.85, COLOR.g * 0.7) * (0.75 + 0.5 * n2);
-	col = mix(col, way, road);
-	bump = mix(bump, tip(stn) * 1.2, road);
-	shade = mix(shade, stn.b, road);
-	// burn scars: grey ash and black char round the dead town and the mine, patchy at the edges
-	float burn = 0.0;
-	if (ash1.z > 0.0) { burn = max(burn, 1.0 - smoothstep(ash1.z * 0.6, ash1.z, distance(p, ash1.xy) + (n1 - 0.5) * ash1.z * 0.5)); }
-	if (ash2.z > 0.0) { burn = max(burn, 1.0 - smoothstep(ash2.z * 0.6, ash2.z, distance(p, ash2.xy) + (n1 - 0.5) * ash2.z * 0.5)); }
-	col = mix(col, mix(ash_col, ash_col * 2.6, n2) * mix(0.5, 1.5, shade) * (0.6 + 0.4 * grain), burn * (1.0 - road) * 0.9);
-	// rock where it's steep: the picture is laid on from the side it faces
-	float rk = smoothstep(0.2, 0.36, slope + (n1 - 0.5) * 0.2 + (n2 - 0.5) * 0.12);
+			vec3 way = mix(stones * gravel * 8.0, vec3(dot(stones, vec3(0.33))) * vec3(1.0, 0.96, 0.9) * 0.85, COLOR.g * 0.7) * (0.75 + 0.5 * n2);
+			col = mix(col, way, road);
+			bump = mix(bump, tip(stn) * 1.2, road);
+			shade = mix(shade, stn.b, road);
+		}
+	}
 	vec3 tilt = vec3(bump.x, 0.0, bump.y) * 1.15;
-	vec3 gx = dFdx(wpos) * 0.27;
-	vec3 gy = dFdy(wpos) * 0.27;
-	if (rk > 0.0) {
+	if (rk > 0.0) {      // the picture is laid on from the side it faces
 		vec3 w = pow(abs(wnorm), vec3(4.0));
+		w = max(w / (w.x + w.y + w.z) - 0.04, 0.0);
 		w /= w.x + w.y + w.z;
 		vec3 q = wpos * 0.27;
-		vec3 rc = textureGrad(rock_c, q.zy, gx.zy, gy.zy).rgb * w.x + textureGrad(rock_c, q.xz, gx.xz, gy.xz).rgb * w.y + textureGrad(rock_c, q.xy, gx.xy, gy.xy).rgb * w.z;
-		vec3 a = textureGrad(rock_n, q.zy, gx.zy, gy.zy).rgb;
-		vec3 b = textureGrad(rock_n, q.xz, gx.xz, gy.xz).rgb;
-		vec3 c = textureGrad(rock_n, q.xy, gx.xy, gy.xy).rgb;
-		float rs = a.b * w.x + b.b * w.y + c.b * w.z;
-#ifdef FINE
-		// finer grain close up
-		rc *= 0.6 + 0.6 * textureGrad(rock_n, q.xz * 4.3 + q.y * 3.1, gx.xz * 4.3 + gx.y * 3.1, gy.xz * 4.3 + gy.y * 3.1).b;
-#endif
-		// big stains and ledges, so a far wall isn't one flat colour
-		float big = dot(textureGrad(rock_c, q.zy * 0.17, gx.zy * 0.17, gy.zy * 0.17).rgb * w.x + textureGrad(rock_c, q.xy * 0.17, gx.xy * 0.17, gy.xy * 0.17).rgb * w.z + textureGrad(rock_c, q.xz * 0.17, gx.xz * 0.17, gy.xz * 0.17).rgb * w.y, vec3(0.33));
+		vec3 gx = dx3 * 0.27;
+		vec3 gy = dy3 * 0.27;
+		vec3 rc = vec3(0.0);
+		vec3 rt = vec3(0.0);
+		float rs = 0.0;
 		// (a long way off only the big shapes show: the small ones would repeat)
-		float away = smoothstep(18.0, 80.0, length(VERTEX));
+		float away = smoothstep(18.0, 80.0, dist);
+		float big = 0.0;      // big stains and ledges, so a far wall isn't one flat colour
+		if (w.x > 0.0) {
+			vec3 a = textureGrad(rock_n, q.zy, gx.zy, gy.zy).rgb;
+			rc += textureGrad(rock_c, q.zy, gx.zy, gy.zy).rgb * w.x;
+			big += dot(textureGrad(rock_c, q.zy * 0.17, gx.zy * 0.17, gy.zy * 0.17).rgb, vec3(0.33)) * w.x;
+			rs += a.b * w.x;
+			rt += vec3(0.0, 0.5 - a.g, a.r - 0.5) * w.x;
+		}
+		if (w.y > 0.0) {
+			vec3 b = textureGrad(rock_n, q.xz, gx.xz, gy.xz).rgb;
+			rc += textureGrad(rock_c, q.xz, gx.xz, gy.xz).rgb * w.y;
+			big += dot(textureGrad(rock_c, q.xz * 0.17, gx.xz * 0.17, gy.xz * 0.17).rgb, vec3(0.33)) * w.y;
+			rs += b.b * w.y;
+			rt += vec3(b.r - 0.5, 0.0, 0.5 - b.g) * w.y;
+		}
+		if (w.z > 0.0) {
+			vec3 c = textureGrad(rock_n, q.xy, gx.xy, gy.xy).rgb;
+			rc += textureGrad(rock_c, q.xy, gx.xy, gy.xy).rgb * w.z;
+			big += dot(textureGrad(rock_c, q.xy * 0.17, gx.xy * 0.17, gy.xy * 0.17).rgb, vec3(0.33)) * w.z;
+			rs += c.b * w.z;
+			rt += vec3(c.r - 0.5, 0.5 - c.g, 0.0) * w.z;
+		}
+#ifdef FINE
+		if (dist < 30.0) {      // finer grain close up
+			rc *= mix(0.6 + 0.6 * textureGrad(rock_n, q.xz * 4.3 + q.y * 3.1, gx.xz * 4.3 + gx.y * 3.1, gy.xz * 4.3 + gy.y * 3.1).b, 1.0, smoothstep(15.0, 30.0, dist));
+		}
+#endif
 		float stain = texture(detail, vec2((wpos.x + wpos.z) * 0.03, wpos.y * 0.006)).r;
 		rc = mix(rc, vec3(0.2, 0.185, 0.155), away * 0.85) * mix(0.3 + big * 3.7, 0.5 + 0.55 * n0 + 0.45 * n1, away * 0.75) * (0.55 + 0.9 * stain);
-		float k = smoothstep(0.25, 0.7, rk + (rs - 0.7) * 0.5);
-		vec3 rt = vec3(0.0, 0.5 - a.g, a.r - 0.5) * w.x + vec3(b.r - 0.5, 0.0, 0.5 - b.g) * w.y + vec3(c.r - 0.5, 0.5 - c.g, 0.0) * w.z;
+		float k = max(smoothstep(0.25, 0.7, rk + (rs - 0.7) * 0.5), step(1.0, rk));
 		float cap = smoothstep(0.62, 0.8, wnorm.y + (rc.g - 0.2) * 0.8) * smoothstep(0.45, 0.6, n2);      // mossy ledges
 		col = mix(col, mix(rc * rock * 5.2, mc, cap * 0.7), k);
 		tilt = mix(tilt, rt * 2.8, k);
@@ -593,7 +641,7 @@ void fragment() {
 	float puddle = 0.0;
 	if (wet > 0.0) {
 		float flat_ground = smoothstep(0.9, 0.975, wnorm.y);
-		puddle = wet * flat_ground * smoothstep(0.6, 0.7, n1 * 0.55 + n2 * 0.45 + peek * 0.15);
+		puddle = wet * flat_ground * smoothstep(0.6, 0.7, n1 * 0.55 + n2 * 0.45 + (0.72 - shade) * 0.08);
 		col *= 1.0 - wet * 0.3;
 		col = mix(col, col * 0.4 + vec3(0.004, 0.006, 0.01), puddle);
 	}

@@ -109,6 +109,50 @@ func _run() -> void:
 	get_tree().quit()
 
 
+## Milliseconds a frame, from frames drawn without showing them, so the screen's own pace doesn't count. The
+## best of a few batches is used, so other work on the computer counts less.
+func _time() -> float:
+	RenderingServer.force_sync()
+	var t0 := Time.get_ticks_usec()
+	for i in range(10):
+		RenderingServer.force_draw(false, 0.016)
+	return (Time.get_ticks_usec() - t0) / 10000.0
+
+
+## Leave a part of the world out (or put it back), to find what costs the time.
+func _without(what: String, out: bool) -> void:
+	match what:
+		"plants", "shadows", "near", "far":
+			for c in world.get_children():
+				if c is MultiMeshInstance3D:
+					if what == "shadows":
+						if out:
+							c.set_meta("cast", c.cast_shadow)
+						c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if out else c.get_meta("cast")
+					elif what == "plants" or (what == "far") == (c.visibility_range_begin > 0.0):
+						c.visible = not out
+		"grass":
+			if world.grass:
+				world.grass.visible = not out
+		"ground":
+			var plain := StandardMaterial3D.new()
+			plain.albedo_color = Color(0.2, 0.17, 0.13)
+			for c: MeshInstance3D in world.find_children("*", "MeshInstance3D", true, false):
+				if out:
+					var m: Material = c.material_override if c.material_override else (c.mesh.surface_get_material(0) if c.mesh and c.mesh.get_surface_count() > 0 else null)
+					if m is ShaderMaterial and m.get_shader_parameter("litter_c") != null:
+						c.set_meta("mat", c.material_override)
+						c.material_override = plain
+				elif c.has_meta("mat"):
+					c.material_override = c.get_meta("mat")
+					c.remove_meta("mat")
+		"buildings":
+			for c in world.find_children("Look", "MeshInstance3D", true, false):
+				c.visible = not out
+		"half":
+			sub.size = Vector2i(800, 450) if out else Vector2i(1600, 900)
+
+
 func _at(w) -> Vector3:
 	var p: Vector3
 	if w is Array:
@@ -139,10 +183,22 @@ func _shot(n: String, s: Array, rid: RID) -> void:
 		world.grass.update_around(at, 400)
 	for i in range(40):
 		await get_tree().process_frame
-	var t0 := Time.get_ticks_usec()
-	for i in range(60):
+	var ms := 1e9
+	var parts := Settings.arg("costs", "").split(",", false)      # --costs=plants,ground: what each part costs
+	var without := {}
+	for batch in range(8):
 		await get_tree().process_frame
-	var ms := (Time.get_ticks_usec() - t0) / 60000.0      # (only worth comparing with another run made right after)
+		ms = minf(ms, _time())
+		for w in parts:
+			_without(w, true)
+			await get_tree().process_frame
+			without[w] = minf(without.get(w, 1e9), _time())
+			_without(w, false)
+	var costs := ""
+	for w in parts:
+		costs += "  %s %.1f" % [w, ms - float(without[w])]
+	if costs:
+		print("COST %s:%s" % [n, costs])
 	var img := sub.get_texture().get_image()
 	img.save_png(Settings.arg("out").path_join(n + ".png"))
 	var vis := RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE
