@@ -1038,10 +1038,10 @@ func set_time(hour: float, fog_amount: float) -> void:
 	var moon_c := Color(0.5, 0.58, 0.85)
 	var sun_c := Color(1.0, 0.95, 0.86).lerp(Color(1.0, 0.55, 0.3), dusk)
 	sun.light_color = moon_c.lerp(sun_c, day)
-	sun.light_energy = lerpf(0.12, 1.25, day) * (1.0 - fog_amount * 0.45)
+	sun.light_energy = lerpf(0.2, 1.25, day) * (1.0 - fog_amount * 0.45)
 	sun.shadow_enabled = day > 0.05 or Settings.quality >= 1
 	env.ambient_light_color = Color(0.24, 0.29, 0.45).lerp(Color(0.62, 0.64, 0.62), day)
-	env.ambient_light_energy = lerpf(0.07, 0.5, day)
+	env.ambient_light_energy = lerpf(0.105, 0.5, day)   # (the real leaves and bark are darker than the old ones)
 	var night_fog := Color(0.012, 0.016, 0.026)
 	var day_fog := Color(0.58, 0.63, 0.68).lerp(Color(0.62, 0.42, 0.32), dusk)
 	var fog_c := night_fog.lerp(day_fog, day)

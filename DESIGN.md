@@ -679,6 +679,14 @@ then the monster tearing them apart, kind of like Dead Space."
   At its smallest and still slow it drops the bounced light. The older-Mac safety net (Low) still sits under it.
 - **Friends aren't dropped while the game loads** (Net.be_patient): a computer that took over about 30 s to
   build the valley was taken for gone, and the friend fell out before the game began. Now it waits up to 3 minutes.
+- **Realistic woods** (art/woods, woods.gd). Trees, bushes, ground and buildings use original pictures baked by
+  `tools/bake_textures.py` (rerun it, then re-import, to change them). `_forest()` still makes the same random
+  calls in the same order, so every computer builds the same world; it only fills lists, which `_plant()` turns
+  into MultiMeshes per 36 m lot, detailed near you and simple far off. New decoration uses its own random numbers
+  and never has collision. The ground shader reads only the pictures that show at each spot; keep it that way,
+  since reading them all cost about 3 ms a frame. Buildings are one baked mesh each, with collision unchanged.
+  `scenes/world_shots.tscn` takes pictures from fixed spots, `--dump=` writes every position so two versions can be
+  compared, and `--costs=ground,plants,...` shows what each part costs per frame.
 - Robot checks: `--pt-guns`, `--pt-death` (every monster), `--pt-death-lan` with a `--follow` friend. Speed:
   `--bench=SECS`. Pictures: scenes/gun_test.tscn, scenes/people_test.tscn, `--death=KIND --death-sheet=FILE`.
 
