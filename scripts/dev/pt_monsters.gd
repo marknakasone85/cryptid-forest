@@ -25,6 +25,7 @@ func run(p) -> void:
 		await pt._walk_to(wild)
 	await pt._wait(0.5)
 	await _kills()
+	await _solid()
 	await _heads()
 	await _fours()
 	await _watching()
@@ -99,6 +100,73 @@ func _kills() -> void:
 		game.remove_creature(c.cid)
 		await pt._wait(0.05)
 	_check(not me.downed, "posing a kill hurts nobody")
+
+
+# ------------------------------------------------------------ you can hit what you can see
+## From 12 m, in front and side on, standing, creeping and running: shots at every part of the head and body in sight
+## (not arms, legs, wings, tails or antlers, which always were partly outside) must meet something solid
+## (nine in ten: lips, hoods and spines move about on the hulls).
+func _solid() -> void:
+	var space := me.get_world_3d().direct_space_state
+	for kind: String in ["bigfoot", "wendigo", "grafton", "sheepsquatch", "hidebehind", "witch", "mothman", "snallygaster", "grey", "dwarf",
+			"bear", "chupacabra", "bladenboro", "bobcat", "tailypo", "coyote", "deer"]:
+		var c: Creature = game.spawn_creature(kind, _at(9.0))
+		if c == null:
+			_check(false, "spawned a %s to aim at" % kind)
+			continue
+		c.frozen = true
+		await pt._wait(0.1)
+		if kind == "witch" and not c._crone:
+			c._set_form(true)
+		c.set_physics_process(false)
+		var least := 1.0
+		var worst := ""
+		var heads := ""
+		for how: String in ["standing", "creeping", "running"]:
+			c.motion.stalking = how == "creeping"
+			c.motion.chasing = how == "running"
+			for i in range(40):
+				c.motion.update(0.05, i * 0.05, {"standing": 0.0, "creeping": 1.2, "running": 6.0}[how], 0, Vector3.INF)
+			await c.get_tree().physics_frame
+			await c.get_tree().physics_frame
+			for turn: float in [0.0, 0.8, PI * 0.5, PI]:
+				var tried := 0
+				var hit := 0
+				var missed := {}
+				var from := c.global_position + c.global_basis.orthonormalized() * (Basis(Vector3.UP, turn) * Vector3(0.0, 1.5, 12.0))
+				for m: MeshInstance3D in c._body_parts():
+					var n: Node = m
+					var limb := false
+					while n != null and n != c.model:
+						limb = limb or n in c.rig.get("legs", []) or n in c.rig.get("arms", []) or n == c.rig.get("tail") or n in c.rig.get("wings", [])
+						n = n.get_parent()
+					var key := str(m.mesh.get_meta("key", m.name))
+					if limb or m.has_meta("spike") or key.ends_with("_tail") or key.begins_with("sg_arm") or key.begins_with("sg_finger") or key.contains("wing"):
+						continue
+					var f := m.mesh.get_faces()
+					for k in range(0, f.size() - 2, 3 * maxi(1, f.size() / 900)):
+						var at := m.global_transform * ((f[k] + f[k + 1] + f[k + 2]) / 3.0)
+						tried += 1
+						var q := PhysicsRayQueryParameters3D.create(from, at + (at - from).normalized() * 3.0, GameData.L_CREATURE)
+						q.collide_with_areas = true
+						if space.intersect_ray(q).is_empty():
+							missed[key] = int(missed.get(key, 0)) + 1
+						else:
+							hit += 1
+				if c.head_hit and turn < 2.0:   # and the face is still a head shot
+					var to := c.head_center() - from
+					var q2 := PhysicsRayQueryParameters3D.create(from, from + to * 1.2, GameData.L_CREATURE)
+					q2.collide_with_areas = true
+					var h2 := space.intersect_ray(q2)
+					if h2.is_empty() or not c.shot_in_head(h2["collider"] == c.head_hit, from, to.normalized(), from.distance_to(h2["position"])):
+						heads = "no head shot %s, from %d degrees round" % [how, roundi(rad_to_deg(turn))]
+				var share := float(hit) / maxf(tried, 1.0)
+				if share < least:
+					least = share
+					worst = "%s, from %d degrees round, past %s" % [how, roundi(rad_to_deg(turn)), str(missed)]
+		_check(least > 0.9 and heads == "", "the %s: shots at the head and body you see hit it, and the head is a head shot (at worst %d%%: %s) %s" % [kind, roundi(least * 100.0), worst, heads])
+		game.remove_creature(c.cid)
+		await pt._wait(0.05)
 
 
 # ------------------------------------------------------------ eyes on you
@@ -178,6 +246,7 @@ func _watching() -> void:
 	var hp0: float = me.hp
 	var hid := false
 	var worst := 0.0
+	var notes := "never got there"
 	var peeked := false
 	for i in range(200):
 		_hunt(c)
@@ -187,13 +256,18 @@ func _watching() -> void:
 		var gap := Vector2(c.global_position.x - c._tree.x, c.global_position.z - c._tree.z).length()
 		if gap < 1.6:
 			worst = maxf(worst, gap)
+			if not c._peek_out:
+				var line := (c._tree - me.eye_pos()) * Vector3(1, 0, 1)
+				var off := c.global_position - me.eye_pos()
+				var side := absf(Vector2(off.x, off.z).cross(Vector2(line.x, line.z).normalized()))
+				notes = "trunk %.2f m, %.2f m off the line, %.2f m from where it means to stand, speed %.2f, peek in %.1f" % [c._tree_r, side, c._flat_dist(c.goal), c.vis_speed, c._peek_t]
 			if not c._peek_out and c.vis_speed < 0.3 and not game.line_of_sight(me.eye_pos(), c.global_position + Vector3.UP * 1.3):
 				hid = true
 			if c._peek_out and c.vis_speed < 0.4 and c.lean_side != 0.0:
 				peeked = true
 				if hid:
 					break
-	_check(hid, "it stands behind the tree, out of sight")
+	_check(hid, "it stands behind the tree, out of sight (%s)" % notes)
 	_check(peeked and c.peeks > 0, "it leans out to look at you when you're not looking (%d times)" % c.peeks)
 	# look back at it
 	var slips0 := c.slips

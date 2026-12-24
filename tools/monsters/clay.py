@@ -266,6 +266,10 @@ class Clay:
             d = self.field(V)
             V = V - u * np.clip(d / np.maximum(np.linalg.norm(g, axis=1), .3), -step * .6, step * .6)[:, None]
         V, T = _biggest(V, T)
+        # a claw or a tooth whose clay was cut off by the box, or too thin for the grid, would float in the air
+        loose = [h for h in self.hard if np.min(np.linalg.norm(V - h[0], axis=1)) > h[2] * 2.5 + step * 2]
+        if loose:
+            print('   !! %d of %d spikes touch nothing, first at (%.3f, %.3f, %.3f)' % (len(loose), len(self.hard), *loose[0][0]), flush=True)
         W = np.ones(len(V))
         for shape, more, soft, sym in self.keeps:
             W = np.maximum(W, 1 + (more - 1) * (1 - smoothstep(0, soft, shape(self._m(V, sym)))))

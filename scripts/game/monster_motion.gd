@@ -106,6 +106,7 @@ var _tw_next := 3.0
 var _tw_amp := 0.0
 var _tw_side := 1.0
 var _breath := 0.0
+var _lop := 1.0            # which leg it stands on
 var _up := 0.0             # arms raised (attack, roar, cower), eased
 var rng := RandomNumberGenerator.new()
 
@@ -168,6 +169,7 @@ func _init(r: Dictionary, t: String, seed_: int = 0) -> void:
 			_measure(_arm, f.position, Vector3(0.0, -palm, 0.0))
 	ph = rng.randf() * TAU
 	_breath = rng.randf() * TAU
+	_lop = rng.randf_range(0.6, 1.0) * (1.0 if rng.randf() < 0.5 else -1.0)
 	_tw_next = rng.randf_range(1.0, 6.0)
 
 
@@ -232,11 +234,20 @@ func update(delta: float, t: float, speed: float, pose: int, look: Vector3) -> v
 			_four_legs(delta, speed, pose, br, slow)
 		"moth":
 			_base_pitch = -body.rotation.x * 0.7
-			if type == "mothman" and not bool(rig.get("air", false)):
-				_moth_ground(speed, br)
+			if type == "mothman":
+				var air: bool = rig.get("air", false)
+				_drop = lerpf(_drop, 0.0 if air else drop0 + (0.08 if stalking else 0.0), slow)
+				body.position.y = _body_rest.origin.y - _drop
+				if not air:
+					_moth_ground(speed, br)
 	if free_head and head and neck > 0.0:
 		_look(delta, t, pose, look)
 	_mouth(delta, t, pose)
+
+
+## Takes up its own way of standing at once, so nobody sees it straight out of the mould for a frame.
+func settle() -> void:
+	update(1.0, 0.0, 0.0, 0, Vector3.INF)
 
 
 ## After a kill scene: everything back where it was built.
@@ -319,14 +330,19 @@ func _two_legs(delta: float, t: float, speed: float, pose: int, br: float, slow:
 	var bob := (cos(ph * 2.0) * 0.022 * leg * (1.0 + _run) - limp * 0.045 * leg * maxf(0.0, sin(ph))) * _go
 	var hy := leg - lerpf(_drop, leg * 0.36, f4) + bob + br * 0.004
 	var hz := _hip.z + lerpf(-0.12 * ln * leg, -leg * 0.52, f4) + _tree * 0.0
-	var roll := _tree * 0.3 + (sin(ph) * (0.03 + limp * 0.07)) * _go + sin(t * 0.7) * 0.012
-	body.rotation = Vector3(ln, sin(ph) * 0.09 * _go * (1.0 - f4), -roll)
+	# standing: its weight on one leg, one shoulder down, never quite square to you; now and then it shifts
+	var stand := (1.0 - _go) * (1.0 - f4)
+	var lop := (_lop + sin(t * 0.23 + _lop * 9.0) * 0.45) * stand
+	var roll := _tree * 0.3 + lop * 0.07 + (sin(ph) * (0.03 + limp * 0.07)) * _go + sin(t * 0.7) * 0.012
+	hy -= absf(lop) * 0.025 * leg
+	body.rotation = Vector3(ln, sin(ph) * 0.09 * _go * (1.0 - f4) + lop * 0.2, -roll)
 	body.position = Vector3(0.0, hy, hz) - body.basis * _hip
 	for i in range(legs.size()):
 		var right := i == 0
 		var l := limp if right else 0.0
 		_step(ph / TAU + 0.5 * i + (0.0 if f4 < 0.01 else 0.12 * i * f4), duty - l * 0.12, stride * _go * (1.0 - l * 0.35), leg * lerpf(0.13, 0.28, _run) * _go * (1.0 - l * 0.7))
-		var side := (-1.0 if right else 1.0) * 0.03 * leg * (1.0 - _go)   # standing, one foot is a little ahead
+		var side := (-1.0 if right else 1.0) * (0.04 + 0.15 * lop) * leg   # standing, one foot is ahead of the other
+		(legs[i] as Node3D).rotation.z = (-1.0 if right else 1.0) * 0.07 * stand + roll * 0.8
 		var fz := _foot.x + side - hz * (1.0 - f4) * 0.35
 		var fy := _foot.y - hy
 		if right and paw > 0.01:
@@ -340,9 +356,9 @@ func _two_legs(delta: float, t: float, speed: float, pose: int, br: float, slow:
 		var lead := 1.0 if s * _tw_side > 0.0 else 0.82
 		var sw := sin(ph + PI * i) * (0.42 + 0.35 * _run) * _go
 		var tree_arm := absf(_tree) if s * _tree < 0.0 else 0.0   # the hand on the trunk
-		var ax := -ln * 0.92 - 0.1 - (0.12 if s > 0.0 else 0.0) - sw - _up * lead - tree_arm * 1.0 + br * 0.015 + _jerk() * 0.12 * s
+		var ax := -ln * 0.92 - 0.1 - (0.12 if s > 0.0 else 0.0) - lop * s * 0.22 - sw - _up * lead - tree_arm * 1.0 + br * 0.015 + _jerk() * 0.12 * s
 		var az := s * (splay0 + spread + 0.05 * br * splay0) + tree_arm * s * 0.25
-		var ex := -(elbow0 + bend + (0.18 if s < 0.0 else 0.0) + maxf(sw, 0.0) * 0.5 + tree_arm * 0.6) * (1.0 - strike * 0.6)
+		var ex := -(elbow0 + bend + (0.18 if s < 0.0 else 0.0) + maxf(lop * s, 0.0) * 0.35 + maxf(sw, 0.0) * 0.5 + tree_arm * 0.6) * (1.0 - strike * 0.6)
 		if f4 > 0.01 and i < fores.size():
 			var at := body.basis * _arm_at[i] + body.position
 			_step(ph / TAU + 0.5 + 0.14 * i, duty, stride, leg * 0.22)
@@ -408,6 +424,11 @@ func _four_legs(delta: float, speed: float, pose: int, br: float, slow: float) -
 func _moth_ground(speed: float, br: float) -> void:
 	# standing on the ground, hunched in its wings, with its knees bent the wrong way for a man
 	ph = wrapf(ph + speed * 0.05, 0.0, TAU)
+	for i in range(mini(legs.size(), shins.size())):
+		var s := -1.0 if i == 0 else 1.0
+		_step(ph / TAU + 0.5 * i, 0.6, 0.5 * _go, 0.12 * _go)
+		_reach(legs[i], shins[i], _leg, i, _foot.x + s * _lop * 0.13 * (1.0 - _go), _foot.y - (body.position.y + _at[i].y), body.rotation.x, 1.0)
+		(legs[i] as Node3D).rotation.z = s * 0.09
 	for i in range(arms.size()):
 		var s := -1.0 if i == 0 else 1.0
 		(arms[i] as Node3D).rotation = Vector3(-0.25 + br * 0.02 + _jerk() * 0.2, 0.0, s * 0.12)

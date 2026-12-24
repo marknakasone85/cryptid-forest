@@ -544,7 +544,7 @@ static func hidebehind() -> Dictionary:
 ## Its skin glows faintly so they read at night.
 static func grey() -> Dictionary:
 	var root := Node3D.new()
-	var skin := S.skin(Color(0.36, 0.41, 0.36), 0.42, 0.3, 0.35, 0.3)
+	var skin := S.skin(Color(0.19, 0.225, 0.19), 0.42, 0.3, 0.35, 0.12)
 	var look := bare(skin)
 	var wrinkled := clay({"bump": 0.3, "grain": 14.0, "glow": 0.12, "tint": Color(0.5, 0.52, 0.5)}, false)
 	var black := Mats.solid(Color(0.012, 0.012, 0.016), 0.05, 0.4)
