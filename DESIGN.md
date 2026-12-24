@@ -678,6 +678,14 @@ then the monster tearing them apart, kind of like Dead Space."
   hammers what's left of you into the ground with his axe, until one hand is sticking out; *the Grey* lifts you by
   telepathy, puts one finger through you, and you come apart round it in mid-air. They run a second longer than the
   others. With a friend up, or with Blood off, you stay in one piece. `--death-reel` shows all fifteen.
+- **Monsters & dangerous animals** (the home screen; monster_show.gd, data in scripts/data/monster_guide.gd; the
+  user, 2026-12-25: "it would be really informative in the menu ... showing the animal or monster, how they kill you
+  with your scenes, and how you kill it"). Fifteen pages in the real woods: the monster alive and watching you, what
+  it is, how it gets you, how to beat it (every weapon works, only silver for the witch), hits to stop it, and what's
+  true: safety advice for the real animals (after the US National Park Service), the legend for the rest. "Watch"
+  plays its kill, live, so there are no video files and Blood off is respected. It runs in a throwaway valley
+  (Net.start_show) and never writes your character or campaign (Profile.frozen). Robot: `--show=bear --pt-show`;
+  pictures of every page: `--show-shots=/folder`.
 - **Smooth 60** (scripts/game/smooth.gd): on a sharp screen the 3D world is drawn at a sensible size and Apple's
   MetalFX sharpens it to the full screen; words and menus stay full size. Under 60 it draws a little smaller,
   sees whether that helped (if not, it goes back: something else is slow), and grows again when there's room.
@@ -695,6 +703,8 @@ then the monster tearing them apart, kind of like Dead Space."
   150 seconds. Invisible hulls follow the pose, so bullets hit the body you see (93-100% of it; the deer was 49% at
   the worst angle); head shots still use the skull or head ball. `pose_finisher`, `finisher_hold` and
   `finisher_style` ("maul", "lift", "carry", "quiet") drive the death scenes. `--pt-monsters` checks all of this.
+  The second review fixed: stalkers darting out from behind their tree, corpses frozen half sitting up, faces under
+  the window sill, hiding behind fallen logs.
   Not resculpted yet: squirrel, deer, fairy, the coyote's body; the dwarf's beard is still a bit toy-like.
 - **Realistic woods** (art/woods, woods.gd). Trees, bushes, ground and buildings use original pictures baked by
   `tools/bake_textures.py` (rerun it, then re-import, to change them). `_forest()` still makes the same random

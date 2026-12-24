@@ -2689,7 +2689,7 @@ func finisher_style() -> String:
 ## Being posed by a kill scene right now?
 func _finishing() -> bool:
 	# (both: one long, stuttering frame in the middle of a kill mustn't let go of it)
-	var on := Time.get_ticks_msec() - _fin_ms < 160 or Engine.get_physics_frames() - _fin_frame < 10
+	var on := finishing or Time.get_ticks_msec() - _fin_ms < 400 or Engine.get_physics_frames() - _fin_frame < 10
 	if _fin_was and not on:
 		_fin_was = false
 		motion.reset()
