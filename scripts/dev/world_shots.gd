@@ -1,0 +1,186 @@
+extends Node3D
+## Dev scene: builds a whole valley without the game (no players or monsters) and looks at it.
+##   godot --path . res://scenes/world_shots.tscn -- --out=/some/folder [--map=cinder] [--seed=665700]
+##       [--only=woods_noon,town] [--quality=0|1|2]
+##     saves a picture of each spot in SHOTS and prints its draw calls, triangles and graphics time
+##   godot --headless --path . res://scenes/world_shots.tscn -- --dump=/some/file.txt [--map=cinder]
+##     writes where everything solid or useful is, to compare two versions: they must match, line for line
+## The pictures render into a SubViewport, so they work with the window hidden.
+
+const W := preload("res://scripts/game/world.gd")
+
+# name: [map, where to stand (a location, or [location, dx, dz]), what to look at (the same, or a compass angle),
+#        hour, flashlight, pitch, height above the ground]
+const SHOTS := {
+	"woods_noon": ["hollow", ["cabin_1", 16, 22], 200.0, 12.5, false, 4.0, 1.65],
+	"woods_night": ["hollow", ["cabin_1", 16, 22], 200.0, 23.0, true, 1.0, 1.65],
+	"woods_dusk": ["hollow", ["hiker_camp", 14, 10], 40.0, 18.9, false, 5.0, 1.65],
+	"ground": ["hollow", ["hiker_camp", 14, 10], 130.0, 11.0, false, -38.0, 1.65],
+	"ground_night": ["hollow", ["hiker_camp", 14, 10], 130.0, 23.0, true, -30.0, 1.65],
+	"valley": ["hollow", ["beacon_0", -7, -9], "town", 15.0, false, 7.0, 3.0],
+	"town": ["hollow", "store_street", "gunshop_front", 14.0, false, 0.0, 1.65],
+	"town_night": ["hollow", "gunshop_street", "store_front", 22.0, true, 0.0, 1.65],
+	"town_high": ["hollow", ["town", 6, 30], "town_fire", 10.0, false, 3.0, 9.0],
+	"cabin": ["hollow", ["cabin_1", 9, 11], "cabin_1", 16.0, false, 3.0, 1.65],
+	"cabin_night": ["hollow", ["cabin_1", 7, 9], "cabin_1", 22.5, true, 2.0, 1.65],
+	"station": ["hollow", ["station", 6, 6], "engine_cab", 10.0, false, 2.0, 1.65],
+	"mine": ["hollow", ["mine", 0, 14], "mine", 15.0, false, 3.0, 1.65],
+	"farm": ["hollow", ["farm", 2, 24], "farmhouse", 16.5, false, 4.0, 1.65],
+	"nell": ["hollow", "nell_cabin_view", "nell_cabin_face", 17.0, false, 2.0, 1.65],
+	"deep": ["hollow", "deep_junction", "deep_gas", 12.0, true, 0.0, 1.65],
+	"gap_town": ["cinder", ["company_town", 6, 18], "company_town", 15.0, false, 3.0, 1.65],
+	"gap_woods": ["cinder", ["hank_lost", 9, 6], 250.0, 13.0, false, 4.0, 1.65],
+	"gap_gorge": ["cinder", "gorge_path_top", "trestle_a", 14.0, false, -6.0, 1.65],
+	"gap_lodge": ["cinder", ["lodge", 14, 16], "lodge", 17.5, false, 3.0, 1.65],
+	"gap_night": ["cinder", ["hank_lost", 9, 6], 250.0, 23.0, true, 1.0, 1.65],
+	"cave": ["cinder", "cave_entry", "cave_stairs", 12.0, true, 0.0, 1.65],
+}
+
+var world
+var sub: SubViewport
+var cam: Camera3D
+var torch: SpotLight3D
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var map := Settings.arg("map", "hollow")
+	sub = SubViewport.new()
+	sub.size = Vector2i(1600, 900)
+	sub.own_world_3d = true
+	sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(sub)
+	cam = Camera3D.new()
+	cam.fov = 75.0
+	cam.far = 900.0
+	sub.add_child(cam)
+	cam.make_current()
+	torch = SpotLight3D.new()   # the player's flashlight (player.gd)
+	torch.light_color = Color(1.0, 0.94, 0.82)
+	torch.light_energy = 4.5
+	torch.spot_range = 34.0
+	torch.spot_angle = 23.0
+	torch.spot_angle_attenuation = 1.1
+	torch.spot_attenuation = 0.9
+	torch.light_volumetric_fog_energy = 0.8
+	torch.shadow_enabled = Settings.quality >= 1
+	torch.position = Vector3(0.18, -0.15, -0.1)
+	cam.add_child(torch)
+	world = W.new()
+	sub.add_child(world)
+	var t0 := Time.get_ticks_msec()
+	world.build(int(Settings.arg("seed", "665700")), map)
+	print("BUILD %s: %d ms" % [map, Time.get_ticks_msec() - t0])
+	if Settings.has_arg("dump"):
+		await get_tree().physics_frame
+		_dump(Settings.arg("dump"))
+		get_tree().quit()
+		return
+	if Settings.has_arg("list"):
+		for k in world.locations:
+			print("LOC ", k, " ", world.locations[k])
+	var rid := sub.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(rid, true)
+	var only := Settings.arg("only", "").split(",", false)
+	for n: String in SHOTS:
+		var s: Array = SHOTS[n]
+		if s[0] != map or (not only.is_empty() and not only.has(n)):
+			continue
+		await _shot(n, s, rid)
+	get_tree().quit()
+
+
+func _at(w) -> Vector3:
+	var p: Vector3
+	if w is Array:
+		p = world.locations.get(w[0], world.town_center)
+		p += Vector3(float(w[1]), 0, float(w[2]))
+		p.y = world.terrain.sample(p.x, p.z)
+	else:
+		p = world.locations.get(w, world.town_center)
+	return p
+
+
+func _shot(n: String, s: Array, rid: RID) -> void:
+	var at := _at(s[1])
+	if not W.is_deep(at) and absf(at.y - world.terrain.sample(at.x, at.z)) < 2.0:
+		at.y = world.terrain.sample(at.x, at.z)
+	at.y += float(s[6])
+	cam.position = at
+	if s[2] is String:
+		var to := _at(s[2]) + Vector3(0, 1.4, 0)
+		cam.look_at(to, Vector3.UP)
+		cam.rotation.x += deg_to_rad(float(s[5]))
+	else:
+		cam.rotation = Vector3(deg_to_rad(float(s[5])), deg_to_rad(float(s[2])), 0)
+	torch.visible = bool(s[4])
+	world.dark_k = 1.0 if W.is_deep(at) else 0.0
+	world.set_time(float(s[3]), 0.0)
+	if world.grass:
+		world.grass.update_around(at, 400)
+	for i in range(40):
+		await get_tree().process_frame
+	var gpu := 0.0
+	for i in range(20):
+		await get_tree().process_frame
+		gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	var img := sub.get_texture().get_image()
+	img.save_png(Settings.arg("out").path_join(n + ".png"))
+	var vis := RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE
+	var sh := RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW
+	var dc := RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME
+	var pr := RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME
+	print("SHOT %s draws %d + %d shadow, tris %dk + %dk shadow, gpu %.1f ms, textures %d MB" % [n,
+		RenderingServer.viewport_get_render_info(rid, vis, dc), RenderingServer.viewport_get_render_info(rid, sh, dc),
+		RenderingServer.viewport_get_render_info(rid, vis, pr) / 1000, RenderingServer.viewport_get_render_info(rid, sh, pr) / 1000,
+		gpu / 20.0, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576])
+
+
+## Every collider, building, spot, location, bush, ladder and NPC, and what the world's random numbers come to.
+func _dump(path: String) -> void:
+	var out: PackedStringArray = []
+	_colliders(world, out)
+	for b in world.buildings:
+		out.append("building %s %s %s" % [b.kind, b.global_transform, [b.w, b.d, b.h, b.windows]])
+	for s in world.spots:
+		out.append("spot %d %s %s" % [s["id"], s["kind"], s["pos"]])
+	for k in world.locations:
+		out.append("loc %s %s" % [k, world.locations[k]])
+	for b in world.bush_cells:
+		out.append("bush %s %s" % [b["pos"], b["r"]])
+	for b in world.beacons:
+		out.append("beacon %s" % b["pos"])
+	for l in world.ladders:
+		out.append("ladder %s" % [l])
+	for id in world.npcs:
+		out.append("npc %s %s" % [id, world.npcs[id].global_position])
+	for h in range(0, world.terrain.heights.size(), 997):
+		out.append("h %d %.4f" % [h, world.terrain.heights[h]])
+	out.append("rng %d" % world.rng.randi())
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string("\n".join(out) + "\n")
+	f.close()
+	print("DUMP %d lines -> %s" % [out.size(), path])
+
+
+func _colliders(n: Node, out: PackedStringArray) -> void:
+	if n is CollisionShape3D:
+		var cs := n as CollisionShape3D
+		var sh := cs.shape
+		var d := ""
+		if sh is BoxShape3D:
+			d = str((sh as BoxShape3D).size)
+		elif sh is CylinderShape3D:
+			d = "%.4f %.4f" % [(sh as CylinderShape3D).radius, (sh as CylinderShape3D).height]
+		elif sh is SphereShape3D:
+			d = "%.4f" % (sh as SphereShape3D).radius
+		elif sh is ConvexPolygonShape3D:
+			d = "%d %s" % [(sh as ConvexPolygonShape3D).points.size(), hash((sh as ConvexPolygonShape3D).points)]
+		elif sh is ConcavePolygonShape3D:
+			d = "%d %s" % [(sh as ConcavePolygonShape3D).get_faces().size(), hash((sh as ConcavePolygonShape3D).get_faces())]
+		out.append("col %s %s L%d %s" % [sh.get_class(), d, (n.get_parent() as CollisionObject3D).collision_layer if n.get_parent() is CollisionObject3D else -1, cs.global_transform])
+	for c in n.get_children():
+		_colliders(c, out)

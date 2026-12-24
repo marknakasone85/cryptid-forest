@@ -10,6 +10,7 @@ const CHUNK := 90.0
 const DEEP_Y := -48.0
 const DEEP_TOP := -20.0
 const DEEP := preload("res://scripts/game/deep.gd")   # preloaded: exported builds can miss class names
+const WOODS := preload("res://scripts/game/woods.gd")   # the trees', bushes' and rocks' meshes and materials
 
 var terrain: Terrain
 var rng := RandomNumberGenerator.new()
@@ -20,7 +21,7 @@ var ladders: Array = []          # {bottom, top, deck, out}: ladders players can
 var town_center := Vector3.ZERO
 var bush_grid := {}              # Vector2i -> Array[[Vector2, radius]]  (radius 0 once burnt)
 var bush_cells: Array = []       # fuel for brush fires: {pos, r, chunk, idx, entry}
-var bush_mmis := {}              # chunk key -> MultiMeshInstance3D of thickets (to char them)
+var bush_mmis := {}              # chunk key -> [MultiMeshInstance3D near, far] of thickets (to char them)
 var spots: Array = []            # interactable world spots {id, kind, pos, node, available}
 var npcs := {}                   # npc id -> Npc
 var env: Environment
@@ -81,6 +82,7 @@ func build(seed_value: int, map_name: String = "hollow") -> void:
 	_act2()
 	_forest()
 	_scatter_spots()
+	_stumps()
 	_river_sounds()
 	# last, so nothing else in the valley moves: the Deep Line under the mountain (Part Two preview)
 	if tunnel_node:
@@ -103,6 +105,7 @@ func _build_cinder() -> void:
 	cinder.build(self)
 	_forest()
 	_scatter_spots()
+	_stumps()
 	_river_sounds()
 	cinder.build_deep(self)
 
@@ -693,8 +696,6 @@ func _clear(x: float, z: float, extra: float = 0.0) -> bool:
 # ------------------------------------------------------------ ground, water, sky
 func _ground() -> void:
 	var mesh := terrain.build_mesh()
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
 	var mat := ShaderMaterial.new()
 	mat.shader = Terrain.ground_shader()
 	var nt := NoiseTexture2D.new()
@@ -706,20 +707,26 @@ func _ground() -> void:
 	fn.fractal_octaves = 4
 	nt.noise = fn
 	mat.set_shader_parameter("detail", nt)
+	for k: String in ["litter_c", "litter_n", "soil_c", "soil_n", "rock_c", "rock_n"]:
+		mat.set_shader_parameter(k, WOODS.tex(k))
 	if map == "cinder":
 		# Cinder Gap's own ground: dry grey-gold grass, brown litter, pale limestone on every steep face (the
 		# gorge's walls, the sinkholes, the ridges), and burn scars round the dead town and the mine
 		mat.set_shader_parameter("grass_a", Color(0.17, 0.16, 0.09))
 		mat.set_shader_parameter("grass_b", Color(0.25, 0.21, 0.12))
-		mat.set_shader_parameter("litter", Color(0.24, 0.16, 0.09))
-		mat.set_shader_parameter("rock", Color(0.6, 0.58, 0.52))
+		mat.set_shader_parameter("litter", Color(0.27, 0.28, 0.28))
+		mat.set_shader_parameter("earth", Color(0.27, 0.26, 0.25))
+		mat.set_shader_parameter("rock", Color(0.5, 0.49, 0.45))
 		var ct: Vector3 = locations.get("company_town", Vector3.ZERO)
 		var mn: Vector3 = locations.get("mine", Vector3.ZERO)
 		mat.set_shader_parameter("ash1", Vector4(ct.x, ct.z, 95.0, 0.0))
 		mat.set_shader_parameter("ash2", Vector4(mn.x, mn.z, 70.0, 0.0))
-	mi.material_override = mat
 	ground_mat = mat
-	add_child(mi)
+	for piece: ArrayMesh in Terrain.patches(mesh):
+		var mi := MeshInstance3D.new()
+		mi.mesh = piece
+		mi.material_override = mat
+		add_child(mi)
 	var body := StaticBody3D.new()
 	body.collision_layer = GameData.L_WORLD
 	body.collision_mask = 0
@@ -1549,7 +1556,8 @@ func light_beacon(i: int, silent: bool = false) -> void:
 
 # ------------------------------------------------------------ forest
 func _forest() -> void:
-	var chunks := {}
+	_lots = {}
+	var chunks := {}      # thickets, by CHUNK (char_bush finds them again)
 	var tree_body := StaticBody3D.new()
 	tree_body.collision_layer = GameData.L_WORLD
 	tree_body.collision_mask = 0
@@ -1577,41 +1585,41 @@ func _forest() -> void:
 			if keep > density:
 				continue
 			var y := terrain.sample(x, z) - 0.25
-			var key := Vector2i(int(floorf((x + half) / CHUNK)), int(floorf((z + half) / CHUNK)))
-			if not chunks.has(key):
-				chunks[key] = {"trunk": [], "cone": [], "blob": [], "bush": [], "rock": [], "fern": []}
-			var ch: Dictionary = chunks[key]
 			var r := rng.randf_range(0.2, 0.4)
+			var foot := Vector3(x, y, z)
+			var pick := absi(hash(Vector2i(int(x * 100.0), int(z * 100.0))))      # its shape and which way it faces (not the world's dice)
 			var burnt := map == "cinder" and rng.randf() < _cinder_burn(x, z)   # (Cinder Gap: the fire's scars)
 			if rng.randf() < 0.5:
 				# conifer: hemlock / pine
 				var h := rng.randf_range(9.0, 17.0)
-				ch["trunk"].append([Transform3D(Basis().scaled(Vector3(r, h * 0.85, r)), Vector3(x, y + h * 0.42, z)),
-					Color(0.05, 0.045, 0.04) if burnt else Color(0.2, 0.14, 0.1).lightened(rng.randf() * 0.1)])
+				_lot("trunk_pine_%d" % (pick % 2), Transform3D(_turn(pick / 7).scaled(Vector3(r, h * 1.1, r)), foot),
+					Color(0.05, 0.045, 0.04) if burnt else Color(0.2, 0.14, 0.1).lightened(rng.randf() * 0.1))
 				var g := Color(rng.randf_range(0.04, 0.07), rng.randf_range(0.11, 0.17), rng.randf_range(0.07, 0.1))
 				if burnt:
 					g = Color(0.06, 0.055, 0.05)   # a burnt pine: a black spike with a few charred tufts
 				var size := rng.randf_range(0.8, 1.15) * (0.45 if burnt else 1.0)
+				var turn := 0.0
 				for k in range(2 if burnt else 4):
-					var lh := h * 0.34
-					var rad := (2.5 - k * 0.5) * size
-					var by := y + h * (0.24 + k * 0.18)
-					ch["cone"].append([Transform3D(Basis().scaled(Vector3(rad, lh, rad)).rotated(Vector3.UP, rng.randf() * TAU), Vector3(x, by + lh * 0.5, z)), g.lightened(k * 0.03)])
+					turn += rng.randf() * TAU
+				var broad := size * lerpf(0.86, 1.12, (h - 9.0) / 8.0) / (0.45 if burnt else 1.0)
+				_lot("pine_%d" % (3 if burnt else [0, 0, 1, 2, 0][pick % 5]), Transform3D(Basis().scaled(Vector3(broad, h / WOODS.PINE_H, broad)).rotated(Vector3.UP, turn), foot), g)
 			else:
 				# hardwood: oak / maple / tulip poplar in autumn
 				var th := rng.randf_range(5.0, 8.5)
 				r *= 1.2
-				ch["trunk"].append([Transform3D(Basis().scaled(Vector3(r, th, r)), Vector3(x, y + th * 0.5, z)),
-					Color(0.06, 0.05, 0.045) if burnt else Color(0.24, 0.19, 0.15).lightened(rng.randf() * 0.1)])
+				_lot("trunk_oak_%d" % (pick % 2), Transform3D(_turn(pick / 7).scaled(Vector3(r, th, r)), foot),
+					Color(0.06, 0.05, 0.045) if burnt else Color(0.24, 0.19, 0.15).lightened(rng.randf() * 0.1))
+				var fork := foot + Vector3(0, th * 0.66, 0)
 				if map == "cinder" and (burnt or rng.randf() < 0.35):
 					# Cinder Gap is later in the fall: many trees already bare (and the burnt ones black): a few
 					# crooked limbs reaching up instead of a crown of leaves
 					var bark := Color(0.06, 0.05, 0.045) if burnt else Color(0.27, 0.24, 0.21)
+					var reach := 0.0
 					for k in range(4):
 						var lean := Vector3(rng.randf_range(-0.7, 0.7), 1.0, rng.randf_range(-0.7, 0.7)).normalized()
-						var ll := rng.randf_range(2.2, 3.6)
-						var lb := Basis(Quaternion(Vector3.UP, lean)) * Basis.from_scale(Vector3(r * 0.4, ll, r * 0.4))
-						ch["trunk"].append([Transform3D(lb, Vector3(x, y + th * rng.randf_range(0.75, 1.0), z) + lean * ll * 0.5), bark])
+						reach += rng.randf_range(2.2, 3.6) / 4.0
+						reach += rng.randf_range(0.75, 1.0) * lean.y * 0.05
+					_lot("oak_3", Transform3D(_turn(pick / 11).scaled(Vector3(reach / 2.9, reach / 2.9 * (0.85 if burnt else 1.0), reach / 2.9)), fork), bark)
 					var cs0 := CollisionShape3D.new()
 					var cy0 := CylinderShape3D.new()
 					cy0.radius = r
@@ -1625,10 +1633,12 @@ func _forest() -> void:
 					leaf = leaf.lerp(Color(0.42, 0.26, 0.1), 0.55)   # (late fall: rust and brown, the green gone)
 				leaf = leaf.lightened(rng.randf_range(-0.05, 0.08))
 				var cr := rng.randf_range(2.3, 3.6)
+				var lop := Vector3.ZERO      # how lopsided its crown is
 				for k in range(3):
-					var off := Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(-0.4, 0.8), rng.randf_range(-1.2, 1.2))
-					var s := cr * rng.randf_range(0.7, 1.0)
-					ch["blob"].append([Transform3D(Basis().scaled(Vector3(s, s * 0.72, s)), Vector3(x, y + th + 0.8, z) + off), leaf])
+					lop += Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(-0.4, 0.8), rng.randf_range(-1.2, 1.2)) / 3.0
+					lop.y += rng.randf_range(0.7, 1.0) * 0.05
+				var cw := cr / WOODS.OAK_R
+				_lot("oak_%d" % ((pick / 3) % 3), Transform3D(_turn(pick / 11).scaled(Vector3(cw * (1.04 + lop.x * 0.1), lerpf(cw, th / 6.75, 0.5) * (1.0 + lop.y * 0.08), cw * (1.04 + lop.z * 0.1))), fork), leaf)
 			var cs := CollisionShape3D.new()
 			var cy := CylinderShape3D.new()
 			cy.radius = r
@@ -1647,16 +1657,16 @@ func _forest() -> void:
 				continue
 			var key := Vector2i(int(floorf((x + half) / CHUNK)), int(floorf((z + half) / CHUNK)))
 			if not chunks.has(key):
-				chunks[key] = {"trunk": [], "cone": [], "blob": [], "bush": [], "rock": [], "fern": []}
-			var ch: Dictionary = chunks[key]
+				chunks[key] = []
+			var ch: Array = chunks[key]
 			var y := terrain.sample(x, z)
 			var g := Color(rng.randf_range(0.05, 0.08), rng.randf_range(0.12, 0.17), rng.randf_range(0.06, 0.09))
 			var idxs: Array = []
 			for k in range(rng.randi_range(2, 4)):
 				var off := Vector3(rng.randf_range(-1.1, 1.1), 0, rng.randf_range(-1.1, 1.1))
 				var s := rng.randf_range(0.8, 1.3)
-				idxs.append(ch["bush"].size())
-				ch["bush"].append([Transform3D(Basis().scaled(Vector3(s, s * 0.75, s)), Vector3(x, y + s * 0.45, z) + off), g])
+				idxs.append(ch.size())
+				ch.append([Transform3D(_turn(int(x * 37.0 + z * 91.0) + k * 5).scaled(Vector3(s, s * 0.8, s)), Vector3(x, y + s * 0.45, z) + off), g])
 			var entry := _add_bush(Vector2(x, z), 1.9)
 			bush_cells.append({"pos": Vector3(x, y, z), "r": 1.9, "chunk": key, "idx": idxs, "entry": entry})
 	for i in range(2200):
@@ -1664,26 +1674,20 @@ func _forest() -> void:
 		var z := rng.randf_range(-half, half)
 		if not _clear(x, z, 0.5):
 			continue
-		var key := Vector2i(int(floorf((x + half) / CHUNK)), int(floorf((z + half) / CHUNK)))
-		if not chunks.has(key):
-			chunks[key] = {"trunk": [], "cone": [], "blob": [], "bush": [], "rock": [], "fern": []}
 		var y := terrain.sample(x, z)
 		var s := rng.randf_range(0.25, 0.5)
-		chunks[key]["fern"].append([Transform3D(Basis().scaled(Vector3(s, s * 1.3, s)), Vector3(x, y + s * 0.6, z)),
-			Color(rng.randf_range(0.1, 0.18), rng.randf_range(0.2, 0.28), 0.06)])
+		_lot("fern", Transform3D(_turn(i).scaled(Vector3(s, s * 1.3, s)), Vector3(x, y + s * 0.6, z)),
+			Color(rng.randf_range(0.1, 0.18), rng.randf_range(0.2, 0.28), 0.06))
 	for i in range(320):
 		var x := rng.randf_range(-half, half)
 		var z := rng.randf_range(-half, half)
 		if not _clear(x, z, 0.0):
 			continue
-		var key := Vector2i(int(floorf((x + half) / CHUNK)), int(floorf((z + half) / CHUNK)))
-		if not chunks.has(key):
-			chunks[key] = {"trunk": [], "cone": [], "blob": [], "bush": [], "rock": [], "fern": []}
 		var y := terrain.sample(x, z)
 		var s := rng.randf_range(0.4, 1.9)
 		var sc := Vector3(s * rng.randf_range(0.8, 1.4), s * rng.randf_range(0.45, 0.8), s)
-		chunks[key]["rock"].append([Transform3D(Basis().scaled(sc).rotated(Vector3.UP, rng.randf() * TAU), Vector3(x, y + sc.y * 0.3, z)),
-			Color(0.3, 0.29, 0.27).darkened(rng.randf() * 0.3)])
+		_lot("rock_%d" % (i % 3), Transform3D(Basis().scaled(sc).rotated(Vector3.UP, rng.randf() * TAU), Vector3(x, y + sc.y * 0.3, z)),
+			Color(0.3, 0.29, 0.27).darkened(rng.randf() * 0.3))
 		if s > 1.0:
 			var cs := CollisionShape3D.new()
 			var sp := SphereShape3D.new()
@@ -1696,15 +1700,12 @@ func _forest() -> void:
 		var z := rng.randf_range(-half, half)
 		if not _clear(x, z, 2.0):
 			continue
-		var key := Vector2i(int(floorf((x + half) / CHUNK)), int(floorf((z + half) / CHUNK)))
-		if not chunks.has(key):
-			chunks[key] = {"trunk": [], "cone": [], "blob": [], "bush": [], "rock": [], "fern": []}
 		var y := terrain.sample(x, z)
 		var len := rng.randf_range(3.0, 6.5)
 		var r := rng.randf_range(0.22, 0.38)
 		var yaw := rng.randf() * TAU
 		var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI * 0.5)
-		chunks[key]["trunk"].append([Transform3D(basis.scaled_local(Vector3(r, len, r)), Vector3(x, y + r * 0.6, z)), Color(0.22, 0.17, 0.12)])
+		_lot("log", Transform3D(basis.scaled_local(Vector3(r, len, r)), Vector3(x, y + r * 0.6, z)), Color(0.22, 0.17, 0.12))
 		var cs := CollisionShape3D.new()
 		var cy := CylinderShape3D.new()
 		cy.radius = r
@@ -1712,64 +1713,135 @@ func _forest() -> void:
 		cs.shape = cy
 		cs.transform = Transform3D(basis, Vector3(x, y + r * 0.6, z))
 		tree_body.add_child(cs)
-	# meshes
-	var trunk_mesh := CylinderMesh.new()
-	trunk_mesh.top_radius = 0.65
-	trunk_mesh.bottom_radius = 1.0
-	trunk_mesh.height = 1.0
-	trunk_mesh.radial_segments = 7
-	trunk_mesh.rings = 1
-	var cone_mesh := CylinderMesh.new()
-	cone_mesh.top_radius = 0.0
-	cone_mesh.bottom_radius = 1.0
-	cone_mesh.height = 1.0
-	cone_mesh.radial_segments = 9
-	cone_mesh.rings = 1
-	var blob_mesh := SphereMesh.new()
-	blob_mesh.radius = 1.0
-	blob_mesh.height = 2.0
-	blob_mesh.radial_segments = 9
-	blob_mesh.rings = 5
-	var rock_mesh := SphereMesh.new()
-	rock_mesh.radius = 1.0
-	rock_mesh.height = 2.0
-	rock_mesh.radial_segments = 6
-	rock_mesh.rings = 3
-	var fern_mesh := CylinderMesh.new()
-	fern_mesh.top_radius = 0.0
-	fern_mesh.bottom_radius = 1.0
-	fern_mesh.height = 1.0
-	fern_mesh.radial_segments = 5
-	fern_mesh.rings = 1
-	var meshes := {"trunk": trunk_mesh, "cone": cone_mesh, "blob": blob_mesh, "bush": blob_mesh, "rock": rock_mesh, "fern": fern_mesh}
-	var shadows := {"trunk": true, "cone": true, "blob": true, "bush": false, "rock": false, "fern": false}
-	var ranges := {"trunk": 260.0, "cone": 260.0, "blob": 260.0, "bush": 140.0, "rock": 160.0, "fern": 60.0}
-	var leaf_mat := Mats.vcolor(0.85)
+	_plant()
+	# the thickets, one batch per CHUNK, near and far versions (char_bush blackens them by number)
 	for key in chunks:
-		var ch: Dictionary = chunks[key]
-		for kind in ch:
-			var list: Array = ch[kind]
-			if list.is_empty():
-				continue
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_colors = true
-			mm.mesh = meshes[kind]
-			mm.instance_count = list.size()
-			for i in range(list.size()):
-				mm.set_instance_transform(i, list[i][0])
-				mm.set_instance_color(i, list[i][1])
-			var mmi := MultiMeshInstance3D.new()
-			mmi.multimesh = mm
-			# leaves and boughs sway in the wind (Low quality keeps them still); trunks and rocks don't
-			var sways := {"cone": 0.018, "blob": 0.03, "bush": 0.05, "fern": 0.09}
-			mmi.material_override = Mats.foliage(sways[kind]) if Settings.quality >= 1 and sways.has(kind) else leaf_mat
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows[kind] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mmi.visibility_range_end = ranges[kind]
-			mmi.visibility_range_end_margin = 20.0
-			add_child(mmi)
-			if kind == "bush":
-				bush_mmis[key] = mmi
+		var list: Array = chunks[key]
+		if list.is_empty():
+			continue
+		bush_mmis[key] = [_batch(list, WOODS.bush(Settings.quality < 1), false, 0.0, 70.0 if Settings.quality >= 1 else 140.0)]
+		if Settings.quality >= 1:
+			(bush_mmis[key] as Array).append(_batch(list, WOODS.bush(true), false, 70.0, 150.0))
+
+
+var _lots := {}      # what to plant: "kind|cell" -> [[transform, colour], ...]
+const LOT := 36.0      # metres: small enough that only the trees near you use the close-up meshes
+
+
+func _lot(kind: String, xf: Transform3D, c: Color) -> void:
+	var key := "%s|%d|%d" % [kind, floori(xf.origin.x / LOT), floori(xf.origin.z / LOT)]
+	if not _lots.has(key):
+		_lots[key] = []
+	(_lots[key] as Array).append([xf, c])
+
+
+## Rotting stumps here and there: low, only for looks (you walk through them), so they stand clear of
+## everything. They have their own random numbers: nothing else in the valley moves.
+func _stumps() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash(terrain.phase) + 71
+	var half := Terrain.SIZE * 0.5 - 25.0
+	for i in range(150):
+		var x := dice.randf_range(-half, half)
+		var z := dice.randf_range(-half, half)
+		var r := dice.randf_range(0.14, 0.3)
+		var h := dice.randf_range(0.1, 0.32)
+		if not bare_of_things(x, z, 3.0) or terrain.normal_at(x, z).y < 0.8 or terrain.sample(x, z) < Terrain.WATER + 0.5:
+			continue
+		_lot("stump", Transform3D(_turn(i).scaled(Vector3(r, h, r)), Vector3(x, terrain.sample(x, z) - 0.03, z)), Color(0.2, 0.16, 0.12))
+	_plant()
+
+
+## Nothing to find, use or walk along within `gap` metres (for decoration that only looks).
+func bare_of_things(x: float, z: float, gap: float) -> bool:
+	if not _clear(x, z, gap):
+		return false
+	var p := Vector2(x, z)
+	for sp in spots:
+		if p.distance_to(Vector2(sp["pos"].x, sp["pos"].z)) < gap:
+			return false
+	for k in locations:
+		var l: Vector3 = locations[k]
+		if p.distance_to(Vector2(l.x, l.z)) < gap:
+			return false
+	for bc in beacons:
+		if p.distance_to(Vector2(bc["pos"].x, bc["pos"].z)) < gap + 2.0:
+			return false
+	return _clear_of_buildings(Vector3(x, terrain.sample(x, z), z), gap)
+
+
+## A turn round the vertical from a whole number (always the same, and not from the world's random numbers).
+func _turn(n: int) -> Basis:
+	return Basis(Vector3.UP, fposmod(n * 2.39996, TAU))
+
+
+## Turns everything in _lots into MultiMeshes: the close-up mesh near you, the cheap one further off. The far
+## ones share one shape per kind of tree, so there are few batches to draw.
+func _plant() -> void:
+	var near: float = [0.0, 46.0, 60.0][clampi(Settings.quality, 0, 2)]
+	var far := {}      # the same trees again, by cell and far shape
+	for key: String in _lots:
+		var list: Array = _lots[key]
+		var kind := key.get_slice("|", 0)
+		var cell := key.substr(kind.length())
+		var num := int(kind.get_slice("_", kind.get_slice_count("_") - 1))
+		match kind.get_slice("_", 0):
+			"trunk":
+				var sort := kind.get_slice("_", 1)
+				if near > 0.0:
+					_batch(list, WOODS.trunk(sort, num, false), true, 0.0, near)
+				_more(far, "trunk_%s_0%s" % [sort, cell], list)
+			"pine":
+				if near > 0.0:
+					_batch(list, WOODS.pine(num, false), true, 0.0, near)
+				_more(far, "pine_%d%s" % [num if num == 3 else 0, cell], list)
+			"oak":
+				if near > 0.0:
+					_batch(list, WOODS.oak(num, false), true, 0.0, near)
+				_more(far, "oak_%d%s" % [num if num == 3 else 0, cell], list)
+			"fern": _batch(list, WOODS.fern(), false, 0.0, 62.0)
+			"rock": _batch(list, WOODS.rock(num), Settings.quality >= 1, 0.0, 150.0)
+			"log": _batch(list, WOODS.fallen_log(), Settings.quality >= 1, 0.0, 130.0)
+			"stump": _batch(list, WOODS.stump(), Settings.quality >= 1, 0.0, 80.0)
+	for key: String in far:
+		var kind := key.get_slice("|", 0)
+		var num := int(kind.get_slice("_", kind.get_slice_count("_") - 1))
+		var mesh: Mesh
+		match kind.get_slice("_", 0):
+			"trunk": mesh = WOODS.trunk(kind.get_slice("_", 1), 0, true)
+			"pine": mesh = WOODS.pine(num, true)
+			_: mesh = WOODS.oak(num, true)
+		_batch(far[key], mesh, true, near, 270.0)
+	_lots = {}
+
+
+func _more(d: Dictionary, key: String, list: Array) -> void:
+	if d.has(key):
+		(d[key] as Array).append_array(list)
+	else:
+		d[key] = list.duplicate()
+
+
+func _batch(list: Array, mesh: Mesh, shadows: bool, from: float, to: float) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = list.size()
+	for i in range(list.size()):
+		mm.set_instance_transform(i, list[i][0])
+		mm.set_instance_color(i, list[i][1])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_begin = from
+	mmi.visibility_range_begin_margin = 4.0 if from > 0.0 else 0.0
+	mmi.visibility_range_end = to
+	mmi.visibility_range_end_margin = 4.0
+	add_child(mmi)
+	return mmi
 
 
 func _pick(weights: Array) -> int:
@@ -1794,8 +1866,7 @@ func _add_bush(p: Vector2, r: float) -> Array:
 func char_bush(i: int) -> void:
 	var b: Dictionary = bush_cells[i]
 	(b["entry"] as Array)[1] = 0.0
-	var mmi: MultiMeshInstance3D = bush_mmis.get(b["chunk"])
-	if mmi:
+	for mmi: MultiMeshInstance3D in bush_mmis.get(b["chunk"], []):
 		for idx in b["idx"]:
 			mmi.multimesh.set_instance_color(int(idx), Color(0.035, 0.03, 0.028))
 

@@ -4,7 +4,9 @@ extends Node3D
 ## dropped behind you, the same on every computer (each cell is seeded from where it is). Only looks:
 ## nothing in the game touches it. It keeps clear of roads, the railway, town, buildings, camps, signal
 ## fires and anything you can search or pick up. Low quality has none.
+## The same cells also get what lies on a forest floor: dead twigs, stones, seedlings, small ferns.
 
+const WOODS := preload("res://scripts/game/woods.gd")
 const CELL := 8.0
 const RADIUS := 30.0
 const DROP := RADIUS + 12.0     # cells are dropped only well past where they're built (no flicker at the edge)
@@ -40,8 +42,9 @@ void vertex() {
 	VERTEX.z += cos(TIME * 1.7 + ph) * 0.045 * k * gust;
 }
 void fragment() {
-	ALBEDO = COLOR.rgb * mix(0.35, 1.05, UV.y);   // dark at the roots, where blades shade each other
+	ALBEDO = COLOR.rgb * mix(0.28, 0.95, UV.y) * (0.8 + 0.4 * UV.x);   // dark at the roots, where blades shade each other
 	ROUGHNESS = 0.92;
+	SPECULAR = 0.2;
 	BACKLIGHT = COLOR.rgb * 0.1;
 	NORMAL = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;   // lit like the ground, from either side
 }
@@ -49,21 +52,27 @@ void fragment() {
 	_mat.shader = sh
 
 
-## Seven thin blades from a little patch, each leaning its own way, lighter at the tip (UV.y 0 -> 1).
+## Thin blades from a little patch, each bending over its own way, lighter at the tip (UV.y 0 -> 1; UV.x: its shade).
 func _tuft_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
-	for i in range(7):
+	for i in range(13):
 		var a := rng.randf() * TAU
-		var base := Vector3(cos(a), 0.0, sin(a)) * rng.randf_range(0.0, 0.12)
-		var h := rng.randf_range(0.18, 0.4)
-		var lean := Vector3(cos(a + 0.6), 0.0, sin(a + 0.6)) * rng.randf_range(0.04, 0.14)
-		var side := Vector3(-sin(a), 0.0, cos(a)) * rng.randf_range(0.018, 0.03)
-		for v: Array in [[base - side, 0.0], [base + side, 0.0], [base + lean + Vector3(0, h, 0), 1.0]]:
+		var base := Vector3(cos(a), 0.0, sin(a)) * rng.randf_range(0.0, 0.17)
+		var h := rng.randf_range(0.12, 0.4)
+		var out := a + rng.randf_range(-0.9, 0.9)
+		var lean := Vector3(cos(out), 0.0, sin(out)) * h * rng.randf_range(0.25, 0.85)
+		var turn := rng.randf() * TAU
+		var side := Vector3(cos(turn), 0.0, sin(turn)) * rng.randf_range(0.005, 0.0085)
+		var mid := base + lean * 0.38 + Vector3(0, h * 0.68, 0)
+		var tip := base + lean + Vector3(0, h * rng.randf_range(0.8, 1.0), 0)
+		var c := rng.randf()
+		for v: Array in [[base - side, 0.0], [base + side, 0.0], [mid + side * 0.8, 0.65], [base - side, 0.0], [mid + side * 0.8, 0.65],
+				[mid - side * 0.8, 0.65], [mid - side * 0.8, 0.65], [mid + side * 0.8, 0.65], [tip, 1.0]]:
 			st.set_normal(Vector3.UP)
-			st.set_uv(Vector2(0.5, float(v[1])))
+			st.set_uv(Vector2(c, float(v[1])))
 			st.add_vertex(v[0])
 	return st.commit()
 
@@ -174,8 +183,62 @@ func _step(n: int) -> void:
 		for xf in _job["xf"]:
 			at.append((xf as Transform3D).origin)
 		points[k] = at
-		cells[k] = _finish(_job["xf"], _job["cols"])
+		var tufts := _finish(_job["xf"], _job["cols"])
+		cells[k] = _floor(k, t, tufts)
 		_job = {}
+
+
+## The twigs, stones and small plants of a cell (from their own random numbers, so the tufts stay put). They
+## hang from the cell's grass, and go with it.
+func _floor(k: Vector2i, t: Terrain, tufts: MultiMeshInstance3D) -> MultiMeshInstance3D:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash(k) + 99
+	var kinds := {}      # kind -> [transforms, colours]
+	var want := 9 if per_cell > 100 else 5
+	var pick := absi(hash(k))
+	for i in range(want * 2):
+		var x := (k.x + dice.randf()) * CELL
+		var z := (k.y + dice.randf()) * CELL
+		var yaw := dice.randf() * TAU
+		var s := dice.randf_range(0.7, 1.35)
+		var tint := dice.randf()
+		if not _grows(x, z, t):
+			continue
+		# one sort of twig and one sort of plant to a cell (fewer things to draw), and stones everywhere
+		var kind := "twig%d" % (pick % 2)
+		var col := Color(0.2, 0.15, 0.11).lerp(Color(0.3, 0.26, 0.21), tint)
+		if i % 9 < 4:
+			kind = "plant%d" % ((pick / 2) % 3)
+			col = [Color(0.12, 0.17, 0.05), Color(0.1, 0.15, 0.07), Color(0.3, 0.23, 0.14)][(pick / 2) % 3].lerp(Color(0.24, 0.2, 0.08), tint * 0.5)
+		elif i % 9 < 6:
+			kind = "stone"
+			col = Color(0.2, 0.19, 0.17).lerp(Color(0.32, 0.3, 0.27), tint)
+			s *= dice.randf_range(0.05, 0.17)
+		if not kinds.has(kind):
+			kinds[kind] = [[], []]
+		var up := t.normal_at(x, z) if not kind.begins_with("plant") else Vector3.UP
+		var b := Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, yaw)
+		b = b.scaled_local(Vector3(s, s * (0.6 if kind == "stone" else 1.0), s))
+		(kinds[kind][0] as Array).append(Transform3D(b, Vector3(x, t.sample(x, z) - 0.01, z)))
+		(kinds[kind][1] as Array).append(col)
+	if kinds.is_empty():
+		return tufts
+	var root := tufts
+	if root == null:      # a cell with twigs but no grass
+		root = MultiMeshInstance3D.new()
+		add_child(root)
+	for kind: String in kinds:
+		var mesh: Mesh
+		if kind == "stone":
+			mesh = WOODS.rock(0, true)
+		elif kind.begins_with("twig"):
+			mesh = WOODS.debris(int(kind.right(1)))
+		else:
+			mesh = WOODS.plant(int(kind.right(1)))
+		var mmi := _batch(mesh, kinds[kind][0], kinds[kind][1])
+		mmi.visibility_range_end = 30.0
+		root.add_child(mmi)
+	return root
 
 
 ## Where grass can grow (with the cell's context from _start): dry, not steep, not on a road, the railway
@@ -213,17 +276,22 @@ func grows_at(x: float, z: float) -> bool:
 func _finish(xf: Array, cols: Array) -> MultiMeshInstance3D:
 	if xf.is_empty():
 		return null
+	var mmi := _batch(_mesh, xf, cols)
+	mmi.material_override = _mat
+	add_child(mmi)
+	return mmi
+
+
+func _batch(mesh: Mesh, xf: Array, cols: Array) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
-	mm.mesh = _mesh
+	mm.mesh = mesh
 	mm.instance_count = xf.size()
 	for i in range(xf.size()):
 		mm.set_instance_transform(i, xf[i])
 		mm.set_instance_color(i, cols[i])
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
-	mmi.material_override = _mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mmi)
 	return mmi
