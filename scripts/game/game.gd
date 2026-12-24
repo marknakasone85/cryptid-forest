@@ -3212,6 +3212,10 @@ func _warm_bodies() -> void:
 			var r := Models.creature(str(k), v)
 			(r["root"] as Node).free()
 	print("Built creature bodies in %d ms" % (Time.get_ticks_msec() - t0))
+	t0 = Time.get_ticks_msec()
+	for w in GameData.weapon_order():   # and every weapon, so picking one up or switching doesn't hitch
+		(Models.weapon_view(str(w))["root"] as Node).free()
+	print("Built weapons in %d ms" % (Time.get_ticks_msec() - t0))
 
 
 # ------------------------------------------------------------ test helpers (command-line flags)
@@ -3315,6 +3319,12 @@ func _debug_spawns() -> void:
 		local_player.equip_weapon(Settings.arg("weapon"))
 	if Settings.has_arg("no-hud"):   # screenshots: the picture only, no words on screen
 		hud.visible = false
+	for act: Array in [["fire-at", "fire"], ["reload-at", "reload"], ["aim-at", "aim_toggle"]]:   # screenshots: press these S seconds in
+		if Settings.has_arg(act[0]):
+			get_tree().create_timer(float(Settings.arg(act[0])), true).timeout.connect(func() -> void:
+				Input.action_press(act[1])
+				await get_tree().create_timer(0.1).timeout
+				Input.action_release(act[1]))
 	if Settings.has_arg("lit") and world.deep:   # screenshots: every lamp underground already on
 		for g in world.deep._lights.keys():
 			world.deep._light_group(str(g), false)

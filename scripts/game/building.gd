@@ -249,7 +249,7 @@ func _street_sign(lines: Array, col: Color) -> void:
 
 ## One of the game's own gun models, without the hands, for display.
 func _show_gun(id: String, b: Basis) -> Node3D:
-	var g: Node3D = Models.weapon_view(id)["root"]
+	var g: Node3D = Models.weapon_view(id, false)["root"]
 	for c in g.get_children():
 		if c.has_meta("hand"):
 			c.free()

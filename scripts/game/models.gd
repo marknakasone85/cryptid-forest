@@ -302,109 +302,20 @@ static func animate_creature(rig: Dictionary, phase: float, speed: float, t: flo
 const GEAR_MODELS := preload("res://scripts/game/gear_models.gd")
 
 
-## Returns {root, muzzle (Node3D), sight_y, hands}
-static func weapon_view(id: String) -> Dictionary:
+const GUNS := preload("res://scripts/game/gun_models.gd")
+
+
+## Returns {root, muzzle (Node3D), sight_y, eject}: the weapon as you hold it. `hands` false: for icons and shop
+## displays. `arms` false: a friend's copy, held by their own arms.
+static func weapon_view(id: String, hands: bool = true, arms: bool = true) -> Dictionary:
+	if GUNS.has(id):
+		return GUNS.view(id, hands, arms)
 	var root := Node3D.new()
-	var metal := Mats.solid(Color(0.09, 0.09, 0.1), 0.35, 0.85)
-	var blued := Mats.solid(Color(0.06, 0.07, 0.09), 0.25, 0.9)
-	var walnut := Mats.solid(Color(0.32, 0.17, 0.08), 0.55)
-	var skin := Mats.solid(Color(0.74, 0.56, 0.44), 0.7)
-	var glove := Mats.solid(Color(0.2, 0.16, 0.12), 0.9)
 	var muzzle := Node3D.new()
 	root.add_child(muzzle)
-	var sight_y := 0.06
-	if GEAR_MODELS.has(id):   # Cryptid Forest 2's pick, lever-action, crossbow and searchlight (gear_models.gd)
-		return GEAR_MODELS.weapon_view(id, root, muzzle)
-	match id:
-		"revolver":
-			Mats.box(root, Vector3(0.032, 0.11, 0.05), Vector3(0, -0.06, 0.04), walnut, Vector3(-0.3, 0, 0))
-			Mats.box(root, Vector3(0.03, 0.05, 0.11), Vector3(0, 0.0, -0.03), blued)
-			Mats.cyl(root, 0.022, 0.022, 0.05, Vector3(0, 0.005, -0.045), blued, Vector3(PI * 0.5, 0, 0), 8)
-			Mats.cyl(root, 0.009, 0.009, 0.16, Vector3(0, 0.015, -0.16), blued, Vector3(PI * 0.5, 0, 0), 8)
-			Mats.box(root, Vector3(0.006, 0.012, 0.01), Vector3(0, 0.032, -0.235), blued)
-			Mats.box(root, Vector3(0.006, 0.02, 0.025), Vector3(0, -0.035, -0.01), blued)
-			Mats.ball(root, 0.05, Vector3(0, -0.07, 0.06), glove, Vector3(0.9, 1.2, 1.1))
-			muzzle.position = Vector3(0, 0.015, -0.25)
-			sight_y = 0.035
-		"derringer":
-			# Grandpa Pruitt's little over-and-under: two short silver barrels, a pearl grip
-			var silver := Mats.solid(Color(0.82, 0.83, 0.86), 0.22, 1.0)
-			var pearl := Mats.solid(Color(0.88, 0.85, 0.78), 0.3)
-			Mats.box(root, Vector3(0.026, 0.085, 0.045), Vector3(0, -0.05, 0.035), pearl, Vector3(-0.35, 0, 0))
-			Mats.box(root, Vector3(0.024, 0.045, 0.06), Vector3(0, -0.002, -0.0), silver)
-			for by: float in [0.008, -0.012]:
-				Mats.cyl(root, 0.009, 0.009, 0.1, Vector3(0, by, -0.08), silver, Vector3(PI * 0.5, 0, 0), 8)
-			Mats.box(root, Vector3(0.005, 0.008, 0.008), Vector3(0, 0.02, -0.12), silver)
-			Mats.ball(root, 0.048, Vector3(0, -0.065, 0.055), glove, Vector3(0.9, 1.2, 1.1))
-			muzzle.position = Vector3(0, 0.008, -0.135)
-			sight_y = 0.022
-		"shotgun":
-			Mats.cyl(root, 0.012, 0.012, 0.7, Vector3(0, 0.02, -0.4), blued, Vector3(PI * 0.5, 0, 0), 8)
-			Mats.cyl(root, 0.011, 0.011, 0.55, Vector3(0, -0.008, -0.33), metal, Vector3(PI * 0.5, 0, 0), 8)
-			Mats.box(root, Vector3(0.045, 0.06, 0.2), Vector3(0, 0.005, -0.0), blued)
-			Mats.box(root, Vector3(0.05, 0.045, 0.16), Vector3(0, -0.012, -0.3), walnut)
-			Mats.box(root, Vector3(0.04, 0.075, 0.3), Vector3(0, -0.035, 0.22), walnut, Vector3(0.12, 0, 0))
-			Mats.ball(root, 0.004, Vector3(0, 0.036, -0.74), Mats.glow(Color(1, 0.9, 0.7), 1.0))
-			Mats.ball(root, 0.05, Vector3(0, -0.05, -0.3), glove, Vector3(1.0, 0.9, 1.6))
-			Mats.ball(root, 0.05, Vector3(0, -0.06, 0.08), glove, Vector3(0.9, 1.1, 1.1))
-			muzzle.position = Vector3(0, 0.02, -0.76)
-			sight_y = 0.036
-		"rifle":
-			Mats.cyl(root, 0.009, 0.011, 0.62, Vector3(0, 0.02, -0.42), blued, Vector3(PI * 0.5, 0, 0), 8)
-			Mats.box(root, Vector3(0.035, 0.045, 0.22), Vector3(0, 0.012, -0.02), blued)
-			Mats.cyl(root, 0.018, 0.018, 0.3, Vector3(0, 0.075, -0.04), metal, Vector3(PI * 0.5, 0, 0), 10)
-			Mats.cyl(root, 0.024, 0.02, 0.06, Vector3(0, 0.075, -0.2), metal, Vector3(PI * 0.5, 0, 0), 10)
-			Mats.cyl(root, 0.022, 0.018, 0.05, Vector3(0, 0.075, 0.12), metal, Vector3(PI * 0.5, 0, 0), 10)
-			Mats.ball(root, 0.012, Vector3(0.035, 0.02, 0.05), metal)
-			Mats.box(root, Vector3(0.045, 0.06, 0.45), Vector3(0, -0.015, -0.25), walnut)
-			Mats.box(root, Vector3(0.04, 0.085, 0.32), Vector3(0, -0.04, 0.24), walnut, Vector3(0.1, 0, 0))
-			Mats.ball(root, 0.05, Vector3(0, -0.05, -0.32), glove, Vector3(1.0, 0.9, 1.5))
-			Mats.ball(root, 0.05, Vector3(0, -0.06, 0.1), glove, Vector3(0.9, 1.1, 1.1))
-			muzzle.position = Vector3(0, 0.02, -0.74)
-			sight_y = 0.075
-		"bow":
-			Mats.box(root, Vector3(0.03, 0.2, 0.04), Vector3(0, 0, 0), walnut)
-			for sy: float in [-1.0, 1.0]:
-				for k in range(4):
-					var y := sy * (0.11 + k * 0.08)
-					Mats.box(root, Vector3(0.02, 0.085, 0.022), Vector3(0, y, -0.012 * k * k - 0.0), walnut, Vector3(sy * -0.18 * k, 0, 0))
-			var s := Mats.box(root, Vector3(0.003, 0.72, 0.003), Vector3(0, 0, 0.09), Mats.solid(Color(0.85, 0.85, 0.8)))
-			s.name = "String"
-			var arrow := Node3D.new()
-			arrow.name = "Arrow"
-			root.add_child(arrow)
-			Mats.cyl(arrow, 0.004, 0.004, 0.75, Vector3(0, 0, -0.25), walnut, Vector3(PI * 0.5, 0, 0), 5)
-			Mats.cyl(arrow, 0.0, 0.01, 0.04, Vector3(0, 0, -0.64), metal, Vector3(-PI * 0.5, 0, 0), 5)
-			Mats.ball(root, 0.05, Vector3(0, -0.02, 0.01), glove, Vector3(1.0, 1.5, 1.0))
-			muzzle.position = Vector3(0, 0, -0.6)
-			sight_y = 0.0
-		"knife":
-			Mats.box(root, Vector3(0.025, 0.03, 0.11), Vector3(0, 0, 0.03), walnut)
-			Mats.box(root, Vector3(0.05, 0.012, 0.012), Vector3(0, 0, -0.03), metal)
-			Mats.box(root, Vector3(0.004, 0.03, 0.15), Vector3(0, 0.003, -0.11), Mats.solid(Color(0.7, 0.72, 0.75), 0.15, 1.0))
-			Mats.ball(root, 0.032, Vector3(0, -0.012, 0.035), glove, Vector3(0.9, 1.1, 1.5))
-		"hatchet":
-			Mats.cyl(root, 0.015, 0.018, 0.4, Vector3(0, 0.1, 0), walnut, Vector3(0, 0, 0), 6)
-			Mats.box(root, Vector3(0.015, 0.08, 0.13), Vector3(0, 0.28, -0.05), Mats.solid(Color(0.45, 0.45, 0.47), 0.35, 0.9))
-			Mats.ball(root, 0.035, Vector3(0, -0.05, 0), glove, Vector3(1.0, 1.2, 1.0))
-		"spear":
-			Mats.cyl(root, 0.016, 0.016, 1.5, Vector3(0, 0, -0.35), walnut, Vector3(PI * 0.5, 0, 0), 6)
-			Mats.cyl(root, 0.0, 0.03, 0.18, Vector3(0, 0, -1.18), Mats.solid(Color(0.4, 0.4, 0.42), 0.4, 0.9), Vector3(-PI * 0.5, 0, 0), 4)
-			Mats.ball(root, 0.05, Vector3(0, -0.02, 0.1), glove)
-			Mats.ball(root, 0.05, Vector3(0, -0.02, -0.25), glove)
-		"torch":
-			Mats.cyl(root, 0.02, 0.025, 0.45, Vector3(0, 0.1, 0), walnut, Vector3.ZERO, 6)
-			Mats.cyl(root, 0.035, 0.03, 0.1, Vector3(0, 0.32, 0), Mats.solid(Color(0.25, 0.2, 0.15)), Vector3.ZERO, 6)
-			var f := Mats.fire(root, 0.45, true)
-			f.position = Vector3(0, 0.4, 0)
-			root.set_meta("fire", f)
-			Mats.ball(root, 0.05, Vector3(0, -0.06, 0), glove, Vector3(1.0, 1.2, 1.0))
-		_:
-			pass
-	for c in root.get_children():
-		if c is MeshInstance3D and ((c as MeshInstance3D).material_override == glove or (c as MeshInstance3D).material_override == skin):
-			c.set_meta("hand", true)   # the weapon bar icons leave the hands out
-	return {"root": root, "muzzle": muzzle, "sight_y": sight_y}
+	if GEAR_MODELS.has(id):   # Cryptid Forest 2's searchlight (gear_models.gd)
+		return GEAR_MODELS.weapon_view(id, root, muzzle, hands, arms)
+	return {"root": root, "muzzle": muzzle, "sight_y": 0.06}
 
 
 # ---------------------------------------------------------------- props

@@ -8,6 +8,9 @@ const CROUCH_EYE := 1.0
 const DOWNED_EYE := 0.45
 const GRAVITY := 20.0
 const BODY_LAYER := 2
+const VIEW_LAYER := 1 << 9   # the weapon in your hands: your flashlight skips it (it would burn white this close)
+const GUNS := preload("res://scripts/game/gun_models.gd")
+const GUN_FX := preload("res://scripts/game/gun_fx.gd")
 const SYNC_RATE := 0.05
 const FLAG_LIGHT := 1
 const FLAG_CROUCH := 2
@@ -108,6 +111,14 @@ var draw_t := 0.0
 var swing_t := 1.0
 var recoil_vis := 0.0
 var recoil_return := 0.0
+var cycle_len := 0.6      # how long this pump, bolt or lever stroke takes (cycle_t counts down from it)
+var since_shot := 9.0     # seconds since the last shot
+var shots_fired := 0      # turns the revolver's cylinder
+var _ejected := true      # this stroke's empty case is out
+var _kick := Vector3.ZERO       # the gun's own recoil: back, up, twist (a spring)
+var _kick_v := Vector3.ZERO
+var _view_fill: OmniLight3D     # the flashlight's spill on your hands
+var _idle_t := 0.0
 var look_delta := Vector2.ZERO
 var sway := Vector2.ZERO
 var bob_t := 0.0
@@ -187,7 +198,16 @@ func _ready() -> void:
 		camera.add_child(vm_root)
 		flashlight.shadow_enabled = Settings.quality >= 1
 		flashlight.position = Vector3(0.18, -0.15, -0.1)
+		flashlight.light_cull_mask = 0xFFFFF & ~VIEW_LAYER
 		camera.add_child(flashlight)
+		_view_fill = OmniLight3D.new()
+		_view_fill.light_cull_mask = VIEW_LAYER
+		_view_fill.light_color = Color(1.0, 0.93, 0.82)
+		_view_fill.omni_range = 1.6
+		_view_fill.omni_attenuation = 0.8
+		_view_fill.position = Vector3(-0.25, 0.3, -0.15)
+		_view_fill.light_volumetric_fog_energy = 0.0
+		camera.add_child(_view_fill)
 		refresh_light()
 		if Settings.has_arg("flashlight"):   # screenshots: start with the light on
 			flashlight_on = true
@@ -344,6 +364,13 @@ func _set_weapon(id: String) -> void:
 	vm = Models.weapon_view(id)
 	vm_root.add_child(vm["root"])
 	_no_shadows(vm["root"])
+	_set_layers(vm["root"], VIEW_LAYER)
+	# it comes up into view from your side
+	vm_root.position = view_pos(id, false, 0.0) + Vector3(0.04, -0.3, 0.06)
+	vm_root.rotation = view_rot(id, false) + Vector3(-0.7, 0.35, 0.0)
+	_kick = Vector3.ZERO
+	_kick_v = Vector3.ZERO
+	_ejected = true
 	_update_ammo()
 	torch_burn = Profile.torch_burn
 	Sfx.play("click", -12.0, 0.8)
@@ -896,6 +923,7 @@ func _reload_step(w: Dictionary) -> void:
 			reloading = false
 			Sfx.play(str(w.get("cycle_snd", "pump")), -3.0)
 			cycle_t = 0.3
+			cycle_len = 0.3
 	else:
 		var take := mini(size - mag, Profile.count(ammo))
 		if take > 0:
@@ -928,6 +956,10 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 	elif weapon_id == "lever":   # (Cryptid Forest 2) the lever works the next round in quicker than a bolt
 		cycle_t = LEVER_CYCLE
 		get_tree().create_timer(0.18).timeout.connect(func() -> void: Sfx.play("lever", -4.0))
+	cycle_len = maxf(cycle_t, 0.01)
+	_ejected = cycle_t <= 0.0
+	since_shot = 0.0
+	shots_fired += 1
 	var marks := Profile.skill_rank("marksman")
 	var easy := game.diff_id == "easy"
 	var spread := float(w["ads_spread"] if ads else w["hip_spread"])
@@ -987,7 +1019,7 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 					var inv := c.global_transform.affine_inverse()
 					(rays[c.cid] as Array).append([inv * origin, inv.basis * dir])
 			elif i < 3:
-				Mats.spark(game, end, Color(1.0, 0.8, 0.5), 5)
+				GUN_FX.impact(game, end, hit["normal"])
 		ends.append(end)
 	if bool(w.get("bolt", false)) and not ends.is_empty():
 		_bolt_lands(origin, ends[0])   # (Cryptid Forest 2's glow bolts stick and glow; before the hit, while it still stands)
@@ -1004,11 +1036,13 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 	yaw += rng.randf_range(-0.35, 0.35) * kick * (0.3 if scoped else 1.0)
 	recoil_return += kick * (1.0 if scoped else 0.55)   # the scope settles back on the target
 	recoil_vis = 1.0
+	var hard := float(w["recoil"]) * (0.7 if ads else 1.0)
+	_kick_v += Vector3(hard * 26.0, hard * 46.0 * rng.randf_range(0.85, 1.15), hard * rng.randf_range(-22.0, 26.0))
 	shake = minf(1.0, shake + kick * 1.5)
 	var muzzle: Vector3 = (vm["muzzle"] as Node3D).global_position
 	if kind == "gun" and not bool(w.get("bolt", false)):
 		Sfx.play("gun_" + weapon_id, -1.0, rng.randf_range(0.96, 1.04))
-		_muzzle_flash(muzzle)
+		GUN_FX.shot(game, weapon_id, muzzle, -b.z, vm["muzzle"])
 	else:
 		Sfx.play("crossbow" if bool(w.get("bolt", false)) else "bow", -2.0)
 	for i in range(mini(ends.size(), 3)):
@@ -1065,16 +1099,6 @@ func _assist(origin: Vector3, fwd: Vector3, range_m: float, deg: float, heads: b
 			best_ang = ang
 			best = to / d
 	return best
-
-
-func _muzzle_flash(at: Vector3) -> void:
-	var l := OmniLight3D.new()
-	l.light_color = Color(1.0, 0.75, 0.4)
-	l.light_energy = 7.0
-	l.omni_range = 9.0
-	game.add_child(l)
-	l.global_position = at
-	get_tree().create_timer(0.05).timeout.connect(l.queue_free)
 
 
 func _melee(w: Dictionary) -> void:
@@ -1735,7 +1759,8 @@ func _shot_fx(muzzle: Vector3, ends: Array, wid: String) -> void:
 		Sfx.play_at(wid, muzzle, -2.0, 1.0, 30.0)
 	else:
 		Sfx.play_at("gun_" + wid, muzzle, 2.0, rng.randf_range(0.96, 1.04), 300.0)
-		_muzzle_flash(muzzle)
+		var aim: Vector3 = ((ends[0] as Vector3) - muzzle) if not ends.is_empty() else -global_basis.z
+		GUN_FX.shot(game, wid, muzzle, aim.normalized() if aim.length() > 0.05 else -global_basis.z)
 	for e in ends:
 		Mats.tracer(game, muzzle, e)
 
@@ -1752,7 +1777,7 @@ func _set_held(wid: String) -> void:
 		held = null
 	if wid == "":
 		return
-	var v := Models.weapon_view(wid)
+	var v := Models.weapon_view(wid, true, false)
 	held = v["root"]
 	body_root.add_child(held)
 	held.position = Vector3(0.22, 1.28, -0.32)
@@ -1874,53 +1899,116 @@ func _local_view(delta: float) -> void:
 	_viewmodel(delta, w, hspeed)
 
 
+## Where the weapon sits in front of you, and how it's turned (gun_test.gd uses these too).
+static func view_pos(id: String, aim: bool, sight_y: float) -> Vector3:
+	var kind := str((GameData.WEAPONS.get(id, {}) as Dictionary).get("kind", "melee"))
+	if aim:
+		return Vector3(0.0, -sight_y, -0.2 if id == "rifle" else (-0.42 if id in ["revolver", "derringer"] else (-0.52 if id == "bow" else -0.3)))
+	match kind:
+		"gun": return Vector3(0.13, -0.125, -0.37) if id in ["revolver", "derringer"] else Vector3(0.15, -0.155, -0.34)
+		"bow": return Vector3(0.05, -0.08, -0.5)
+		"torch": return Vector3(0.27, -0.26, -0.55)
+		"lamp": return Vector3(0.2, -0.22, -0.44)
+	return Vector3(0.2, -0.2, -0.4) if id in ["knife", "spear"] else Vector3(0.24, -0.2, -0.52)
+
+
+static func view_rot(id: String, aim: bool) -> Vector3:
+	if aim:
+		return Vector3.ZERO
+	match id:
+		"bow": return Vector3(0.0, 0.07, -0.32)
+		"knife": return Vector3(0.18, 0.32, -0.25)
+		"hatchet", "pick": return Vector3(-0.42, 0.28, 0.1)
+		"torch": return Vector3(-0.1, 0.0, 0.1)
+		"spear": return Vector3(0.04, 0.1, 0.0)
+		"revolver", "derringer", "shotgun", "rifle", "lever", "crossbow": return Vector3(0.015, 0.05, 0.0)
+	return Vector3.ZERO
+
+
 func _viewmodel(delta: float, w: Dictionary, hspeed: float) -> void:
 	if vm.is_empty():
 		return
 	var kind := str(w.get("kind", "melee"))
-	var pos := Vector3(0.24, -0.26, -0.42)
-	var rot := Vector3.ZERO
-	match kind:
-		"gun": pos = Vector3(0.16, -0.17, -0.36)
-		"bow":
-			pos = Vector3(-0.02, -0.1, -0.42)
-			rot = Vector3(0, 0, -0.25)
-		"torch": pos = Vector3(0.27, -0.33, -0.5)
-		"lamp": pos = Vector3(0.2, -0.2, -0.44)
-	if ads:
-		var z := -0.2 if weapon_id == "rifle" else -0.3
-		pos = Vector3(0.0, -float(vm["sight_y"]), z)
-		rot = Vector3.ZERO
+	var pos := view_pos(weapon_id, ads, float(vm["sight_y"]))
+	var rot := view_rot(weapon_id, ads)
 	if sprinting:
 		pos += Vector3(-0.05, -0.06, 0.06)
 		rot += Vector3(-0.4, 0.6, 0.2)
-	if reloading:
+	if reloading and not GUNS.has(weapon_id):
 		pos += Vector3(0.0, -0.12, 0.05)
 		rot += Vector3(-0.6, 0.2, 0.3)
 	if downed:
 		pos += Vector3(0.0, -0.4, 0.0)
-	if kind == "bow" and vm["root"].has_node("Arrow"):
-		var k := clampf(draw_t / float(w.get("draw_time", 1.0)), 0.0, 1.0)
-		(vm["root"].get_node("Arrow") as Node3D).position.z = k * 0.25
-		(vm["root"].get_node("Arrow") as Node3D).visible = Profile.count("arrows") > 0
-		(vm["root"].get_node("String") as Node3D).position.z = 0.09 + k * 0.25
 	if swing_t < 1.0:
 		swing_t += delta / 0.3
 		var s := sin(clampf(swing_t, 0.0, 1.0) * PI)
-		rot += Vector3(-1.1 * s, 0.7 * s, -0.5 * s)
-		pos += Vector3(-0.16 * s, 0.06 * s, -0.14 * s)
+		if weapon_id in ["knife", "spear"]:   # a thrust
+			rot += Vector3(-0.15 * s, 0.25 * s, -0.4 * s)
+			pos += Vector3(-0.13 * s, 0.05 * s, -0.3 * s)
+		else:   # up over the shoulder, then down hard
+			var up := sin(clampf(swing_t / 0.35, 0.0, 1.0) * PI) if swing_t < 0.35 else 0.0
+			rot += Vector3(0.5 * up - 1.35 * s, 0.7 * s, -0.5 * s)
+			pos += Vector3(-0.18 * s, 0.1 * up + 0.04 * s, -0.16 * s)
 	recoil_vis = lerpf(recoil_vis, 0.0, 1.0 - exp(-11.0 * delta))
-	pos.z += recoil_vis * 0.07
-	rot.x += recoil_vis * 0.22
+	since_shot += delta
+	# the gun's own kick: a stiff spring, so it jumps back and up, twists and settles
+	var left := minf(delta, 0.1)
+	while left > 0.0:
+		var h := minf(left, 0.008)
+		_kick_v += (-_kick * 260.0 - _kick_v * 21.0) * h
+		_kick += _kick_v * h
+		left -= h
 	sway = sway.lerp(look_delta * -0.0007, 1.0 - exp(-10.0 * delta))
 	look_delta = Vector2.ZERO
 	var bob := 0.0 if ads else clampf(hspeed / 6.0, 0.0, 1.0)
 	pos += Vector3(sway.x + cos(bob_t) * 0.012 * bob, -sway.y + absf(sin(bob_t)) * 0.012 * bob, 0.0)
+	rot += Vector3(-sway.y * 1.6, sway.x * 1.6, sway.x * 2.2 + cos(bob_t) * 0.02 * bob)   # it lags behind when you turn
+	# breathing
+	_idle_t += delta
+	var still := 0.15 if ads else 1.0
+	pos.y += sin(_idle_t * 1.5) * 0.0022 * still
+	rot.x += sin(_idle_t * 1.5 + 0.7) * 0.004 * still
+	rot.z += sin(_idle_t * 0.8) * 0.005 * still
 	vm_root.position = vm_root.position.lerp(pos, 1.0 - exp(-16.0 * delta))
 	vm_root.rotation = vm_root.rotation.lerp(rot, 1.0 - exp(-14.0 * delta))
 	vm_root.visible = not scoped
+	var root: Node3D = vm["root"]
+	var lean := [Vector3.ZERO, Vector3.ZERO]
+	if GUNS.has(weapon_id):
+		var cyc := clampf(1.0 - cycle_t / cycle_len, 0.0, 1.0) if cycle_t > 0.0 else -1.0
+		var rl := maxf(float(w.get("reload", 1.0)), 0.01)
+		var rel := clampf(1.0 - reload_t / rl, 0.0, 1.0) if reloading else -1.0
+		lean = GUNS.animate(weapon_id, vm, {"cyc": cyc, "rel": rel, "since": since_shot, "shots": shots_fired, "mag": mag,
+			"draw": clampf(draw_t / float(w.get("draw_time", 1.0)), 0.0, 1.0)})
+		_empties(cyc, rel)
+	root.position = lean[0] + Vector3(_kick.z * 0.02, _kick.y * 0.02, _kick.x * 0.55)
+	root.rotation = lean[1] + Vector3(_kick.y, _kick.z * 0.35, _kick.z)
+	if _view_fill:
+		var lit := 0.55 if flashlight.visible else (0.4 if searchlight and searchlight.visible else 0.0)
+		_view_fill.light_energy = lerpf(_view_fill.light_energy, 0.06 + lit * _light_energy() / 4.5, 1.0 - exp(-12.0 * delta))
 	if weapon_id == "torch" and vm["root"].has_meta("fire"):
 		Mats.flicker(vm["root"].get_meta("fire"), Time.get_ticks_msec() * 0.001, clampf(torch_burn / 30.0, 0.4, 1.0))
+
+
+## Throws out the empty case when the pump, bolt or lever is all the way back, and the revolver's six (the
+## derringer's two) when you tip them out.
+func _empties(cyc: float, rel: float) -> void:
+	if reloading and weapon_id in ["revolver", "derringer"]:
+		if rel < 0.2:
+			_ejected = false
+		elif rel >= 0.3 and not _ejected:
+			_ejected = true
+			_eject(6 if weapon_id == "revolver" else 2)
+	elif cyc >= 0.52 and not _ejected:
+		_ejected = true
+		_eject(1)
+
+
+func _eject(n: int) -> void:
+	if not game:
+		return
+	var b := camera.global_basis
+	GUN_FX.eject(game, weapon_id, (vm["root"] as Node3D).to_global(vm.get("eject", Vector3.ZERO)), b.x, b.y, Vector3(velocity.x, 0, velocity.z), n)
 
 
 ## The witch laughed: the flashlight flickers and nearly dies for `secs`.
@@ -2120,11 +2208,6 @@ func _gear_tick(delta: float) -> void:
 	var root: Node3D = vm["root"]
 	if root.has_meta("lens"):
 		(root.get_meta("lens") as StandardMaterial3D).emission_energy_multiplier = 6.0 if searchlight_on() else 0.4
-	if weapon_id == "crossbow" and root.has_node("Bolt"):
-		(root.get_node("Bolt") as Node3D).visible = mag > 0 and not reloading
-	if weapon_id == "lever" and root.has_node("Lever"):
-		var k := clampf(cycle_t / LEVER_CYCLE, 0.0, 1.0) if cycle_t > 0.0 else 0.0
-		(root.get_node("Lever") as Node3D).rotation.x = sin(k * PI) * 0.9
 
 
 ## A friend's copy: their searchlight's beam and their gas mask.

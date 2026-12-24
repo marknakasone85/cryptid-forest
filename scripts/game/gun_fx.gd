@@ -1,0 +1,218 @@
+extends RefCounted
+## What a gun does when it goes off: a ragged flash, powder smoke that hangs and drifts, a thread of smoke from
+## the barrel, empties that spin out and clink on the ground, and dust and chips where the shot lands.
+
+const G := preload("res://scripts/game/gun_models.gd")
+const MAX_EMPTIES := 14
+static var _cache := {}
+static var _empties: Array = []
+
+
+static func _flash_mat() -> ShaderMaterial:
+	if _cache.has("flash"):
+		return _cache["flash"]
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+instance uniform float seed = 0.0;
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float a = atan(p.y, p.x);
+	float r = length(p);
+	float star = 0.42 + 0.3 * sin(a * 5.0 + seed * 7.0) * sin(a * 3.0 - seed * 4.0) + 0.16 * sin(a * 11.0 + seed * 13.0);
+	float v = smoothstep(star, 0.0, r);
+	float core = smoothstep(0.24, 0.0, r);
+	ALBEDO = (vec3(1.0, 0.42, 0.1) * v + vec3(1.0, 0.85, 0.6) * core * 2.0) * 3.2;
+	ALPHA = clamp(v + core, 0.0, 1.0);
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	_cache["flash"] = m
+	return m
+
+
+static func _smoke_mat() -> StandardMaterial3D:
+	if _cache.has("smoke"):
+		return _cache["smoke"]
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX   # lit, so it doesn't shine in the dark
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = Mats.radial_texture()
+	m.roughness = 1.0
+	m.proximity_fade_enabled = true
+	m.proximity_fade_distance = 0.15
+	_cache["smoke"] = m
+	return m
+
+
+static func _puff(scene: Node3D, at: Vector3, dir: Vector3, n: int, size: float, speed: float, life: float, col: Color) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 0.92
+	p.amount = n
+	p.lifetime = life
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	q.material = _smoke_mat()
+	p.mesh = q
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.direction = dir
+	p.spread = 16.0
+	p.initial_velocity_min = speed * 0.25
+	p.initial_velocity_max = speed
+	p.damping_min = speed * 1.1
+	p.damping_max = speed * 1.6
+	p.gravity = Vector3(0.1, 0.28, 0.0)
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.2
+	if not _cache.has("grow"):
+		var c := Curve.new()
+		c.add_point(Vector2(0, 0.25))
+		c.add_point(Vector2(0.3, 0.75))
+		c.add_point(Vector2(1, 1.0))
+		_cache["grow"] = c
+	p.scale_amount_curve = _cache["grow"]
+	var g := Gradient.new()
+	g.set_color(0, col)
+	g.set_color(1, Color(col.r, col.g, col.b, 0.0))
+	p.color_ramp = g
+	scene.add_child(p)
+	p.global_position = at
+	p.emitting = true
+	p.finished.connect(p.queue_free)
+	return p
+
+
+## The gun `id` went off: `muzzle` is its muzzle node (or null for a friend's), `at`/`dir` where and which way.
+static func shot(scene: Node3D, id: String, at: Vector3, dir: Vector3, muzzle: Node3D = null) -> void:
+	var big: float = {"revolver": 0.85, "derringer": 0.65, "shotgun": 1.35, "rifle": 1.2, "lever": 1.05}.get(id, 1.0)
+	var fl := Node3D.new()
+	(muzzle if muzzle else scene).add_child(fl)
+	fl.global_position = at
+	if absf(dir.y) < 0.99:
+		fl.look_at_from_position(at, at + dir, Vector3.UP)
+	var sd := randf() * 20.0
+	for a: Array in [[Vector3.ZERO, 0.34, Vector3(0, 0, -0.02)], [Vector3(0, PI * 0.5, 0), 0.42, Vector3(0, 0, -0.13)], [Vector3(PI * 0.5, 0, 0), 0.42, Vector3(0, 0, -0.13)]]:
+		var mi := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2.ONE * float(a[1]) * big * randf_range(0.8, 1.15)
+		mi.mesh = q
+		mi.material_override = _flash_mat()
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.rotation = a[0]
+		mi.position = (a[2] as Vector3) * big
+		fl.add_child(mi)
+		mi.set_instance_shader_parameter("seed", sd + float(a[1]))
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.72, 0.38)
+	l.light_energy = 9.0 * big
+	l.omni_range = 13.0
+	l.shadow_enabled = false
+	scene.add_child(l)
+	l.global_position = at + dir * 0.25
+	var tw := l.create_tween()
+	tw.tween_property(l, "light_energy", 0.0, 0.09).set_ease(Tween.EASE_IN)
+	tw.tween_callback(l.queue_free)
+	scene.get_tree().create_timer(0.045).timeout.connect(func() -> void:
+		if is_instance_valid(fl):
+			fl.queue_free())
+	_puff(scene, at + dir * 0.12, dir, int(9 * big), 0.34 * big, 3.4 * big, 1.5, Color(0.62, 0.6, 0.57, 0.2))
+	if muzzle:   # a thread of smoke curling off the hot barrel
+		var w := _puff(scene, at, Vector3.UP, 10, 0.05, 0.22, 1.6, Color(0.7, 0.68, 0.66, 0.16))
+		w.explosiveness = 0.0
+		w.one_shot = true
+		w.spread = 9.0
+
+
+## Dust, chips and a few sparks where a shot hits the world.
+static func impact(scene: Node3D, at: Vector3, normal: Vector3) -> void:
+	_puff(scene, at + normal * 0.04, normal, 6, 0.3, 1.8, 0.9, Color(0.42, 0.36, 0.28, 0.42))
+	var c := CPUParticles3D.new()
+	c.one_shot = true
+	c.explosiveness = 1.0
+	c.amount = 8
+	c.lifetime = 0.7
+	if not _cache.has("chip"):
+		var b := BoxMesh.new()
+		b.size = Vector3(0.018, 0.007, 0.028)
+		b.material = Mats.solid(Color(0.2, 0.145, 0.095), 1.0)
+		_cache["chip"] = b
+	c.mesh = _cache["chip"]
+	c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	c.direction = normal
+	c.spread = 42.0
+	c.initial_velocity_min = 1.4
+	c.initial_velocity_max = 4.5
+	c.angular_velocity_min = -700.0
+	c.angular_velocity_max = 700.0
+	c.particle_flag_rotate_y = true
+	c.scale_amount_min = 0.4
+	c.scale_amount_max = 1.3
+	c.gravity = Vector3(0, -9.0, 0)
+	scene.add_child(c)
+	c.global_position = at
+	c.emitting = true
+	c.finished.connect(c.queue_free)
+	Mats.spark(scene, at, Color(1.0, 0.8, 0.5), 3)
+
+
+## An empty case (or six) thrown out of the gun `id` at `at`; `right` and `up` are the way it flies.
+static func eject(scene: Node3D, id: String, at: Vector3, right: Vector3, up: Vector3, carry: Vector3, n: int = 1) -> void:
+	for i in range(n):
+		var e := Empty.new()
+		if id == "shotgun":
+			G._shotshell(e)
+		else:
+			var d: Array = {"rifle": ["c3006", 0.006, 0.066], "lever": ["c3030", 0.0058, 0.05], "revolver": ["c357", 0.0052, 0.034], "derringer": ["c357", 0.0052, 0.03]}.get(id, ["c357", 0.0052, 0.034])
+			G._cartridge(e, str(d[0]) + "e", d[1], d[2], false)
+		if n > 1:   # tipped out of the cylinder: they just fall
+			e.vel = carry + Vector3(randf_range(-0.25, 0.25), randf_range(-0.6, 0.1), randf_range(-0.25, 0.25))
+		else:
+			e.vel = carry + right * randf_range(1.5, 2.3) + up * randf_range(1.3, 2.0) + right.cross(up) * randf_range(-0.1, 0.5)
+		e.spin = Vector3(randf_range(-9, 9), randf_range(-14, 14), randf_range(-9, 9))
+		scene.add_child(e)
+		e.global_position = at + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * (0.015 if n > 1 else 0.002)
+		e.rotation = Vector3(randf() * TAU, randf() * TAU, 0) if n > 1 else Vector3.ZERO
+		_empties.append(e)
+	_empties = _empties.filter(func(x: Variant) -> bool: return is_instance_valid(x))
+	while _empties.size() > MAX_EMPTIES:
+		(_empties.pop_front() as Node).queue_free()
+
+
+class Empty:
+	extends Node3D
+	## A spent case: flies, bounces twice with a clink, lies there a while.
+	var vel := Vector3.ZERO
+	var spin := Vector3.ZERO
+	var age := 0.0
+	var bounces := 0
+
+	func _physics_process(delta: float) -> void:
+		age += delta
+		if age > 25.0:
+			queue_free()
+			return
+		if bounces >= 3:
+			return
+		vel.y -= 9.8 * delta
+		var to := global_position + vel * delta
+		var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.02, to + Vector3.DOWN * 0.012, GameData.L_WORLD)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit.is_empty():
+			global_position = to
+			rotation += spin * delta
+			if age > 6.0:
+				queue_free()   # it fell out of the world
+			return
+		global_position = (hit["position"] as Vector3) + (hit["normal"] as Vector3) * 0.012
+		bounces += 1
+		vel = vel.bounce(hit["normal"]) * 0.34
+		spin *= 0.5
+		Sfx.play_at("shell", global_position, -15.0 - bounces * 4.0, randf_range(1.7, 2.1), 9.0)
+		if bounces >= 3 or vel.length() < 0.35:
+			bounces = 3
+			rotation = Vector3(0, rotation.y, 0)   # lying on its side

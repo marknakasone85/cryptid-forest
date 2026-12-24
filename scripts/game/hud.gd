@@ -743,7 +743,7 @@ void fragment() {
 	sv.msaa_3d = Viewport.MSAA_4X
 	sv.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(sv)
-	var model: Node3D = Models.weapon_view(wid)["root"]
+	var model: Node3D = Models.weapon_view(wid, false)["root"]
 	if model.has_meta("fire"):
 		(model.get_meta("fire") as Node).free()
 		model.remove_meta("fire")
