@@ -539,11 +539,15 @@ func stop_finisher() -> void:
 		target_id = 0
 		goal = global_position + Vector3(sin(yaw), 0, cos(yaw)) * -18.0   # off it goes, back the way it came
 		_set_state(WANDER, 6.0)
-		if group == "witch":
+		# (gone, near where it happened: not if they've already woken up in town, or it would turn up there)
+		var v: Player = game.players.get(finish_pid)
+		var here := v != null and v.global_position.distance_to(global_position) < 15.0
+		if group == "witch" and here:
 			_vanish()
 		elif group == "hidebehind":
 			_hb_cd = randf_range(15.0, 25.0)
-			_hb_slip(25.0, 35.0)
+			if here:
+				_hb_slip(25.0, 35.0)
 
 
 func _finish_tick(delta: float) -> void:

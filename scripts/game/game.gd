@@ -2768,7 +2768,9 @@ static func stuck_ammo_id(arrow: Variant) -> String:
 func damage_player(pid: int, dmg: float, from: Vector3, knockback: float, by: int = 0) -> void:
 	if players.has(pid):
 		if creatures.has(by):   # where it stood when it struck (a friend's computer answers a moment later: see _finisher_req)
-			_strikes[pid] = {"by": by, "pos": (creatures[by] as Creature).global_position, "at": now}
+			if not _strikes.has(pid):
+				_strikes[pid] = {}
+			_strikes[pid][by] = [(creatures[by] as Creature).global_position, now]
 		_hurt.rpc_id(pid, dmg, from, knockback, by)
 
 
@@ -2781,7 +2783,7 @@ func _hurt(dmg: float, from: Vector3, knockback: float, by: int = 0) -> void:
 # ---------- how it kills you
 const DEATH_SCENE := preload("res://scripts/game/death_scene.gd")
 var death_scenes := {}   # player id -> the scene playing for them
-var _strikes := {}       # host: player id -> the last creature that hit them, and where it stood
+var _strikes := {}       # host: player id -> {creature: [where it stood when it last hit them, when]}
 
 
 func request_finisher(by: int, here: Vector3) -> void:
@@ -2795,16 +2797,18 @@ func _finisher_req(by: int, here: Vector3) -> void:
 	var pid := _sender()
 	var p: Player = players.get(pid)
 	var c: Creature = creatures.get(by)
-	if p == null or c == null or not c.can_finish():
+	if p == null or c == null or not c.can_finish() or not p.downed or not here.is_finite():
 		return
+	var struck: Array = _strikes.get(pid, {}).get(by, [])
+	if struck.is_empty() or now - float(struck[1]) > 4.0:
+		return   # (only a monster that really just hit them)
 	var helped := false   # someone's still up: they can shoot it off, and get this one back on their feet
 	for id in players:
 		if id != pid and _loaded.get(id, false) and not (players[id] as Player).downed:   # (not someone still loading)
 			helped = true
-	var struck: Dictionary = _strikes.get(pid, {})
-	if not struck.is_empty() and int(struck["by"]) == by and now - float(struck["at"]) < 4.0:
-		c.global_position = struck["pos"]   # (the witch and the Hidebehind are gone the moment they've struck)
-		c.prev_pos = c.global_position
+	_strikes.erase(pid)
+	c.global_position = struck[0]   # (the witch and the Hidebehind are gone the moment they've struck)
+	c.prev_pos = c.global_position
 	# it stands right in front of them (or as near as the walls allow). Their own computer says where they are:
 	# running, they're a step further on than they look from here
 	if here.distance_to(p.global_position) > 12.0:
@@ -2833,6 +2837,8 @@ func _finisher_req(by: int, here: Vector3) -> void:
 		at.y = (floor_hit["position"] as Vector3).y
 	if c.trapped_t > 0.0:   # held in a steel trap: it drags you to it
 		at = c.global_position
+		if ahead.length() > 0.1:
+			to = ahead
 	_finisher.rpc(pid, by, at, atan2(-to.x, -to.z), not helped, here)
 
 
@@ -2842,8 +2848,11 @@ func _finisher(pid: int, by: int, at: Vector3, face: float, full: bool, here: Ve
 	var c: Creature = creatures.get(by)
 	if p == null or c == null or c.state == Creature.DEAD:
 		return
-	if is_instance_valid(death_scenes.get(pid)) and not death_scenes[pid].ended:   # (an old one may still be fading out)
-		return
+	var old = death_scenes.get(pid)
+	if is_instance_valid(old) and not old.ended:   # (an old one may still be fading out)
+		if not old._given:
+			return
+		old._close()   # (they skipped it, woke up, and were caught again: the new one plays)
 	c.start_finisher(at, face, pid)
 	var d := DEATH_SCENE.new()
 	d.setup(self, p, c, full, here)

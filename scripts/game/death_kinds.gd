@@ -108,7 +108,7 @@ varying vec3 q;
 """ + NOISE + """
 void vertex() { q = VERTEX; VERTEX *= vec3(0.8, 1.05, 0.8) * (0.9 + 0.25 * n3(q * 2.4 + vec3(0.0, TIME * 0.8, 0.0))); }
 void fragment() {
-	float rim = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 1.6);
+	float rim = pow(max(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0), 1.6);
 	rim *= smoothstep(0.0, 0.3, abs(dot(normalize(NORMAL), normalize(VIEW))));   // fading out at the very edge
 	float w = n3(q * 5.0 + vec3(0.0, TIME * 1.6, TIME * 0.7));
 	ALBEDO = vec3(0.3, 0.36, 0.8) * rim * smoothstep(0.35, 0.85, w) * k * 0.2;   // (shreds of it, never a ball)
@@ -131,6 +131,7 @@ var _from := Vector3.ZERO
 var _glow: OmniLight3D
 var _finger: Node3D
 var _bubble: MeshInstance3D
+var _hum                   # the Grey's sound
 var _dust: CPUParticles3D
 var _mouth: Array = []     # {bit, until}: a leg in his teeth
 var _y := 1.35             # the dwarf's victim: how high the chest is over the ground
@@ -147,6 +148,7 @@ func setup(scene, kind_: String) -> void:
 	hits = HITS[kind]
 	long = float(MOTION.OWN[kind][0])
 	drop_at = float(MOTION.OWN[kind][1])
+	s.beast.motion.gentle = whole
 
 
 func start() -> void:
@@ -229,7 +231,7 @@ func follow() -> float:
 
 ## True: the body stays where grip() has it after the monster lets go (it's in the ground).
 func keeps() -> bool:
-	return kind == "dwarf" and s.full
+	return kind == "dwarf" and s.full and s.hits_done >= 3   # (before the axe you just fall)
 
 
 ## Which way an arm, a leg or the head wants to point (`rest`: its own way, in the world), or Vector3.INF.
@@ -269,7 +271,10 @@ func tick(delta: float) -> void:
 ## The monster let go (at the end, or because it was shot).
 func let_go() -> void:
 	if _glow:
-		_glow.visible = kind == "witch_crone"
+		_glow.visible = kind == "witch_crone" and _goo != null   # (the flask broke on you)
+	if is_instance_valid(_hum):
+		_hum.stop()
+		_hum.queue_free()
 	if _flask:
 		_flask.visible = false
 	if _bubble:
@@ -448,6 +453,9 @@ func _split() -> void:
 		s._spurt(n, Vector3(0.0, -0.05, 0.0), -out)
 		s.torn += 1
 	root.visible = false
+	for c in s._doll.get_children():   # (the lumps of the neck wound sit on the body itself)
+		if c is MeshInstance3D:
+			(c as MeshInstance3D).visible = false
 	var slime := StandardMaterial3D.new()
 	slime.albedo_color = Color(0.13, 0.24, 0.03)
 	slime.roughness = 0.12
@@ -617,7 +625,7 @@ func _grey_tick(_delta: float) -> void:
 	var chest: Vector3 = s._doll.global_position
 	if t > 0.45 and not _dust.emitting and t < drop_at and s._beast_ok():
 		_dust.emitting = true
-		Sfx.play_at("psi", chest, 4.0, 1.0, 40.0)
+		_hum = Sfx.play_at("psi", chest, 4.0, 1.0, 40.0)
 	var k := smoothstep(0.45, 1.1, t) * (1.0 - smoothstep(drop_at - 0.1, drop_at, t))
 	_bubble.global_position = chest + Vector3.DOWN * 0.15
 	((_bubble.mesh as SphereMesh).material as ShaderMaterial).set_shader_parameter("k", k)

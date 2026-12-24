@@ -91,6 +91,7 @@ var free_head := true      # false: something else is posing the head
 var ph := 0.0
 var fours := 0.0           # the wendigo dropping to all fours, 0..1
 var gape := 0.0
+var gentle := false        # a kill where nobody comes apart (a friend is up, or Blood is off): the witch only shakes you
 var hit_t := 9.0           # seconds since it struck
 var _pose_was := 0
 var _run := 0.0
@@ -733,8 +734,8 @@ func _kill_witch(t: float) -> void:
 		if i == 1:   # the one that throws
 			to = to.lerp(Vector3(0.24, 1.82, -0.05), wind).lerp(Vector3(0.05, 1.42, 0.85), fling)
 		to = to.lerp(Vector3(s * 0.2, 1.3, 0.2), back)
-		to = to.lerp(Vector3(s * 0.07, 1.36, 1.2), into)
-		to = to.lerp(Vector3(s * 0.62, 1.42, 0.95), apart) + Vector3(strain, strain, 0.0)
+		to = to.lerp(Vector3(s * 0.07, 1.36, 1.2) if not gentle else Vector3(s * 0.17, 1.42, 0.86), into)   # (gentle: by the shoulders)
+		to = to.lerp(Vector3(s * 0.62, 1.42, 0.95) if not gentle else Vector3(s * 0.24, 1.44, 0.8), apart) + Vector3(strain, strain, 0.0)
 		to = to.lerp(Vector3(s * 0.62, 1.95, 0.35), laugh)
 		_hand_to(i, to, ln)
 	var tip := 0.45 * gloat * sin(t * 2.6)

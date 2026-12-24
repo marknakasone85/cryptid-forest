@@ -87,10 +87,10 @@ func play(key: String, vol_db: float = 0.0, pitch: float = 1.0) -> AudioStreamPl
 	return p
 
 
-func play_at(key: String, pos: Vector3, vol_db: float = 0.0, pitch: float = 1.0, max_dist: float = 80.0) -> void:
+func play_at(key: String, pos: Vector3, vol_db: float = 0.0, pitch: float = 1.0, max_dist: float = 80.0) -> AudioStreamPlayer3D:
 	var scene := get_tree().current_scene
 	if scene == null or not (scene is Node3D) or not streams.has(key):
-		return
+		return null
 	var p := AudioStreamPlayer3D.new()
 	p.stream = streams[key]
 	p.volume_db = vol_db
@@ -102,6 +102,7 @@ func play_at(key: String, pos: Vector3, vol_db: float = 0.0, pitch: float = 1.0,
 	p.global_position = pos
 	p.play()
 	p.finished.connect(p.queue_free)
+	return p
 
 
 func attach_loop(key: String, parent: Node3D, vol_db: float = 0.0, max_dist: float = 40.0) -> AudioStreamPlayer3D:

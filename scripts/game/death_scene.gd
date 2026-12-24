@@ -498,11 +498,13 @@ func _splash(big: float, green: bool) -> void:
 		return
 	var a := _rng.randf() * TAU   # (more of it toward the edges, so you still see what's happening)
 	var r := _rng.randf_range(0.3, 0.72)
-	if green:
-		for k in range(4):
-			if _acid[k] < 0.0:
-				_acid[k] = float(_spots.size())
-				break
+	if green:   # (the glass has room for four green ones; a fifth would be painted as blood)
+		var k := 0
+		while k < 4 and _acid[k] >= 0.0:
+			k += 1
+		if k == 4:
+			return
+		_acid[k] = float(_spots.size())
 	_spots.append(Vector4(0.5 + cos(a) * r, 0.5 + sin(a) * r, _rng.randf_range(0.006, big), t))
 
 
@@ -746,6 +748,7 @@ func _close() -> void:
 			victim.scene_over(full)
 		# fade back in, wherever you are now
 		var tw := create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)   # (Esc to skip and Esc again pauses: the black must still clear)
 		tw.tween_interval(0.25 if full else 0.05)
 		tw.tween_property(_fade, "color:a", 0.0, 0.9 if full else 0.3)
 		tw.tween_callback(queue_free)
