@@ -303,12 +303,12 @@ func _process(delta: float) -> void:
 		_close()
 		return
 	t += delta
-	if not _dropped and (t >= DROP or not _beast_ok()):
-		_let_go()
-	if t > GRAB:
+	if t > GRAB and _beast_ok():   # (before letting go: a slow frame mustn't skip the last hit)
 		while hits_done < HITS.size() and t >= HITS[hits_done] and not _dropped:
 			_hit(hits_done)
 			hits_done += 1
+	if not _dropped and (t >= DROP or not _beast_ok()):
+		_let_go()
 	_move_doll(delta)
 	_move_limbs(delta)
 	_move_bits(delta)
