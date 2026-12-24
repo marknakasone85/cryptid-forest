@@ -141,7 +141,18 @@ static func clad(pic: String, tint: Color, scale: float, rough: float = 0.92, bu
 	m.roughness = rough
 	m.metallic_specular = 0.3
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if bump > 0.0:
+		_bumpy.append(m)
 	return m
+
+
+static var _bumpy: Array[StandardMaterial3D] = []      # materials whose bumps Low quality leaves out
+
+
+## The quality setting may have changed since these were made (they're kept from one game to the next).
+static func set_detail(on: bool) -> void:
+	for m in _bumpy:
+		m.normal_enabled = on
 
 
 ## The same wood for meshes that carry their own texture positions (plank(), pole(), slab()).

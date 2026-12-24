@@ -421,6 +421,7 @@ static func _pitted(m: StandardMaterial3D, k: float) -> void:
 	m.normal_enabled = Settings.quality >= 1
 	m.normal_texture = load("res://art/woods/rock_n.webp")
 	m.normal_scale = k
+	Mats._bumpy.append(m)
 
 
 ## Blackened steel with blooms of rust.

@@ -460,7 +460,7 @@ uniform vec3 grass_b : source_color = vec3(0.2, 0.18, 0.085);
 uniform vec3 litter : source_color = vec3(0.25, 0.27, 0.285);   // (a tint: the leaves have their own colours)
 uniform vec3 earth : source_color = vec3(0.24, 0.225, 0.22);
 uniform vec3 rock : source_color = vec3(0.29, 0.28, 0.26);
-uniform vec3 gravel : source_color = vec3(0.3, 0.27, 0.22);
+uniform vec3 gravel : source_color = vec3(0.285, 0.28, 0.275);   // (a tint, like litter and earth)
 uniform vec3 mud : source_color = vec3(0.13, 0.1, 0.075);
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 uniform sampler2D litter_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -506,11 +506,11 @@ void fragment() {
 	float shade = ln.b;
 	float rough = 0.93;
 	// --- earth (also the grain of the moss, the gravel and the mud)
-	vec2 us = turn * p * 0.47;
+	vec2 us = turn * p * 0.6;
 	vec3 sc = texture(soil_c, us).rgb;
 	vec3 sn = texture(soil_n, us).rgb;
 #ifdef FINE
-	vec2 us2 = p * 0.39 + 0.41;
+	vec2 us2 = p * 0.5 + 0.41;
 	sc = mix(sc, texture(soil_c, us2).rgb, other);
 	vec3 sn2 = texture(soil_n, us2).rgb;
 #endif

@@ -24,6 +24,14 @@ static func tex(name: String) -> Texture2D:
 
 
 # ============================================================ materials
+## No wind on Low quality (the setting may have changed since the materials were made).
+static func set_sway(on: bool) -> void:
+	for k: String in _c:
+		if k.begins_with("leaf") or k.begins_with("bark"):
+			if _c[k] is ShaderMaterial:
+				(_c[k] as ShaderMaterial).set_shader_parameter("sway", 1.0 if on else 0.0)
+
+
 const WIND := """
 uniform float sway = 1.0;
 // the whole tree leans in the gusts, more towards the top; leaves and twigs flutter on top of that

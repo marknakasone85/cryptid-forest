@@ -2,7 +2,7 @@ extends Node3D
 ## Dev scene: builds a whole valley without the game (no players or monsters) and looks at it.
 ##   godot --path . res://scenes/world_shots.tscn -- --out=/some/folder [--map=cinder] [--seed=665700]
 ##       [--only=woods_noon,town] [--quality=0|1|2]
-##     saves a picture of each spot in SHOTS and prints its draw calls, triangles and graphics time
+##     saves a picture of each spot in SHOTS and prints its draw calls, triangles and time a frame
 ##   godot --headless --path . res://scenes/world_shots.tscn -- --dump=/some/file.txt [--map=cinder]
 ##     writes where everything solid or useful is, to compare two versions: they must match, line for line
 ## The pictures render into a SubViewport, so they work with the window hidden.
@@ -34,7 +34,8 @@ const SHOTS := {
 	"gap_town": ["cinder", ["company_town", 6, 18], "company_town", 15.0, false, 3.0, 1.65],
 	"gap_woods": ["cinder", ["hank_lost", 9, 6], 250.0, 13.0, false, 4.0, 1.65],
 	"gap_gorge": ["cinder", "gorge_path_top", "trestle_a", 14.0, false, -6.0, 1.65],
-	"gap_lodge": ["cinder", ["lodge", 14, 16], "lodge", 17.5, false, 3.0, 1.65],
+	"gap_trestle": ["cinder", ["trestle_a", -14, 6], "trestle_gap", 16.0, false, 2.0, 1.65],
+	"gap_lodge": ["cinder", ["lodge_door", 5, 9], "lodge", 17.0, false, 5.0, 1.65],
 	"gap_night": ["cinder", ["hank_lost", 9, 6], 250.0, 23.0, true, 1.0, 1.65],
 	"gap_store": ["cinder", ["company_store_front", 8, -9], "company_store", 11.0, false, 3.0, 1.65],
 	"ballroom": ["cinder", "cave_ballroom", "cave_longhall", 12.0, true, 4.0, 1.65],
@@ -88,7 +89,6 @@ func _run() -> void:
 		for k in world.locations:
 			print("LOC ", k, " ", world.locations[k])
 	var rid := sub.get_viewport_rid()
-	RenderingServer.viewport_set_measure_render_time(rid, true)
 	var only := Settings.arg("only", "").split(",", false)
 	for n: String in SHOTS:
 		var s: Array = SHOTS[n]
@@ -128,20 +128,20 @@ func _shot(n: String, s: Array, rid: RID) -> void:
 		world.grass.update_around(at, 400)
 	for i in range(40):
 		await get_tree().process_frame
-	var gpu := 0.0
-	for i in range(20):
+	var t0 := Time.get_ticks_usec()
+	for i in range(60):
 		await get_tree().process_frame
-		gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	var ms := (Time.get_ticks_usec() - t0) / 60000.0      # (only worth comparing with another run made right after)
 	var img := sub.get_texture().get_image()
 	img.save_png(Settings.arg("out").path_join(n + ".png"))
 	var vis := RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE
 	var sh := RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW
 	var dc := RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME
 	var pr := RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME
-	print("SHOT %s draws %d + %d shadow, tris %dk + %dk shadow, gpu %.1f ms, textures %d MB" % [n,
+	print("SHOT %s draws %d + %d shadow, tris %dk + %dk shadow, %.1f ms a frame" % [n,
 		RenderingServer.viewport_get_render_info(rid, vis, dc), RenderingServer.viewport_get_render_info(rid, sh, dc),
 		RenderingServer.viewport_get_render_info(rid, vis, pr) / 1000, RenderingServer.viewport_get_render_info(rid, sh, pr) / 1000,
-		gpu / 20.0, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576])
+		ms])
 
 
 ## Every collider, building, spot, location, bush, ladder and NPC, and what the world's random numbers come to.

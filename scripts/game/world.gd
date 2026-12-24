@@ -63,6 +63,8 @@ var side_sign := 1.0             # which side of the track the station is on (Ci
 
 func build(seed_value: int, map_name: String = "hollow") -> void:
 	Mats.in_world = true
+	Mats.set_detail(Settings.quality >= 1)
+	WOODS.set_sway(Settings.quality >= 1)
 	_build(seed_value, map_name)
 	Mats.in_world = false
 
@@ -755,6 +757,7 @@ func _ground() -> void:
 		mat.set_shader_parameter("grass_b", Color(0.25, 0.21, 0.12))
 		mat.set_shader_parameter("litter", Color(0.27, 0.28, 0.28))
 		mat.set_shader_parameter("earth", Color(0.27, 0.26, 0.25))
+		mat.set_shader_parameter("gravel", Color(0.235, 0.24, 0.25))      # cinders on the roads
 		mat.set_shader_parameter("rock", Color(0.5, 0.49, 0.45))
 		var ct: Vector3 = locations.get("company_town", Vector3.ZERO)
 		var mn: Vector3 = locations.get("mine", Vector3.ZERO)
