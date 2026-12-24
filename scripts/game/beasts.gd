@@ -221,12 +221,12 @@ static func deer(coat: Dictionary = {}, buck: int = -1, human_eyes: bool = false
 		_spike(_p(head, "deer_ear", _v3([0, 0, 0, 0, 0.07, 0, 0, 0.13, 0, 0, 0.165, 0]),
 			_v2([0.018, 0.01, 0.036, 0.012, 0.03, 0.01, 0.006, 0.005]), look, Vector3(sx * 0.05, 0.07, -0.04), Vector3(-0.25, 0, -sx * 0.95), 8))
 	var em: StandardMaterial3D
+	var balls: Array = []
 	if human_eyes:
 		# a woman's eyes in a deer's head: white all round, a grey-blue iris, a faint shine of their own
-		var white := Mats.solid(Color(0.92, 0.9, 0.86), 0.15)
-		for sx: float in [-1.0, 1.0]:
-			Mats.ball(head, 0.019, Vector3(sx * 0.056, 0.035, 0.07), white, Vector3(1.0, 0.8, 1.0), 10)
-		em = _eyes(head, Color(0.35, 0.5, 0.6), 0.4, 0.06, Vector3(0, 0.036, 0.082), 0.009)
+		var hey := _eyeballs(head, "round", Color(0.35, 0.5, 0.62), Color(0.62, 0.55, 0.5), Vector3(0.058, 0.038, 0.077), 0.019, 0.55)
+		em = hey[0]
+		balls = hey[1]
 	else:
 		em = _eyes(head, Color(0.04, 0.035, 0.03), 0.0, 0.056, Vector3(0, 0.035, 0.07), 0.017)
 	if buck < 0:
@@ -253,7 +253,9 @@ static func deer(coat: Dictionary = {}, buck: int = -1, human_eyes: bool = false
 			_v2([0.022, 0.03, 0.017, 0.02, 0.019, 0.021]), look)
 		_hoof(l[1], Vector3(0, -0.42, 0.075), 0.024, hoofm)
 		legs.append(l)
-	return _quad_rig(root, body, head, legs, em, 1.55)
+	var rig := _quad_rig(root, body, head, legs, em, 1.55)
+	rig["balls"] = balls
+	return rig
 
 
 ## Bobcat: a lean cat with long hind legs, a spotted tawny coat, a torn ear, ear tufts and a stub of a tail.
@@ -542,9 +544,9 @@ static func hidebehind() -> Dictionary:
 ## Its skin glows faintly so they read at night.
 static func grey() -> Dictionary:
 	var root := Node3D.new()
-	var skin := S.skin(Color(0.36, 0.41, 0.36), 0.42, 0.3, 0.35, 0.3)
+	var skin := S.skin(Color(0.19, 0.225, 0.19), 0.42, 0.3, 0.35, 0.12)
 	var look := bare(skin)
-	var wrinkled := clay({"bump": 0.3, "grain": 14.0, "glow": 0.3}, false)
+	var wrinkled := clay({"bump": 0.3, "grain": 14.0, "glow": 0.12, "tint": Color(0.5, 0.52, 0.5)}, false)
 	var black := Mats.solid(Color(0.012, 0.012, 0.016), 0.05, 0.4)
 	var body := Node3D.new()
 	root.add_child(body)

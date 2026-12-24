@@ -44,6 +44,7 @@ var goal := Vector3.ZERO
 var want_speed := 0.0
 var face_point := Vector3.INF
 var target_id := 0
+var body_hits: Array[Area3D] = []   # the body and upper arms (see _add_body_hitboxes)
 var head_hit: Area3D   # the head, for head shots (see _add_head_hitbox)
 var head_r := 0.0      # the head hitbox's radius
 var skull: MeshInstance3D   # two-legged monsters and the mothman: head shots are checked against this
@@ -148,6 +149,8 @@ var trapped_t := 0.0        # host: caught in a steel trap for this long (script
 var motion: MOTION
 var _tree := Vector3.INF        # the tree it's hiding behind
 var _tree_r := 0.4
+var _hide_t := 0.0
+var _tree_sees := 3             # the sides of it with a clear view of you: 1, 2, or both (3)
 var _tree_side := 1.0
 var _tree_cd := 0.0
 var _peek_out := false          # leaning out to look at you
@@ -160,9 +163,11 @@ var stop_at := 0.6              # how close to its goal is close enough
 var lean_side := 0.0            # everyone: which side of the tree it leans out of
 var _watcher: Player            # everyone: whoever its eyes are on
 var _watch_cd := 0.0
+var _shine := false             # your own light is in its eyes: they throw it back at you
 var _near_t := 0.0              # how long it has been stalking close by, for the breathing
 var _breath_cd := 0.0
 var _fin_ms := -1000            # when pose_finisher last ran, and how far into the kill it was
+var _fin_frame := -1000
 var _fin_t := 0.0
 var _fin_was := false
 var _cap: CapsuleShape3D
@@ -226,6 +231,90 @@ func _add_head_hitbox() -> void:
 	head.add_child(head_hit)
 
 
+## The capsule it walks about in stands straight up; the body you see leans, creeps and gallops out of it. So the
+## body and upper arms carry their own invisible hulls: a shot at what you can see hits (as the body: only the head
+## ball and the skull make head shots).
+func _add_body_hitboxes() -> void:
+	body_hits.clear()
+	if not rig.has("body") or type == "mothman":
+		return   # (it's all inside its capsule)
+	var skip: Array = [rig.get("head"), rig.get("tail")]
+	skip.append_array(rig.get("legs", []))
+	skip.append_array(rig.get("arms", []))
+	for w in rig.get("wings", []) + rig.get("sg_wings", []):   # (each a wing, or a list of its joints)
+		if w is Array:
+			skip.append_array(w)
+		else:
+			skip.append(w)
+	var lips: Array = rig.get("lips", [])
+	skip.append_array(lips)
+	_hull(rig["body"], skip)
+	for l: Node3D in lips:
+		_hull(l, [])
+	if type == "snallygaster":   # its beak is far longer than its skull
+		_hull(rig["head"], [])
+	for a: Node3D in rig.get("arms", []):
+		_hull(a, rig.get("forearms", []))
+
+
+func _hull(at: Node3D, skip: Array) -> void:
+	var area := Area3D.new()
+	area.name = "BodyHit"
+	area.collision_layer = GameData.L_CREATURE
+	area.collision_mask = 0
+	area.monitoring = false
+	area.set_meta("creature", self)
+	_hull_shapes(area, at, Transform3D.IDENTITY, skip)
+	if area.get_child_count() == 0:
+		area.free()
+		return
+	at.add_child(area)
+	body_hits.append(area)
+
+
+static var _hulls := {}   # mesh -> its hull, shared by every creature that has the mesh
+
+
+static func _hull_shapes(area: Area3D, n: Node3D, xf: Transform3D, skip: Array) -> void:
+	for c in n.get_children():
+		if not c is Node3D or c in skip or c.has_meta("spike") or c.has_meta("fur") or c.has_meta("wound_part"):
+			continue
+		var cx: Transform3D = xf * (c as Node3D).transform
+		var m := c as MeshInstance3D
+		if m and m.visible and m.mesh and not m.mesh is CylinderMesh and m.mesh.get_aabb().get_longest_axis_size() > 0.14:
+			if not _hulls.has(m.mesh):
+				_hulls[m.mesh] = _hull_of(m.mesh)
+			var cs := CollisionShape3D.new()
+			cs.shape = _hulls[m.mesh]
+			cs.transform = cx
+			area.add_child(cs)
+		_hull_shapes(area, c, cx, skip)
+
+
+## The outermost corners of a mesh in 60 directions: a close enough skin for a bullet.
+static func _hull_of(mesh: Mesh) -> ConvexPolygonShape3D:
+	var pts := PackedVector3Array()
+	for si in range(mesh.get_surface_count()):
+		pts.append_array(mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX])
+	var out := PackedVector3Array()
+	for k in range(60):
+		var y := 1.0 - (k + 0.5) / 30.0
+		var a := k * 2.399963
+		var d := Vector3(cos(a) * sqrt(1.0 - y * y), y, sin(a) * sqrt(1.0 - y * y))
+		var best := Vector3.ZERO
+		var top := -INF
+		for p in pts:
+			var h := p.dot(d)
+			if h > top:
+				top = h
+				best = p
+		if not out.has(best):
+			out.append(best)
+	var sh := ConvexPolygonShape3D.new()
+	sh.points = out
+	return sh
+
+
 func head_center() -> Vector3:
 	return (head_hit.get_child(0) as Node3D).global_position
 
@@ -237,15 +326,21 @@ func head_radius() -> float:
 
 ## Whether a shot that hit this creature `hit_dist` metres from `origin` (along `dir`, normalized) went
 ## into its head. `on_ball` = it hit the head ball rather than the body.
-## Four-legged animals: only a hit on the ball counts (a shot into the rump mustn't come out at the head).
+## Four-legged animals: only a hit on the ball counts, or on what lies right in front of it (a shot into the rump
+## mustn't come out at the head).
 ## Skulls sit inside the body's capsule (a wendigo's capsule is wider than its skull), so a shot at the
 ## head from the side or behind meets the capsule first: the shot's line is checked against the skull,
 ## no further on than across the body.
 func shot_in_head(on_ball: bool, origin: Vector3, dir: Vector3, hit_dist: float) -> bool:
 	if head_hit == null or head_hit.collision_layer == 0:
 		return false
-	if skull == null:
-		return on_ball
+	if skull == null:   # (the neck or a shoulder may lie just in front of the ball on that line)
+		if on_ball:
+			return true
+		var to := head_center() - origin
+		var along := to.dot(dir)
+		var gap := head_radius() * head_radius() - (to - dir * along).length_squared()
+		return along > 0.0 and gap > 0.0 and along - sqrt(gap) < hit_dist + (0.15 if dir.dot(global_basis.z) > 0.4 else 0.6)
 	return _skull_on_ray(origin, dir, hit_dist + head_reach())
 
 
@@ -299,6 +394,9 @@ func _hitbox_off() -> void:
 	collision_layer = 0   # bodies don't soak up bullets or swings meant for the monster behind them
 	if head_hit:
 		head_hit.collision_layer = 0
+	for a in body_hits:
+		if is_instance_valid(a):
+			a.collision_layer = 0
 
 
 func _ready() -> void:
@@ -324,11 +422,13 @@ func _ready() -> void:
 	model = rig["root"]
 	add_child(model)
 	motion = MOTION.new(rig, "witch_crone" if _crone else type, cid)
+	motion.settle()
 	if type == "tailypo":
 		# while its tail lies in the woods or someone has it, every Tailypo is the one that lost it
 		tailless = game.flags.has("tail_at") or game.flags.has("tailypo_tail")
 		(rig["tail"] as Node3D).visible = not tailless
 	_add_head_hitbox()
+	_add_body_hitboxes()
 	net_pos = global_position
 	prev_pos = global_position
 	last_pos = global_position
@@ -1021,9 +1121,13 @@ func _stalk(delta: float, tp: Player) -> void:
 		want_speed = 0.0
 	_peek_t -= delta
 	_seen_cd -= delta
-	if d > 1.6 and not _peek_out:
-		_peek_t = maxf(_peek_t, 0.4)   # still on its way there
-		return
+	if _peek_out or d < 0.3:
+		_hide_t = 0.0
+	else:   # not behind it yet: no looking out before it's hidden (unless something keeps it from getting there)
+		_hide_t += delta
+		if d > 1.6 or _hide_t < 3.0:
+			_peek_t = maxf(_peek_t, 1.0)
+			return
 	if _peek_out:
 		if _seen_cd <= 0.0:   # does anyone see it? (ten times a second)
 			_seen_cd = 0.1
@@ -1040,8 +1144,7 @@ func _stalk(delta: float, tp: Player) -> void:
 			_peek_t = randf_range(0.8, 2.0)
 			_event("lean", 0.0)
 	elif _peek_t <= 0.0:   # and out again, often on the other side
-		if randf() < 0.5:
-			_tree_side = -_tree_side
+		_tree_side = _a_side()
 		peeks += 1
 		_peek_out = true
 		_peek_seen = 0.0
@@ -1073,6 +1176,7 @@ func _find_tree(tp: Player) -> void:
 		_tree_q.collision_mask = GameData.L_WORLD
 	_tree_q.transform = Transform3D(Basis.IDENTITY, global_position.lerp(goal, 0.4) + Vector3.UP * 1.5)
 	var best := INF
+	var r := float(cfg["radius"])
 	var look := tp.look_dir()
 	for hit in get_world_3d().direct_space_state.intersect_shape(_tree_q, 48):
 		var b := hit["collider"] as StaticBody3D
@@ -1089,14 +1193,34 @@ func _find_tree(tp: Player) -> void:
 		if d < 11.0 or d > 19.0 or game.world.in_town(at, 3.0) or not game.fire_zone_at(at, 2.0).is_empty():
 			continue
 		var score := _flat_dist(at) + (5.0 if look.dot(to / d) > 0.8 else 0.0) - minf(trunk.radius, 0.6) * 8.0
+		if score >= best:
+			continue
+		# from which side of it can it look at you (and you at it)? A tree with neither is a poor one
+		var away := to / d
+		var sees := 0
+		for s: int in [1, 2]:
+			var out := at + away * (trunk.radius * 0.5 + r) + Vector3(-away.z, 0.0, away.x) * (trunk.radius + r * 0.7) * (1.0 if s == 1 else -1.0)
+			out.y = game.world.terrain.sample(out.x, out.z) + float(cfg["height"]) * 0.75
+			if game.line_of_sight(tp.eye_pos(), out):
+				sees |= s
+		if sees == 0:
+			score += 12.0
 		if score < best:
 			best = score
 			_tree = at
 			_tree_r = trunk.radius
+			_tree_sees = sees
 	if _tree != Vector3.INF:
-		_tree_side = 1.0 if randf() < 0.5 else -1.0
+		_tree_side = _a_side()
 		_peek_out = false
 		_peek_t = randf_range(0.3, 1.2)
+
+
+## Which side of its tree to lean out of: one with a clear view of you, if it has any.
+func _a_side() -> float:
+	if _tree_sees == 1 or _tree_sees == 2:
+		return 1.0 if _tree_sees == 1 else -1.0
+	return 1.0 if randf() < 0.5 else -1.0
 
 
 # ---------- harassing a building
@@ -2437,7 +2561,7 @@ func _animate(delta: float) -> void:
 	var base := 4.0 if group == "stalker" or type == "dwarf" else 1.5
 	if type == "fairy":
 		base = 5.0
-	eyes.emission_energy_multiplier = lerpf(eyes.emission_energy_multiplier, base * (2.2 if chasing else 1.0) * (1.25 if lit else 1.0) * lerpf(0.22, 1.0, far), 1.0 - exp(-6.0 * delta))
+	eyes.emission_energy_multiplier = lerpf(eyes.emission_energy_multiplier, maxf(base * (2.2 if chasing else 1.0), 18.0 if _shine and far > 0.3 and group != "prey" else 0.0) * lerpf(0.22, 1.0, far), 1.0 - exp(-6.0 * delta))
 
 
 ## Everyone: how it stands and moves, where it looks, and its breathing when it's close (monster_motion.gd).
@@ -2453,6 +2577,8 @@ func _pose_body(delta: float) -> void:
 			if d < best:
 				best = d
 				_watcher = p
+		var me: Player = game.local_player
+		_shine = me != null and me.light_on() and me.light_hits((rig["head"] as Node3D).global_position) > 0.0
 	var look := Vector3.INF
 	if _watcher and is_instance_valid(_watcher):
 		look = _watcher.eye_pos()
@@ -2501,6 +2627,7 @@ func _breathing(delta: float) -> void:
 ## this is called every frame nothing else moves the body; when the calls stop it goes back to normal by itself.
 func pose_finisher(at: float) -> void:
 	_fin_ms = Time.get_ticks_msec()
+	_fin_frame = Engine.get_physics_frames()
 	_fin_t = at
 	if motion == null or rig.is_empty():
 		return
@@ -2528,7 +2655,8 @@ func finisher_style() -> String:
 
 ## Being posed by a kill scene right now?
 func _finishing() -> bool:
-	var on := Time.get_ticks_msec() - _fin_ms < 160
+	# (both: one long, stuttering frame in the middle of a kill mustn't let go of it)
+	var on := Time.get_ticks_msec() - _fin_ms < 160 or Engine.get_physics_frames() - _fin_frame < 10
 	if _fin_was and not on:
 		_fin_was = false
 		motion.reset()
@@ -2784,7 +2912,9 @@ func _set_form(crone: bool, force: bool = false) -> void:
 	model = rig["root"]
 	add_child(model)
 	motion = MOTION.new(rig, "witch_crone" if crone else type, cid)
+	motion.settle()
 	_add_head_hitbox()
+	_add_body_hitboxes()
 	if state == DEAD:
 		_hitbox_off()
 	_rear_a = 0.0
