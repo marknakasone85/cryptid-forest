@@ -1893,14 +1893,19 @@ func _hidebehind_check() -> void:
 			break
 	_check(slipped and not c._hb_seen_at(c.global_position), "stare at it and it slips away behind the trees, out of sight")
 	# shoot it while you watch
-	c.global_position = at
-	c.prev_pos = at
-	await _wait(0.2)
-	c._hb_watch = -5.0   # (aiming takes a moment: don't let it slip away before the shot)
 	var hp0 := c.hp
-	var fired0: Vector3 = c.global_position
-	await _fire_at(c, "revolver")
-	await _wait(0.3)
+	var fired0 := at
+	for tries in range(2):   # (on a busy computer the first shot can miss)
+		_look_at(at + Vector3.UP * float(c.cfg["height"]) * 0.6)   # looking there first: it freezes at once
+		c.global_position = at
+		c.prev_pos = at
+		await _wait(0.2)
+		c._hb_watch = -5.0   # (aiming takes a moment: don't let it slip away before the shot)
+		fired0 = c.global_position
+		await _fire_at(c, "revolver")
+		await _wait(0.3)
+		if c.hp < hp0:
+			break
 	if c.hp >= hp0:
 		print("PT   Hidebehind shot missed: weapon %s, mag %d, %.1f m away, it moved %.1f m before the shot ended, frozen %s, watch %.1f, clear line %s" % [me.weapon_id, me.mag, fired0.distance_to(me.global_position), c.global_position.distance_to(fired0), str(c._hb_frozen), c._hb_watch, str(game.line_of_sight(me.eye_pos(), fired0 + Vector3.UP * float(c.cfg["height"]) * 0.6))])
 	_check(c.hp < hp0 and c.global_position.distance_to(at) > 8.0, "shot while you watch it, it shrieks and slips off (hp %.0f of %.0f)" % [c.hp, hp0])

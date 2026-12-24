@@ -651,6 +651,31 @@ order from [CRYPTIDS.md](CRYPTIDS.md):
 8. **Mangy chupacabra** (a canine rig that feeds the sickness system), 9. **Snallygaster** (screeches like a
    locomotive whistle), 10. **Beast of Bladenboro** (a bobcat reskin).
 
+### v0.16 — "Up close" (built 2026-12-24)
+The user: "Is there a way to make the graphics better, the monsters scarier, guns more real?" All three, at a
+smooth 60 pictures a second ("we don't need super high resolution"). "The kids like being scared", so there is
+no toned-down setting. And: "it's always good to show it, a few seconds before, and then the player dying, and
+then the monster tearing them apart, kind of like Dead Space."
+- **Guns in your hands** (scripts/game/gun_kit.gd, gun_models.gd, gun_fx.gd): every gun, bow and tool is built
+  in code from lathe-turned and lofted steel, wood and brass, and held by real hands: fingerless gloves, a knit
+  cuff and a red plaid sleeve. The parts move: the pump, bolt, lever, hammer and cylinder; shells pushed in one
+  at a time; the empties fly out, bounce and lie there. Muzzle flash, smoke, a spring kick. Aiming lines the
+  real sights up with the crosshair, and your trigger hand drops out of the way. Shop and pack icons have no hands.
+- **People** (scripts/game/people.gd): shaped faces, hair, beards, coats and boots, knees and elbows that bend.
+  Friends hold what they carry with both hands. Granny Nell has her shawl and long skirt.
+- **Death scenes** (scripts/game/death_scene.gd): when the last one standing goes down to a monster, it grabs
+  you (first your own eyes, then a film camera with black bars), lifts or pins you, tears you apart and drops
+  you, about 4 seconds; "E skip" after one. The blackout says what got you. Blood off (Settings): no gore,
+  nothing torn off. With **a friend still up** it only mauls you and lets go, so they can still get you back on
+  your feet; they see it happen, and enough hurt (12% of its health) makes it let go early. Nobody can pull you
+  up while it has hold of you, and your time doesn't run down meanwhile. The host decides; every computer plays it.
+- **Smooth 60** (scripts/game/smooth.gd): on a sharp screen the 3D world is drawn at a sensible size and Apple's
+  MetalFX sharpens it to the full screen; words and menus stay full size. Under 60 it draws a little smaller,
+  sees whether that helped (if not, it goes back: something else is slow), and grows again when there's room.
+  At its smallest and still slow it drops the bounced light. The older-Mac safety net (Low) still sits under it.
+- Robot checks: `--pt-guns`, `--pt-death` (every monster), `--pt-death-lan` with a `--follow` friend. Speed:
+  `--bench=SECS`. Pictures: scenes/gun_test.tscn, scenes/people_test.tscn, `--death=KIND --death-sheet=FILE`.
+
 ### Milestone 3 — "Realism pass"
 Replace placeholder shapes with real 3D models, textures and animations (free CC0 asset libraries or
 commissioned art), recorded sound effects and music, realistic weapon models and animations, and
