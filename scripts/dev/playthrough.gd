@@ -1517,8 +1517,33 @@ func _clear_spot(dist: float) -> Vector3:
 	return f
 
 
+## The middle of the body you see (its hull: a creeping or hunched thing isn't where its capsule is).
+func _mid_of(c: Creature) -> Vector3:
+	var plain := c.global_position + Vector3.UP * float(c.cfg["height"]) * (0.6 if not c._crone else 0.55)
+	if c.body_hits.is_empty():
+		return plain
+	var best: CollisionShape3D = null
+	var size := 0.0
+	for cs in (c.body_hits[0] as Node).get_children():
+		if cs is CollisionShape3D and (cs as CollisionShape3D).shape is ConvexPolygonShape3D:
+			var box := AABB()
+			var pts: PackedVector3Array = ((cs as CollisionShape3D).shape as ConvexPolygonShape3D).points
+			if pts.is_empty():
+				continue
+			box = AABB(pts[0], Vector3.ZERO)
+			for p in pts:
+				box = box.expand(p)
+			if box.size.length() > size:
+				size = box.size.length()
+				best = cs
+				plain = best.global_transform * box.get_center()
+	return plain
+
+
 ## Holds `gun` (by its number key), loads it, aims and fires one shot at `c`'s body.
 func _fire_at(c: Creature, gun: String) -> void:
+	if not is_instance_valid(c):
+		return
 	if me.weapon_id != gun:
 		await _press("slot_%d" % GameData.weapon_key(gun))
 		await _wait(0.6)
@@ -1530,10 +1555,9 @@ func _fire_at(c: Creature, gun: String) -> void:
 		await _wait(0.1)
 	await _aim(true)
 	await _wait(0.5)
-	var at := c.global_position + Vector3.UP * float(c.cfg["height"]) * (0.6 if not c._crone else 0.55)
-	_look_at(at)
+	_look_at(_mid_of(c))
 	await _wait(0.1)
-	_look_at(c.global_position + Vector3.UP * float(c.cfg["height"]) * (0.6 if not c._crone else 0.55))
+	_look_at(_mid_of(c))
 	await _press("fire", 0.05)
 	await _wait(0.6)
 	await _aim(false)
@@ -1970,6 +1994,9 @@ func _tailypo_check() -> void:
 	var hp0 := c.hp
 	await _fire_at(c, "revolver")
 	await _wait(0.5)
+	if not c.tailless:   # (it's small, and there's no aim help on Normal and Hard: a second shot is fair)
+		await _fire_at(c, "revolver")
+		await _wait(0.5)
 	var tp: Vector3 = game.tail_pos()
 	_check(c.tailless and not (c.rig["tail"] as Node3D).visible and c.hp == hp0 and tp != Vector3.INF and game._tail_prop != null,
 		"a bullet can't hurt the Tailypo: it shoots its tail clean off, and the tail lies in the grass (hp %.0f of %.0f)" % [c.hp, hp0])
