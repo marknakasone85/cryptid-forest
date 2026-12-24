@@ -616,6 +616,37 @@ static func rock(variant: int, small: bool = false) -> Mesh:
 	return m
 
 
+## A broken lump of coal: a box with its corners knocked about, every face flat and sharp.
+static func lump() -> Mesh:
+	if _c.has("lump"):
+		return _c["lump"]
+	var r := RandomNumberGenerator.new()
+	r.seed = 9560
+	var q: Array[Vector3] = []
+	for i in range(8):
+		q.append(Vector3(1.0 if i & 1 else -1.0, 1.0 if i & 2 else -1.0, 1.0 if i & 4 else -1.0) * Vector3(r.randf_range(0.5, 1.0), r.randf_range(0.5, 1.0), r.randf_range(0.5, 1.0)))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for f: Array in [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]:
+		for t: Array in [[f[0], f[1], f[2]], [f[0], f[2], f[3]]]:
+			var a: Vector3 = q[t[0]]
+			var b: Vector3 = q[t[1]]
+			var c: Vector3 = q[t[2]]
+			var n := (c - a).cross(b - a).normalized()
+			if n.dot(a + b + c) < 0.0:      # (clockwise seen from outside)
+				n = -n
+				var h := b
+				b = c
+				c = h
+			for v: Vector3 in [a, b, c]:
+				st.set_normal(n)
+				st.set_uv(Vector2(v.x + v.y, v.z + v.y) * 0.4)
+				st.add_vertex(v)
+	st.generate_tangents()
+	_c["lump"] = st.commit()
+	return _c["lump"]
+
+
 ## A fallen log, one metre in radius and one long, along Y (an instance is scaled to its size).
 static func fallen_log() -> Mesh:
 	if _c.has("log"):

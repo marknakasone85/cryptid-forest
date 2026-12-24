@@ -457,8 +457,8 @@ static func ground_shader() -> Shader:
 shader_type spatial;
 uniform vec3 grass_a : source_color = vec3(0.13, 0.15, 0.065);
 uniform vec3 grass_b : source_color = vec3(0.2, 0.18, 0.085);
-uniform vec3 litter : source_color = vec3(0.25, 0.27, 0.285);   // (a tint: the leaves have their own colours)
-uniform vec3 earth : source_color = vec3(0.24, 0.225, 0.22);
+uniform vec3 litter : source_color = vec3(0.268, 0.289, 0.305);   // (a tint: the leaves have their own colours)
+uniform vec3 earth : source_color = vec3(0.257, 0.241, 0.235);
 uniform vec3 rock : source_color = vec3(0.29, 0.28, 0.26);
 uniform vec3 gravel : source_color = vec3(0.285, 0.28, 0.275);   // (a tint, like litter and earth)
 uniform vec3 mud : source_color = vec3(0.13, 0.1, 0.075);

@@ -514,7 +514,7 @@ static func _pile(parent: Node3D, half: Vector3, lumps_n: int, seed_v: int) -> v
 		xf.append(Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)) * Basis.from_scale(Vector3(sc, sc * 0.8, sc)), p))
 	for i in range(xf.size()):
 		xf[i] = xf[i].scaled_local(Vector3(0.062, 0.055, 0.068))
-	_multi(parent, WOODS.rock(1, true), coal, xf)
+	_multi(parent, WOODS.lump(), coal, xf)
 
 
 static func _coal() -> StandardMaterial3D:
