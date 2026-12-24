@@ -18,6 +18,41 @@ const CHEST := 1.35      # how high a standing person's chest is
 const SKIP_AFTER := 1.0
 const BODY_MASK := GameData.L_WORLD | GameData.L_DOOR
 
+## Blood on the lens: drops that splash, run down and join up, thick and dark in the middle.
+const LENS := """
+shader_type canvas_item;
+uniform vec4 spots[20];
+uniform int count = 0;
+uniform float now = 0.0;
+uniform float aspect = 1.6;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+void fragment() {
+	vec2 uv = UV * vec2(aspect, 1.0);
+	uv += (vec2(noise(uv * 22.0), noise(uv * 22.0 + 40.0)) - 0.5) * 0.022;
+	float f = 0.0;
+	for (int i = 0; i < count; i++) {
+		vec4 s = spots[i];
+		float age = max(now - s.w, 0.0);
+		float r = s.z * smoothstep(-0.02, 0.06, age);
+		vec2 d = uv - s.xy * vec2(aspect, 1.0);
+		float ray = 0.75 + 0.5 * noise(vec2(atan(d.y, d.x) * 2.5 + float(i) * 9.0, float(i)));   // a splash, not a circle
+		f += r * r * ray * ray / max(dot(d, d), 1e-6);
+		float run = s.z * min(age * 0.9, 2.6) * step(0.5, fract(float(i) * 0.618));   // half of them run
+		vec2 e = vec2(d.x + 0.004 * sin(d.y * 60.0 + float(i)), d.y - clamp(d.y, 0.0, run));
+		f += r * r * 0.07 / max(dot(e, e), 1e-6) * step(0.0, d.y);
+	}
+	float a = smoothstep(0.85, 1.25, f);
+	float thick = clamp((f - 1.0) * 0.45, 0.0, 1.0);
+	vec3 c = mix(vec3(0.26, 0.012, 0.01), vec3(0.075, 0.002, 0.002), thick);
+	c += vec3(0.25, 0.1, 0.1) * smoothstep(0.25, 0.0, abs(f - 1.45)) * noise(uv * 30.0) * 0.35;   // a wet edge
+	COLOR = vec4(c, a * mix(0.72, 0.93, thick));
+}
+"""
+
 signal over
 
 var game
@@ -60,8 +95,8 @@ var _ui: CanvasLayer
 var _bars: Array = []
 var _fade: ColorRect
 var _hint: Label
-var _lens: Control
-var _spots: Array = []       # blood on the lens: [at (0-1), size, born]
+var _lens: ColorRect
+var _spots: PackedVector4Array = []   # blood on the lens: where (0-1), how big, when
 var _leaving := -1.0
 var _blood := true
 
@@ -85,6 +120,7 @@ func _ready() -> void:
 	_toward.y = 0.0
 	_toward = _toward.normalized() if _toward.length() > 0.05 else -victim.global_basis.z
 	_build_doll()
+	_pick_side()
 	_drop_things()
 	victim.in_scene = true
 	victim.body_root.visible = false
@@ -101,7 +137,7 @@ func _build_doll() -> void:
 	var armor := str(victim.summary.get("armor", "canvas"))
 	var jacket: Color = GameData.ARMORS.get(armor, GameData.ARMORS["canvas"])["color"]
 	var skin := Color(0.78, 0.6, 0.48).darkened(float(int(victim.summary.get("color", victim.peer_id)) % 4) * 0.12)
-	_rig = Models.human(jacket, Color(0.17, 0.2, 0.28), skin, victim.color, "")
+	_rig = Models.human(jacket, Color(0.17, 0.2, 0.28), skin, victim.color, "beanie")
 	var root: Node3D = _rig["root"]
 	_doll.add_child(root)
 	root.position = Vector3(0, -CHEST, 0)
@@ -129,32 +165,40 @@ func _drop_things() -> void:
 	if GameData.WEAPONS.has(wid):
 		var gun: Node3D = Models.weapon_view(wid, false)["root"]
 		add_child(gun)
-		gun.global_position = _start + Vector3.UP * 1.2 + side * 0.3
-		_bits.append({"node": gun, "vel": side * 2.2 + Vector3.UP * 2.2 - _toward, "spin": Vector3(3, 5, 2), "r": 0.05, "rest": false, "blood": 0.0})
+		gun.global_position = _start + Vector3.UP * 0.95 + side * 0.55
+		_bits.append({"node": gun, "vel": side * 3.4 + Vector3.UP * 1.4 - _toward * 0.6, "spin": Vector3(3, 5, 2), "r": 0.05, "rest": false, "blood": 0.0})
 	var night: float = clampf(1.0 - float(game.daylight), 0.0, 1.0)
 	if World.is_deep(_start):
 		night = 1.0
-	var at := _start - _toward * 1.5 - side * 1.7
+	var away := (-_toward).rotated(Vector3.UP, _cam_side - 0.6 * signf(_cam_side))
+	var at := _start + _toward * 0.5 + away * 3.1
 	var wall := _ray(_start + Vector3.UP * 0.5, at + Vector3.UP * 0.5)
 	if not wall.is_empty():
 		at = (_start + Vector3.UP * 0.5).lerp(wall["position"], 0.8)
 	at.y = _ground(at + Vector3.UP, _floor) + 0.06
 	var lamp := SpotLight3D.new()
 	lamp.light_color = Color(1.0, 0.93, 0.8)
-	lamp.light_energy = 1.0 + 6.0 * night
+	lamp.light_energy = 1.0 + 8.0 * night
 	lamp.spot_range = 13.0
-	lamp.spot_angle = 38.0
-	lamp.spot_attenuation = 0.7
+	lamp.spot_angle = 44.0
+	lamp.spot_attenuation = 0.45
 	lamp.shadow_enabled = true
 	add_child(lamp)
 	lamp.look_at_from_position(at, _start + _toward * 0.8 + Vector3.UP * (1.0 + float(beast.cfg["height"]) * 0.25))
 	Mats.cyl(lamp, 0.028, 0.02, 0.2, Vector3(0, 0, 0.12), Mats.solid(Color(0.08, 0.08, 0.09), 0.4, 0.6), Vector3(PI * 0.5, 0, 0))
 	var rim := OmniLight3D.new()   # a little cold light from behind, so its outline shows against the dark
 	rim.light_color = Color(0.55, 0.7, 1.0)
-	rim.light_energy = 0.9 * night
+	rim.light_energy = 2.2 * night
 	rim.omni_range = 7.0
 	add_child(rim)
-	rim.global_position = _start + _toward * 2.6 + side * 1.6 + Vector3.UP * 3.0
+	rim.global_position = _start + _toward * 0.6 - away * 2.4 + Vector3.UP * 3.0
+	if mine and night > 0.0:   # and a very soft one from the camera's side, so nothing is lost in pure black
+		var fill := OmniLight3D.new()
+		fill.light_color = Color(0.8, 0.85, 1.0)
+		fill.light_energy = 0.35 * night
+		fill.omni_range = 6.5
+		add_child(fill)
+		fill.global_position = _middle() + _cam_offset(_cam_side) * 0.8 + Vector3.UP * 0.6
 
 
 func _build_view() -> void:
@@ -166,15 +210,18 @@ func _build_view() -> void:
 	_cam_from = victim.camera.global_transform
 	_cam.global_transform = _cam_from
 	_cam.current = true
-	_pick_side()
 	game.hud.root.visible = false
 	_ui = CanvasLayer.new()
 	_ui.layer = 12
 	add_child(_ui)
-	_lens = Control.new()
+	_lens = ColorRect.new()
 	_lens.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_lens.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_lens.draw.connect(_draw_lens)
+	_lens.visible = false
+	var lm := ShaderMaterial.new()
+	lm.shader = Shader.new()
+	lm.shader.code = LENS
+	_lens.material = lm
 	_ui.add_child(_lens)
 	for top in [true, false]:
 		var b := ColorRect.new()
@@ -199,22 +246,23 @@ func _build_view() -> void:
 ## The side with the clearest view of both of you (not through a tree, a wall or a hill).
 func _pick_side() -> void:
 	var h := float(beast.cfg["height"])
-	_cam_r = clampf(1.9 + h * 0.95, 2.7, 5.2)
+	_cam_r = clampf(1.7 + h * 0.75, 2.5, 4.6)
 	var mid := _middle()
 	var best := -1.0
 	var flip := 1.0 if _rng.randf() < 0.5 else -1.0
-	for deg: float in [75.0, 100.0, 50.0, 125.0, 150.0, 25.0]:
+	var ideal := 58.0 if _style == "maul" else 78.0   # (pinned on the ground, you see it best from your end)
+	for deg: float in [ideal, ideal + 25.0, ideal - 25.0, ideal + 50.0, 150.0]:
 		for s: float in [flip, -flip]:
 			var a := deg_to_rad(deg) * s
 			var clear := _clear(mid, mid + _cam_offset(a))
-			var score := clear - absf(deg - 75.0) * 0.004
+			var score := clear - absf(deg - ideal) * 0.004
 			if score > best + 0.01:
 				best = score
 				_cam_side = a
 
 
 func _cam_offset(a: float) -> Vector3:
-	return (_toward * -1.0).rotated(Vector3.UP, a) * _cam_r + Vector3.UP * (0.15 + _cam_r * 0.05)
+	return (_toward * -1.0).rotated(Vector3.UP, a) * _cam_r + Vector3.UP * (0.3 + _cam_r * 0.09)
 
 
 ## How far along a -> b (0 to 1) you can see.
@@ -235,6 +283,13 @@ func _ground(at: Vector3, or_else: float) -> float:
 func _middle() -> Vector3:
 	var h := float(beast.cfg["height"]) if _beast_ok() else 1.4
 	return _start + _toward * 0.55 + Vector3.UP * clampf(0.35 + h * 0.36, 0.7, 1.7)
+
+
+func _beast_face() -> Vector3:
+	var h = beast.rig.get("head") if not beast.rig.is_empty() else null
+	if h is Node3D and is_instance_valid(h):
+		return (h as Node3D).global_position + Vector3.UP * 0.05
+	return beast.global_position + Vector3.UP * float(beast.cfg["height"]) * 0.82
 
 
 func _beast_ok() -> bool:
@@ -373,6 +428,10 @@ func _move_limbs(real: float) -> void:
 		if is_head and local.angle_to(from) > 1.1:   # (a neck only bends so far)
 			local = from.slerp(local, 1.1 / local.angle_to(from))
 		n.quaternion = Quaternion(from, local) if from.dot(local) > -0.999 else Quaternion(Vector3.RIGHT, PI)
+		if not is_head:   # elbows and knees: they fold when the limb whips about, and hang loose when you're limp
+			var j: Node3D = _rig["elbows" if i % 2 == 0 else "knees"][i / 2]
+			var fold := clampf(0.25 + vel.length() * 0.16 + 0.55 * alive * (0.5 + 0.5 * sin(t * 9.0 + i * 1.9)), 0.1, 1.7) * smoothstep(0.1, 0.6, room)
+			j.rotation.x = lerpf(j.rotation.x, fold if i % 2 == 0 else -fold, 1.0 - exp(-12.0 * delta))
 
 
 ## One wrench or bite.
@@ -389,7 +448,10 @@ func _hit(i: int) -> void:
 	Mats.blood(game, chest + _toward * 0.1)
 	if _blood and mine:
 		for k in range(2 + i * 2):
-			_spots.append([Vector2(_rng.randf(), _rng.randf()), _rng.randf_range(0.008, 0.035 + 0.012 * i), t])
+			if _spots.size() < 20:
+				var a := _rng.randf() * TAU   # (more of it toward the edges, so you still see what's happening)
+				var r := _rng.randf_range(0.3, 0.72)
+				_spots.append(Vector4(0.5 + cos(a) * r, 0.5 + sin(a) * r, _rng.randf_range(0.006, 0.022 + 0.01 * i), t))
 	if full and _blood and i >= 1:
 		_tear([1, 2, 4][i - 1] if _rng.randf() < 0.5 else [0, 3, 1][i - 1], side)
 
@@ -408,7 +470,7 @@ func _tear(i: int, side: Vector3) -> void:
 	add_child(holder)
 	holder.global_position = middle
 	n.reparent(holder, true)
-	var red := Mats.solid(Color(0.3, 0.01, 0.01), 0.25)
+	var red := Mats.solid(Color(0.2, 0.012, 0.01), 0.55)
 	var bone := Mats.solid(Color(0.85, 0.8, 0.7), 0.5)
 	var up: Vector3 = l["rest"]
 	Mats.ball(n, 0.07, up * 0.03, red, Vector3(1, 0.7, 1), 10)
@@ -424,11 +486,11 @@ func _tear(i: int, side: Vector3) -> void:
 
 func _spurt(on: Node3D, at: Vector3, dir: Vector3) -> void:
 	var e := CPUParticles3D.new()
-	e.amount = 46
+	e.amount = 90
 	e.lifetime = 0.6
 	e.local_coords = false
 	var q := QuadMesh.new()
-	q.size = Vector2(0.055, 0.055)
+	q.size = Vector2(0.03, 0.03)
 	q.material = Mats.particle_mat(false)
 	e.mesh = q
 	e.direction = dir
@@ -438,7 +500,8 @@ func _spurt(on: Node3D, at: Vector3, dir: Vector3) -> void:
 	e.gravity = Vector3(0, -9.8, 0)
 	e.scale_amount_min = 0.5
 	e.scale_amount_max = 1.5
-	e.color = Color(0.32, 0.01, 0.01)
+	e.color = Color(0.3, 0.008, 0.008) * (1.0 if game.daylight > 0.5 else 0.55)
+	e.color.a = 1.0
 	on.add_child(e)
 	e.position = at
 	var tw := e.create_tween()
@@ -487,11 +550,13 @@ func _move_camera(delta: float) -> void:
 	var rattle := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.07
 	var face := _middle() + Vector3.UP * 0.3
 	if _beast_ok():
-		face = beast.global_position + Vector3.UP * float(beast.cfg["height"]) * 0.82
+		face = _beast_face()
 	if t < POV:
 		# through your own eyes: it comes at you
 		var k := smoothstep(0.0, 0.22, t)
 		var eye := _cam_from.origin - _toward * 0.3 * smoothstep(0.15, POV, t)
+		if _style == "maul":   # it knocks you down, so it's over you
+			eye.y -= 0.85 * smoothstep(0.12, 0.5, t)
 		var want := _facing(eye, face)
 		_cam.global_transform = Transform3D(Basis(_cam_from.basis.get_rotation_quaternion().slerp(want, k)), eye + rattle)
 		_cam.fov = lerpf(75.0, 62.0, smoothstep(0.2, POV, t))
@@ -507,11 +572,11 @@ func _move_camera(delta: float) -> void:
 	if t > DROP and _beast_ok():   # at the end: low by the body, looking up at it
 		aim = aim.lerp((_doll.global_position + face) * 0.5, smoothstep(DROP, DROP + 0.6, t))
 	_look = aim if first else _look.lerp(aim, 1.0 - exp(-6.0 * delta))
-	var low := smoothstep(DROP - 0.2, LEN, t)
+	var low := smoothstep(DROP - 0.2, LEN, t) * 0.8
 	var off := _cam_offset(_cam_side + u * 0.09 * signf(_cam_side)) * (1.0 - 0.07 * u) + Vector3.DOWN * 0.75 * low
 	var at := mid + off
 	at = mid + (at - mid) * maxf(0.3, _clear(mid, at) - 0.06)
-	at.y = maxf(at.y, _ground(at + Vector3.UP * 1.2, at.y - 0.4) + 0.3)
+	at.y = maxf(at.y, _ground(at + Vector3.UP * 1.2, at.y - 0.6) + 0.5)
 	_cam.global_position = (at if first else _cam.global_position.lerp(at, 1.0 - exp(-7.0 * delta)))
 	_cam.global_basis = Basis(_facing(_cam.global_position, _look))
 	_cam.global_position += rattle
@@ -533,26 +598,12 @@ func _overlay(_delta: float) -> void:
 	_hint.modulate.a = 0.65 * smoothstep(SKIP_AFTER, SKIP_AFTER + 0.4, t)
 	_fade.color.a = clampf(_leaving / 0.33, 0.0, 1.0) if _leaving >= 0.0 else 0.0
 	if not _spots.is_empty():
-		_lens.queue_redraw()
-
-
-## Blood on the lens: a few dark drops that slowly run.
-func _draw_lens() -> void:
-	var size := _lens.size
-	for i in range(_spots.size()):
-		var s: Array = _spots[i]
-		var age: float = t - float(s[2])
-		var r: float = float(s[1]) * size.y * smoothstep(-0.02, 0.05, age)
-		var at: Vector2 = (s[0] as Vector2) * size
-		var run := minf(age * 0.02, 0.05) * size.y * (1.0 if i % 3 == 0 else 0.2)
-		var c := Color(0.23, 0.005, 0.005, 0.72)
-		_lens.draw_circle(at, r, c)
-		for k in range(4):   # not a perfect circle
-			var a := float(i * 7 + k * 5)
-			_lens.draw_circle(at + Vector2(cos(a), sin(a)) * r * 0.8, r * (0.35 + 0.2 * sin(a * 3.0)), c)
-		if run > 1.0:
-			_lens.draw_line(at, at + Vector2(0, r + run), c, maxf(2.0, r * 0.35))
-			_lens.draw_circle(at + Vector2(0, r + run), maxf(1.5, r * 0.25), c)
+		var m: ShaderMaterial = _lens.material
+		_lens.visible = true
+		m.set_shader_parameter("spots", _spots)
+		m.set_shader_parameter("count", _spots.size())
+		m.set_shader_parameter("now", t)
+		m.set_shader_parameter("aspect", size.x / maxf(size.y, 1.0))
 
 
 # ------------------------------------------------------------ the end

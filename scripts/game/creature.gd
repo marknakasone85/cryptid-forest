@@ -345,6 +345,8 @@ func can_finish() -> bool:
 
 ## How far in front of the person it stands.
 func finisher_reach() -> float:
+	if finisher_style() == "maul":   # (on all fours: its head is well in front of its feet)
+		return clampf(0.4 + float(cfg["height"]) * 0.95, 0.9, 1.7)
 	return clampf(0.55 + float(cfg["height"]) * 0.28, 0.75, 1.35)
 
 
@@ -376,7 +378,9 @@ func stop_finisher() -> void:
 func _finish_tick(delta: float) -> void:
 	finish_t += delta
 	var k := 1.0 - exp(-11.0 * delta)
-	global_position = global_position.lerp(finish_at, k)
+	# it stands back for a moment, then comes at you
+	var rear := finish_at - Vector3(sin(yaw), 0, cos(yaw)) * 1.0 * (1.0 - smoothstep(0.22, 0.6, finish_t))
+	global_position = global_position.lerp(rear, k)
 	prev_pos = global_position
 	rotation.y = lerp_angle(rotation.y, yaw, k)
 	if state == DEAD or finish_t >= FINISH_LEN:
@@ -405,7 +409,7 @@ func finisher_hold() -> Transform3D:
 	var f := Vector3(sin(yaw), 0, cos(yaw))
 	var o := global_position + f * (0.4 + h * 0.2)
 	match finisher_style():
-		"maul": o.y += 0.3
+		"maul": o += f * (h * 0.45) + Vector3.UP * 0.25
 		"carry": o.y += 1.35 + maxf(0.0, minf(finish_t, 3.0) - 0.7) * 0.7
 		"quiet": o.y += 1.45
 		_: o.y += h * 0.72

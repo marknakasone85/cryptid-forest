@@ -3381,6 +3381,10 @@ func _debug_spawns() -> void:
 		Profile.give_weapon(Settings.arg("weapon"))
 		local_player.refresh_loadout()
 		local_player.equip_weapon(Settings.arg("weapon"))
+	if Settings.has_arg("death"):   # --death=KIND --death-sheet=FILE: pictures of how it kills you (scripts/dev/death_shots.gd)
+		var ds: Node = load("res://scripts/dev/death_shots.gd").new()
+		ds.set("game", self)
+		add_child(ds)
 	if Settings.has_arg("no-hud"):   # screenshots: the picture only, no words on screen
 		hud.visible = false
 	for act: Array in [["fire-at", "fire"], ["reload-at", "reload"], ["aim-at", "aim_toggle"]]:   # screenshots: press these S seconds in

@@ -21,6 +21,15 @@ const LOOKS := {
 	"danny": [Color(0.75, 0.45, 0.15), Color(0.25, 0.3, 0.45), Color(0.86, 0.7, 0.58), Color(0.6, 0.4, 0.2), ""],
 }
 
+## Hair and beards.
+const FACES := {
+	"sheriff": {"hair": Color(0.3, 0.27, 0.24), "beard": Color(0, 0, 0, 0), "stubble": 0.7}, "hank": {"beard": Color(0.2, 0.13, 0.08)},
+	"silas": {"hair": Color(0.55, 0.53, 0.5), "beard": Color(0.6, 0.58, 0.55)}, "jo": {"long": true, "stubble": 0.0, "hair": Color(0.05, 0.035, 0.03)},
+	"earl": {"beard": Color(0.42, 0.22, 0.1), "hair": Color(0.4, 0.21, 0.1)}, "maya": {"hair": Color(0.07, 0.05, 0.04)}, "ben": {"hair": Color(0.03, 0.025, 0.02)},
+	"dell": {"beard": Color(0.35, 0.3, 0.26), "hair": Color(0.35, 0.3, 0.26)}, "wade": {"beard": Color(0.3, 0.2, 0.12)}, "danny": {"stubble": 0.0, "hair": Color(0.32, 0.2, 0.1)},
+	"leo": {"stubble": 0.0, "hair": Color(0.3, 0.2, 0.1)},
+}
+
 ## Where Granny Nell's bandage goes for each place a silver bullet can hit the Hollow Witch
 ## (game.WITCH_PARTS): [rig part, centre in that part, ring size (inner, outer radius), height scale].
 const BANDAGE := {
@@ -44,7 +53,7 @@ var _base_yaw := 0.0
 func setup(id: String) -> void:
 	npc_id = id
 	var look: Array = LOOKS.get(id, LOOKS["sheriff"])
-	rig = Models.human(look[0], look[1], look[2], look[3], str(look[4]))
+	rig = Models.human(look[0], look[1], look[2], look[3], str(look[4]), FACES.get(id, {}))
 	add_child(rig["root"])
 	if id == "nell":
 		_granny()
@@ -74,11 +83,7 @@ func setup(id: String) -> void:
 ## Granny Nell: a long dark skirt, a woollen shawl round her shoulders and a basket of herbs.
 func _granny() -> void:
 	var root: Node3D = rig["root"]
-	var skirt := Mats.solid(Color(0.13, 0.11, 0.13), 0.95)
-	Mats.cyl(root, 0.19, 0.3, 0.66, Vector3(0, 0.62, 0), skirt, Vector3.ZERO, 14)
-	var wool := Mats.solid(Color(0.36, 0.2, 0.32), 1.0)   # a plum knitted shawl
-	Mats.ball(root, 0.27, Vector3(0, 1.5, 0.02), wool, Vector3(1.15, 0.42, 0.85), 14)
-	Mats.ball(root, 0.2, Vector3(0, 1.36, 0.1), wool, Vector3(1.0, 1.0, 0.45), 12)   # the shawl hanging down her back
+	Models.PEOPLE.granny(root)
 	var arms: Array = rig["arms"]
 	var hand: Node3D = arms[1]
 	var basket := Mats.cyl(hand, 0.12, 0.09, 0.13, Vector3(0, -0.74, -0.06), Mats.wood(Color(0.55, 0.42, 0.24)), Vector3.ZERO, 10)

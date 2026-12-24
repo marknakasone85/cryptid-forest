@@ -5,58 +5,11 @@ extends RefCounted
 ## code moves (legs, arms, head...).
 
 # ---------------------------------------------------------------- people (face -Z)
-static func human(jacket: Color, pants: Color, skin: Color, accent: Color, hat: String = "") -> Dictionary:
-	var root := Node3D.new()
-	var jm := Mats.solid(jacket)
-	var pmat := Mats.solid(pants)
-	var sm := Mats.solid(skin, 0.7)
-	var legs: Array = []
-	for sx: float in [-0.11, 0.11]:
-		var piv := Node3D.new()
-		piv.position = Vector3(sx, 0.95, 0)
-		root.add_child(piv)
-		Mats.capsule(piv, 0.085, 0.92, Vector3(0, -0.46, 0), pmat)
-		Mats.box(piv, Vector3(0.12, 0.08, 0.26), Vector3(0, -0.91, -0.05), Mats.solid(Color(0.12, 0.09, 0.07)))
-		legs.append(piv)
-	var torso := Mats.capsule(root, 0.2, 0.72, Vector3(0, 1.3, 0), jm)
-	torso.scale = Vector3(1.0, 1.0, 0.75)
-	Mats.box(root, Vector3(0.42, 0.06, 0.32), Vector3(0, 1.02, 0), Mats.solid(Color(0.15, 0.1, 0.06)))
-	Mats.box(root, Vector3(0.34, 0.1, 0.27), Vector3(0, 1.58, 0), Mats.solid(accent))
-	var arms: Array = []
-	for sx: float in [-0.27, 0.27]:
-		var piv := Node3D.new()
-		piv.position = Vector3(sx, 1.53, 0)
-		root.add_child(piv)
-		Mats.capsule(piv, 0.065, 0.62, Vector3(0, -0.3, 0), jm)
-		Mats.ball(piv, 0.055, Vector3(0, -0.63, 0), sm)
-		arms.append(piv)
-	var head := Node3D.new()
-	head.position = Vector3(0, 1.65, 0)
-	root.add_child(head)
-	Mats.ball(head, 0.12, Vector3(0, 0.1, 0), sm, Vector3(0.9, 1.08, 0.95))
-	Mats.ball(head, 0.02, Vector3(-0.045, 0.13, -0.11), Mats.solid(Color(0.05, 0.05, 0.05)))
-	Mats.ball(head, 0.02, Vector3(0.045, 0.13, -0.11), Mats.solid(Color(0.05, 0.05, 0.05)))
-	match hat:
-		"sheriff":
-			Mats.cyl(head, 0.2, 0.22, 0.03, Vector3(0, 0.2, 0), Mats.solid(Color(0.55, 0.42, 0.25)))
-			Mats.cyl(head, 0.1, 0.12, 0.13, Vector3(0, 0.27, 0), Mats.solid(Color(0.55, 0.42, 0.25)))
-		"cap":
-			Mats.ball(head, 0.125, Vector3(0, 0.15, 0), Mats.solid(accent), Vector3(1.0, 0.6, 1.0))
-			Mats.box(head, Vector3(0.18, 0.02, 0.12), Vector3(0, 0.15, -0.14), Mats.solid(accent))
-		"fur":
-			Mats.ball(head, 0.14, Vector3(0, 0.16, 0), Mats.solid(Color(0.35, 0.27, 0.18)), Vector3(1.0, 0.8, 1.0))
-			Mats.cyl(head, 0.0, 0.08, 0.2, Vector3(0, -0.05, -0.08), Mats.solid(Color(0.75, 0.75, 0.72)), Vector3(-0.3, 0, 0))
-		"granny":   # Granny Nell: white hair pulled back into a bun
-			var hm := Mats.solid(Color(0.92, 0.92, 0.93), 1.0)
-			Mats.ball(head, 0.132, Vector3(0, 0.14, 0.025), hm, Vector3(1.03, 0.8, 1.05))
-			Mats.ball(head, 0.072, Vector3(0, 0.16, 0.135), hm)
-		"bun":
-			Mats.ball(head, 0.13, Vector3(0, 0.14, 0.02), Mats.solid(Color(0.75, 0.73, 0.7)))
-			Mats.ball(head, 0.07, Vector3(0, 0.22, 0.1), Mats.solid(Color(0.75, 0.73, 0.7)))
-		_:
-			Mats.ball(head, 0.125, Vector3(0, 0.15, 0.02), Mats.solid(Color(0.2, 0.14, 0.09)), Vector3(1.0, 0.7, 1.0))
-	return {"root": root, "legs": legs, "arms": arms, "head": head, "torso": torso, "kind": "human",
-		"hand": arms[1]}
+const PEOPLE := preload("res://scripts/game/people.gd")
+
+
+static func human(jacket: Color, pants: Color, skin: Color, accent: Color, hat: String = "", opts: Dictionary = {}) -> Dictionary:
+	return PEOPLE.human(jacket, pants, skin, accent, hat, opts)
 
 
 static func animate_human(rig: Dictionary, phase: float, speed: float, crouch: float, t: float) -> void:
@@ -66,6 +19,13 @@ static func animate_human(rig: Dictionary, phase: float, speed: float, crouch: f
 	(legs[0] as Node3D).rotation.x = sin(phase) * swing
 	(legs[1] as Node3D).rotation.x = -sin(phase) * swing
 	(arms[0] as Node3D).rotation.x = -sin(phase) * swing * 0.7
+	if rig.has("knees"):
+		var bend := minf(swing * 1.7, 1.2)
+		for i in range(2):   # the leg coming forward bends at the knee; crouching bends both
+			var s := 1.0 if i == 0 else -1.0
+			(rig["knees"][i] as Node3D).rotation.x = -(0.06 + bend * maxf(0.0, cos(phase) * s + 0.15) + crouch * 1.55)
+			(legs[i] as Node3D).rotation.x += crouch * 0.85
+			(rig["elbows"][i] as Node3D).rotation.x = 0.22 + swing * 0.55
 	var root: Node3D = rig["root"]
 	root.position.y = -crouch * 0.45 + absf(sin(phase)) * 0.04 * minf(speed, 1.0)
 	(rig["head"] as Node3D).rotation.z = sin(t * 0.7) * 0.02
