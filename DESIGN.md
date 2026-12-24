@@ -682,6 +682,15 @@ then the monster tearing them apart, kind of like Dead Space."
   waits up to 3 minutes, for the first minute of play too. Tests: `--slow-load=SECS`, `--slow-start=SECS`.
 - **No hitch when a monster first appears:** its hit shapes are worked out on the loading screen (Creature.warm_hulls).
 - **A trap you look straight down at wins** over firewood or a crate close by.
+- **Monsters.** The main ones are sculpted as digital clay by our own scripts (`tools/monsters/`, rebuilt with
+  `bake.sh`) and stored in `art/monsters/` (1.6 MB). `monster_motion.gd` moves them on every computer: planted
+  feet, breathing, twitches, a head and eyes that follow the nearest player, a jaw that opens, and a wendigo that
+  charges on all fours. Stalkers hide behind a tree, lean out, and slip back when you look at them; near one, the
+  night goes silent and then you hear it breathe. Scares never do damage, and the sting sound plays at most every
+  150 seconds. Invisible hulls follow the pose, so bullets hit the body you see (93-100% of it; the deer was 49% at
+  the worst angle); head shots still use the skull or head ball. `pose_finisher`, `finisher_hold` and
+  `finisher_style` ("maul", "lift", "carry", "quiet") drive the death scenes. `--pt-monsters` checks all of this.
+  Not resculpted yet: squirrel, deer, fairy, the coyote's body; the dwarf's beard is still a bit toy-like.
 - **Realistic woods** (art/woods, woods.gd). Trees, bushes, ground and buildings use original pictures baked by
   `tools/bake_textures.py` (rerun it, then re-import, to change them). `_forest()` still makes the same random
   calls in the same order, so every computer builds the same world; it only fills lists, which `_plant()` turns
