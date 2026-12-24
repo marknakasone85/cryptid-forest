@@ -1811,9 +1811,9 @@ func _forest() -> void:
 		var list: Array = chunks[key]
 		if list.is_empty():
 			continue
-		bush_mmis[key] = [_batch(list, WOODS.bush(Settings.quality < 1), false, 0.0, 70.0 if Settings.quality >= 1 else 140.0)]
+		bush_mmis[key] = [_batch(list, WOODS.bush(Settings.quality < 1), false, 0.0, 85.0 if Settings.quality >= 1 else 140.0)]      # (a CHUNK's corner on a hillside is 80 m from its middle)
 		if Settings.quality >= 1:
-			(bush_mmis[key] as Array).append(_batch(list, WOODS.bush(true), false, 70.0, 150.0))
+			(bush_mmis[key] as Array).append(_batch(list, WOODS.bush(true), false, 85.0, 150.0))
 
 
 var _lots := {}      # what to plant: "kind|cell" -> [[transform, colour], ...]

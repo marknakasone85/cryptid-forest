@@ -20,6 +20,11 @@ const SHOTS := {
 	"valley": ["hollow", ["beacon_0", -7, -9], "town", 15.0, false, 7.0, 3.0],
 	"town": ["hollow", "store_street", "gunshop_front", 14.0, false, 0.0, 1.65],
 	"town_night": ["hollow", "gunshop_street", "store_front", 22.0, true, 0.0, 1.65],
+	"in_bush": ["hollow", "bush", 0.0, 13.0, false, 0.0, 1.1],
+	"by_bush": ["hollow", ["bush", 0, 5], "bush", 13.0, false, 0.0, 1.65],
+	"by_bush_far": ["hollow", ["bush", 0, 22], "bush", 13.0, false, 0.0, 3.0],
+	"in_bush_up": ["hollow", "bush", 140.0, 13.0, false, 0.0, 1.65],
+	"in_bush_night": ["hollow", "bush", 0.0, 22.5, true, 0.0, 1.1],
 	"town_high": ["hollow", ["town", 6, 30], "town_fire", 10.0, false, 3.0, 9.0],
 	"cabin": ["hollow", ["cabin_1", 9, 11], "cabin_1", 16.0, false, 3.0, 1.65],
 	"cabin_night": ["hollow", ["cabin_1", 7, 9], "cabin_1", 22.5, true, 2.0, 1.65],
@@ -85,6 +90,12 @@ func _run() -> void:
 		_dump(Settings.arg("dump"))
 		get_tree().quit()
 		return
+	if not world.bush_cells.is_empty():
+		var c := 0      # the biggest thicket, from the inside
+		for i in range(world.bush_cells.size()):
+			if float(world.bush_cells[i]["r"]) > float(world.bush_cells[c]["r"]):
+				c = i
+		world.locations["bush"] = world.bush_cells[c]["pos"]
 	if Settings.has_arg("list"):
 		for k in world.locations:
 			print("LOC ", k, " ", world.locations[k])

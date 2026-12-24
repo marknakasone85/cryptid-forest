@@ -64,6 +64,7 @@ uniform float base_h = 0.0;
 uniform float tint_wood = 0.0;
 uniform float gloss = 0.0;
 uniform float grey = 0.3;      // takes the edge off the brightest colours
+uniform float near_clear = 1.4;
 varying vec3 puff;
 varying float wood;
 """ + WIND + """
@@ -78,6 +79,8 @@ void fragment() {
 	// far off, the small copies of the picture lose their thin parts: give them some back
 	float lod = textureQueryLod(leaves, UV).x;
 	ALPHA = t.a * (1.0 + max(lod, 0.0) * 0.28);
+	// right in front of your eyes they thin out, so you can see out of the thicket you're hiding in
+	ALPHA *= mix(0.3, 1.0, smoothstep(0.5, near_clear, length(VERTEX)));
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
 	vec3 soft = mix(COLOR.rgb, vec3(dot(COLOR.rgb, vec3(0.35, 0.55, 0.1))), grey);
 	vec3 tint = mix(soft, vec3(0.23, 0.2, 0.18), wood * (1.0 - tint_wood));
@@ -535,7 +538,9 @@ static func bush(far: bool) -> Mesh:
 		var base := Vector3(cos(a), 0, sin(a)) * r.randf_range(0.0, 0.35) + Vector3(0, -0.72, 0)
 		var side := Vector3(-sin(a), r.randf_range(-0.35, 0.35), cos(a)).normalized()
 		_card(st, [base, base + d * ln * 0.55, base + d * ln + Vector3.DOWN * 0.1], side, ln * 0.95, 0.0 if far else 0.12, LAUREL, norm, 0.38, 1.0, 0.8)
-	var m := _finish(st, leaf_mat(0.0, false, 0.8))
+	var mat := leaf_mat(0.0, false, 0.8)
+	mat.set_shader_parameter("near_clear", 1.3)
+	var m := _finish(st, mat)
 	_c[key] = m
 	return m
 
