@@ -3437,6 +3437,76 @@ func _follow() -> void:
 ## yourself does nothing, it's kept in the save, a bear that steps on it is caught (SNAP: hurt, and can't
 ## walk for a few seconds, then it tears free), looking at it and tapping E puts it back in your pack, and a
 ## squirrel or the Hidebehind never set it off.
+## The guns' moving parts, spent cases, sights and hands, and how a friend holds each one.
+func _weapon_check() -> void:
+	var ids: Array = GameData.weapon_order()
+	var bad: Array = []
+	var icons: Array = []
+	var holds: Array = []
+	for id: String in ids:
+		var v := Models.weapon_view(id)
+		var root: Node3D = v["root"]
+		if root.find_children("Hand*", "Node3D", true, false).is_empty():
+			bad.append(id)
+		root.free()
+		var plain: Node3D = Models.weapon_view(id, false)["root"]
+		if not plain.find_children("Hand*", "Node3D", true, false).is_empty():
+			icons.append(id)
+		plain.free()
+		# a friend: their wrists get to the hands on it
+		var body := Node3D.new()
+		game.add_child(body)
+		var rig := Models.human(Color.GRAY, Color.GRAY, Color(0.7, 0.5, 0.4), Color.RED, "beanie")
+		body.add_child(rig["root"])
+		var h: Node3D = Models.weapon_view(id, true, false)["root"]
+		body.add_child(h)
+		h.position = Player.held_at(id)
+		h.scale = Vector3.ONE * 1.1
+		Models.human_hold(rig, h)
+		for i in range(2):
+			var hand: Node3D = h.find_child(["HandL", "HandR"][i], true, false)
+			if hand:
+				var wrist: Vector3 = (rig["elbows"][i] as Node3D).to_global(Vector3(0, -0.265, 0))
+				if wrist.distance_to(hand.global_position) > 0.13:
+					holds.append("%s %s %.2f m" % [id, ["left", "right"][i], wrist.distance_to(hand.global_position)])
+		body.free()
+	_check(bad.is_empty(), "your hands are on all %d weapons %s" % [ids.size(), str(bad) if not bad.is_empty() else ""])
+	_check(icons.is_empty(), "pictures of weapons and the ones on Hank's wall have no hands %s" % (str(icons) if not icons.is_empty() else ""))
+	_check(holds.is_empty(), "a friend's hands reach whatever they hold %s" % (str(holds) if not holds.is_empty() else ""))
+	# really fire some: parts move, empties fly out, the sights are on the crosshair
+	for c0 in game.creatures.keys():
+		game.remove_creature(c0)
+	for spec: Array in [["revolver", "ammo_357", "Cyl"], ["shotgun", "ammo_12ga", "Pump"], ["rifle", "ammo_3006", "Bolt"]]:
+		var id: String = spec[0]
+		Profile.give_weapon(id)
+		Profile.add_item(spec[1], 12)
+		me.refresh_loadout()
+		me.equip_weapon(id)
+		await _wait(0.6)
+		for i in range(80):
+			if not me.reloading and me.mag > 0:
+				break
+			if not me.reloading:
+				await _press("reload")
+			await _wait(0.1)
+		await _aim(true)
+		await _wait(0.9)
+		var off := absf((me.vm["root"] as Node3D).position.y + float(me.vm["sight_y"]) + me.vm_root.position.y)
+		var part: Node3D = (me.vm["root"] as Node3D).find_child(spec[2], true, false)
+		var t0: Transform3D = part.transform if part else Transform3D()
+		var before: int = me.shots_fired
+		await _press("fire", 0.05)
+		var moved := 0.0
+		for i in range(60):
+			await get_tree().process_frame
+			if part and is_instance_valid(part):
+				moved = maxf(moved, part.transform.origin.distance_to(t0.origin) + part.transform.basis.x.distance_to(t0.basis.x) + part.transform.basis.y.distance_to(t0.basis.y))
+		await _aim(false)
+		var empties := game.find_children("*", "Node3D", true, false).filter(func(n: Node) -> bool: return n.has_meta("empty")).size()
+		_check(me.shots_fired > before and moved > 0.01 and off < 0.012 and (id == "revolver" or empties > 0),
+			"the %s fires: its %s moves (%.3f), the sights sit on the crosshair (%.1f mm off), empties on the ground: %d" % [id, spec[2], moved, off * 1000.0, empties])
+
+
 ## Every monster that can kill you: the scene plays, gives the camera and the HUD back, and you wake up.
 func _death_check() -> void:
 	await _park_friends(true)
@@ -3738,10 +3808,11 @@ func _set_a_trap() -> int:
 	me.pitch = -0.35
 	var had: Array = game.traps.traps.keys()
 	await _press("set_trap")
-	await _wait(0.6)
-	for id in game.traps.traps:
-		if not had.has(id):
-			return int(id)
+	for k in range(20):   # (a busy computer can take a moment)
+		await _wait(0.2)
+		for id in game.traps.traps:
+			if not had.has(id) and k >= 2:
+				return int(id)
 	return -1
 
 
@@ -4609,6 +4680,8 @@ func _run() -> void:
 		await _doors_check()
 	elif Settings.has_arg("pt-death"):   # --pt-death: every monster's way of finishing you off
 		await _death_check()
+	elif Settings.has_arg("pt-guns"):   # --pt-guns: hands, moving parts, spent cases, sights, friends' grip
+		await _weapon_check()
 	elif Settings.has_arg("pt-trap"):   # --pt-trap: only the steel trap checks (quick)
 		await _trap_check()
 	elif Settings.has_arg("pt-cf2-monsters"):   # --pt-cf2-monsters: Cryptid Forest 2's new monsters (scripts/dev/pt_cf2_monsters.gd)

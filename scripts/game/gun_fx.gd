@@ -164,6 +164,7 @@ static func impact(scene: Node3D, at: Vector3, normal: Vector3) -> void:
 static func eject(scene: Node3D, id: String, at: Vector3, right: Vector3, up: Vector3, carry: Vector3, n: int = 1) -> void:
 	for i in range(n):
 		var e := Empty.new()
+		e.set_meta("empty", true)
 		if id == "shotgun":
 			G._shotshell(e)
 		else:
