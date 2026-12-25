@@ -367,7 +367,8 @@ func _flat_and_faces() -> void:
 		var hips := (c.rig["body"] as Node3D).to_global(c.motion._hip)
 		var hy: float = head.y - c._lie_y(Vector3(head.x, c.global_position.y, head.z))
 		y = c._lie_y(Vector3(hips.x, c.global_position.y, hips.z))   # (the ground under them, on a bank too)
-		if hy > 0.95 or hy < -0.35 or hips.y - y > 0.8 or hips.y - y < -0.3:
+		var edge := absf(c._slope) > 0.5   # (over the lip of a steep bank, part of it sticks out)
+		if hy > (0.95 if not edge else 1.6) or hy < -0.35 or hips.y - y > 0.8 or hips.y - y < -0.3:
 			odd.append("%s: head %.2f m, hips %.2f m over the ground (slope %.2f)" % [kind, hy, hips.y - y, c._slope])
 		game.remove_creature(c.cid)
 	_check(odd.is_empty(), "killed at a run, they lie flat on the ground %s" % str(odd))

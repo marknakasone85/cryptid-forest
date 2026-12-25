@@ -100,6 +100,8 @@ game runs slowly it switches to simpler graphics by itself (Settings on the home
 
 ### Monsters & dangerous animals
 
+![The monster page: Bigfoot in the woods, what it is, how it gets you and how to beat it](docs/screenshots/monster-guide.jpg)
+
 A button on the home screen: every monster and dangerous animal, alive in the woods, with what it is, how it gets you
 (press **Watch**), how to beat it, and the legend behind it or what to do if you meet a real one. Gory; untick **Blood**
 in Settings for the gentle version. Nothing there touches your save.
