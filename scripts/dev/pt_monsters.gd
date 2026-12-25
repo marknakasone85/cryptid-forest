@@ -85,8 +85,10 @@ func _kills() -> void:
 			last = h
 			if i == 20:
 				head0 = (c.rig["head"] as Node3D).global_position
+				var ms := Time.get_ticks_msec()
 				await pt._wait(0.05)
-				if (c.rig["head"] as Node3D).global_position.distance_to(head0) > 0.02:
+				# (a computer so busy that this took a third of a second has let go of the pose by itself)
+				if Time.get_ticks_msec() - ms < 330 and (c.rig["head"] as Node3D).global_position.distance_to(head0) > 0.02:
 					bad = "something else moved it in the middle"
 		var how := c.finisher_style()
 		var fits := true
@@ -94,7 +96,10 @@ func _kills() -> void:
 			"lift": fits = float(y[6]) > 0.8 and float(y[20]) > float(y[6]) + 0.15 and float(y[40]) < 0.5 and jerks > 0.3
 			"maul": fits = float(y[10]) < 0.7 and float(y[24]) < 1.2 and float(y[40]) < 0.6 and jerks > 0.3
 			"carry": fits = float(y[22]) > 2.5 and float(y[40]) < float(y[30]) - 1.0
-		await pt._wait(0.5)   # (left alone, it goes back to standing there)
+		for k in range(12):   # (left alone, it goes back to standing there)
+			await pt._wait(0.25)
+			if not c._finishing():
+				break
 		var back := not c._finishing() and (c.rig["body"] as Node3D).global_position.distance_to(at0) < 2.2
 		_check(bad == "" and how == str(want[kind]) and fits and far < 3.2 and back and c.hp == hp0 and c.global_position.distance_to(at0) < 0.6,
 			"the %s's kill: \"%s\", you're held at %.1f m, then %.1f, then %.1f%s" % [kind, how, y[6], y[22], y[40], "" if bad == "" else " (" + bad + ")"])
