@@ -659,7 +659,7 @@ then the monster tearing them apart, kind of like Dead Space."
 - **Guns in your hands** (scripts/game/gun_kit.gd, gun_models.gd, gun_fx.gd): every gun, bow and tool is built
   in code from lathe-turned and lofted steel, wood and brass, and held by real hands: fingerless gloves, a knit
   cuff and a red plaid sleeve. The parts move: the pump, bolt, lever, hammer and cylinder; shells pushed in one
-  at a time; the empties fly out, bounce and lie there. Muzzle flash, smoke, a spring kick. Aiming lines the
+  at a time; the empties fly out, bounce and lie there. Muzzle flash, a wisp of smoke, a spring kick. Aiming lines the
   real sights up with the crosshair, and your trigger hand drops out of the way. Shop and pack icons have no hands.
 - **People, v0.17 (2026-12-25, the user: "Is there any way to improve the appearance of people? All the other graphics look
   amazing")** (scripts/game/folk.gd, folk_rig.gd): fifteen townsfolk and four player bodies, each with their own age, face,
@@ -1282,6 +1282,12 @@ with the headlamp, chalk, Pip, cold iron and the Beast of Bladenboro.
 
 ## Notes and decisions
 
+- **After the user's Part 1 playthrough (v0.17.1, 2026-12-25: "it feels really good").** *Gun smoke* hid the hits and the
+  follow-up shot: it's thin now and gone in a third of a second (it hung for a second and a half). *Skinning* (Blood and
+  gore on): the body comes apart while the bar fills (scripts/game/butcher.gd): a gash, the hide off, legs, arms, head,
+  with the knife in your hand; the same 1.5 s as before, on every computer that has Blood on. Stop half-way and it
+  stays half done. What's left lies there 8 s. With Blood off it's as it always was. The Sheepsquatch's haze is soft now
+  (its puffs were hard dark balls), and blood on the ground is no longer painted onto smoke.
 - **The whole map, checked** (scripts/dev/pt_map.gd, v0.16.3; the user, 2026-12-25: "no places people get stuck ...
   buildings that are like not at the right level of the floor"). `--playthrough --pt-map --seed=N` (Cinder Gap: add
   `--part2 --chapter=16`; Godot's `--fixed-fps 60` before `--` makes it quicker): every building's floor against the

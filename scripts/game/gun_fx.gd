@@ -1,5 +1,5 @@
 extends RefCounted
-## What a gun does when it goes off: a ragged flash, powder smoke that hangs and drifts, a thread of smoke from
+## What a gun does when it goes off: a ragged flash, a wisp of smoke that's gone in a blink, a thread from
 ## the barrel, empties that spin out and clink on the ground, and dust and chips where the shot lands.
 
 const G := preload("res://scripts/game/gun_models.gd")
@@ -52,6 +52,7 @@ static func _smoke_mat() -> StandardMaterial3D:
 static func _puff(scene: Node3D, at: Vector3, dir: Vector3, n: int, size: float, speed: float, life: float, col: Color) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.one_shot = true
+	p.layers = 4   # (blood on the ground isn't painted onto smoke: Mats.off_decals)
 	p.explosiveness = 0.92
 	p.amount = n
 	p.lifetime = life
@@ -120,9 +121,11 @@ static func shot(scene: Node3D, id: String, at: Vector3, dir: Vector3, muzzle: N
 	scene.get_tree().create_timer(0.045).timeout.connect(func() -> void:
 		if is_instance_valid(fl):
 			fl.queue_free())
-	_puff(scene, at + dir * 0.12, dir, int(9 * big), 0.34 * big, 3.4 * big, 1.5, Color(0.62, 0.6, 0.57, 0.2))
+	# modern smokeless powder: thin, and gone in a third of a second, so you see your hit and can shoot again (the user,
+	# 2026-12-25: the cloud it used to leave hung in front of the sights for a second and a half)
+	_puff(scene, at + dir * 0.12, dir, int(6 * big), 0.26 * big, 4.2 * big, 0.32, Color(0.62, 0.6, 0.57, 0.11))
 	if muzzle:   # a thread of smoke curling off the hot barrel
-		var w := _puff(scene, at, Vector3.UP, 10, 0.05, 0.22, 1.6, Color(0.7, 0.68, 0.66, 0.16))
+		var w := _puff(scene, at, Vector3.UP, 5, 0.03, 0.22, 0.5, Color(0.7, 0.68, 0.66, 0.09))
 		w.explosiveness = 0.0
 		w.one_shot = true
 		w.spread = 9.0
@@ -130,7 +133,7 @@ static func shot(scene: Node3D, id: String, at: Vector3, dir: Vector3, muzzle: N
 
 ## Dust, chips and a few sparks where a shot hits the world.
 static func impact(scene: Node3D, at: Vector3, normal: Vector3) -> void:
-	_puff(scene, at + normal * 0.04, normal, 6, 0.3, 1.8, 0.9, Color(0.42, 0.36, 0.28, 0.42))
+	_puff(scene, at + normal * 0.04, normal, 5, 0.22, 2.0, 0.4, Color(0.42, 0.36, 0.28, 0.32))
 	var c := CPUParticles3D.new()
 	c.one_shot = true
 	c.explosiveness = 1.0

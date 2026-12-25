@@ -4,10 +4,10 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.17.0"   # both computers need the same version to play together
+const GAME_VERSION := "0.17.1"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: real people! Everyone in Hollow Creek has their own face, hair and clothes. They look at you, blink, and move their mouths when they talk. You and your friends look real too."
-const WHATS_NEW_2 := "New: real people! Everyone has their own face, hair and clothes. They look at you, blink, and move their mouths when they talk. You and your friends look real too."
+const WHATS_NEW := "New: gun smoke clears in a blink, so you see your hits and can shoot again. With Blood and gore on, you see your catch being skinned and cut up as you take it, as quick as before. And everyone has a real face now."
+const WHATS_NEW_2 := "New: gun smoke clears in a blink, so you see your hits and can shoot again. With Blood and gore on, you see your catch being skinned and cut up as you take it, as quick as before. And everyone has a real face now."
 
 # Collision layers (bit values).
 const L_WORLD := 1

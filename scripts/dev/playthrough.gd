@@ -3416,6 +3416,18 @@ func _follow() -> void:
 	var cave := {"power": false, "planks": 0, "boat": 0.0, "rode": false, "told": false, "lit": 0}
 	while true:
 		await _wait(1.0)
+		# the host's --pt-butcher-lan: a body coming apart, stroke by stroke
+		for bc in game.creatures:
+			var bcr: Creature = game.creatures[bc]
+			if bcr.butcher and not bcr.harvested and bcr.butcher._playing <= 0.0 and bcr.butcher.done > 0 and bcr.butcher.done < bcr.butcher.strokes.size() and not scenes_seen.has("h%d" % bc):
+				scenes_seen["h%d" % bc] = true
+				_check(true, "follower: they stopped half-way, and it stopped here too (%d of %d strokes)" % [bcr.butcher.done, bcr.butcher.strokes.size()])
+			if bcr.butcher and bcr.butcher.by != 0 and not scenes_seen.has("b%d" % bc) and bcr.harvested:
+				scenes_seen["b%d" % bc] = true
+				_check(bcr.butcher.done == bcr.butcher.strokes.size() and Settings.blood, "follower: I saw the %s being skinned (%d strokes)" % [bcr.type, bcr.butcher.done])
+			elif bcr.harvested and not Settings.blood and bcr.butcher == null and not scenes_seen.has("b%d" % bc):
+				scenes_seen["b%d" % bc] = true
+				_check(true, "follower: my Blood is off, and nothing of the skinning shows")
 		# the host's --pt-death-lan: what this computer sees of it
 		for pid in game.death_scenes:
 			var ds = game.death_scenes[pid]
@@ -3628,6 +3640,218 @@ func _death_check() -> void:
 	Settings.blood = blood0
 	game.hour = h0
 	godmode = was_god
+
+
+## Kills one in front of you and looks at it, ready for E. Null if it can't.
+func _carcass(kind: String) -> Creature:
+	for c0 in game.creatures.keys():
+		game.remove_creature(c0)
+	await _wait(0.2)
+	var at: Vector3 = _clear_spot(2.2)
+	var c: Creature = game.spawn_creature(kind, at + Vector3.UP * 0.2)
+	if c == null:
+		return null
+	c.frozen = true
+	await _wait(0.3)
+	c._die(me.peer_id)
+	await _wait(1.4)
+	await _walk_to(c.global_position + (me.global_position - c.global_position).normalized() * 1.4)
+	_look_at(c.global_position + Vector3.UP * 0.1)
+	await _wait(0.4)
+	return c
+
+
+## Gun smoke is gone in a blink; an animal comes apart while its bar fills (Blood on), taking no longer than ever.
+func _butcher_check() -> void:
+	await _park_friends(true)
+	game._t_spawn = 99999.0
+	godmode = true
+	var blood0: bool = Settings.blood
+	Settings.blood = true
+	var hold: float = me._hold(1.5)
+	await _walk_to(_woods_spot())   # (away from anyone to talk to)
+	await _wait(1.0)
+	# smoke
+	Profile.give_weapon("rifle")
+	me.refresh_loadout()
+	me.equip_weapon("rifle")
+	await _wait(0.6)
+	var fx = load("res://scripts/game/gun_fx.gd")
+	fx.shot(game, "shotgun", me.eye_pos() + me.look_dir() * 0.6, me.look_dir(), me.vm["muzzle"])
+	var puffs := game.find_children("*", "CPUParticles3D", false, false).filter(func(n: Node) -> bool: return (n as CPUParticles3D).mesh != null and (n as CPUParticles3D).mesh.surface_get_material(0) == fx._smoke_mat())
+	var longest := 0.0
+	for q in puffs:
+		longest = maxf(longest, (q as CPUParticles3D).lifetime)
+	_check(puffs.size() >= 2 and longest <= 0.55, "gun smoke clears in half a second at most (%.2f s, %d puffs)" % [longest, puffs.size()])
+	# all of them
+	var bad: Array = []
+	var n := 0
+	for k in GameData.CREATURES:
+		var cf: Dictionary = GameData.CREATURES[k]
+		if (cf.get("loot", {}) as Dictionary).is_empty() or str(k) == "fairy":
+			continue
+		var c := await _carcass(str(k))
+		if c == null:
+			continue
+		n += 1
+		var why := ""
+		if not str(me.interact_text).contains("Skin"):
+			why = "no prompt ('%s')" % me.interact_text
+		var t := 0.0
+		var steps := {}
+		var knife := false
+		await _press("interact")
+		while t < hold + 2.0 and is_instance_valid(c) and not c.harvested:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			if c.butcher:
+				steps[c.butcher.done] = true
+			knife = knife or (me._chop != null and not me.vm_root.visible)
+		if not is_instance_valid(c) or not c.harvested:
+			why += " never done"
+		elif c.butcher == null or c.butcher.done != c.butcher.strokes.size() or steps.size() < 4 or c.butcher.strokes.size() < 3:
+			why += " it didn't come apart step by step (%s)" % str(steps.keys())
+		elif t > hold + 0.3:
+			why += " took %.1f s" % t
+		elif not knife:
+			why += " no knife in hand"
+		else:
+			await _wait(0.4)
+			for piece in c.butcher.get_children():   # each one lies on the ground, not in it or over it
+				var box := AABB()
+				var first := true
+				for part in piece.find_children("*", "MeshInstance3D", true, false):
+					if part.has_meta("fur") or not (part as MeshInstance3D).mesh:
+						continue
+					var bb: AABB = (part as MeshInstance3D).global_transform * (part as MeshInstance3D).mesh.get_aabb()
+					box = bb if first else box.merge(bb)
+					first = false
+				if first:
+					continue
+				var mid := box.get_center()
+				var g: float = game.world.terrain.sample(mid.x, mid.z)
+				for f: Vector2 in [Vector2.ZERO, Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:   # (or the boulder it lies on)
+					var o := mid + Vector3(f.x * box.size.x * 0.5, 0.3, f.y * box.size.z * 0.5)
+					var under := me.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(o, o + Vector3.DOWN * 4.0, GameData.L_WORLD))
+					if not under.is_empty():
+						g = maxf(g, minf((under["position"] as Vector3).y, box.position.y))
+				if box.position.y > g + 0.35 or box.end.y < g - 0.01 or Vector2(mid.x - c.global_position.x, mid.z - c.global_position.z).length() > 4.5:
+					why += " a piece isn't on the ground (from %.2f to %.2f m over it, %.1f m off, %d parts)" % [box.position.y - g, box.end.y - g, Vector2(mid.x - c.global_position.x, mid.z - c.global_position.z).length(), piece.find_children("*", "MeshInstance3D", true, false).size()]
+		await _wait(0.15)
+		if me._chop != null or not me.vm_root.visible:
+			why += " your own weapon didn't come back"
+		if why != "":
+			bad.append("%s:%s" % [k, why])
+	_check(n >= 8 and bad.is_empty(), "with Blood on, %d kinds come apart stroke by stroke in the usual %.1f s %s" % [n, hold, str(bad) if not bad.is_empty() else ""])
+	# stop half-way: what's cut stays cut, and you go on from there
+	var d := await _carcass("deer")
+	await _press("interact")
+	while me.interact_progress < 0.5 and me.interact_progress >= 0.0 and me.hold_on:
+		await get_tree().process_frame
+	var back := me.global_position + (me.global_position - d.global_position) * Vector3(1, 0, 1) * 2.5
+	var had := int(d.butcher.done) if d.butcher else -1
+	me.global_position = back
+	await _wait(0.5)
+	_check(had >= 2 and had < d.butcher.strokes.size() and d.butcher.done <= had + 1 and not d.harvested and d.has_loot() and me._chop == null,
+		"walk off half-way and it stops there, still yours to take (%d of %d strokes)" % [had, d.butcher.strokes.size()])
+	# Blood switched off just then: a tied-up bundle; on again: as it was
+	Settings.blood = false
+	game.blood_toggled(false)
+	var hid: bool = not d.model.visible and not d.butcher.visible and d._bundle != null and d._bundle.visible
+	Settings.blood = true
+	game.blood_toggled(true)
+	_check(hid and d.model.visible and d.butcher.visible and not d._bundle.visible, "Blood switched off half-way: a tied-up bundle lies there instead")
+	await _walk_to(d.global_position + (me.global_position - d.global_position).normalized() * 1.4)
+	_look_at(d.global_position + Vector3.UP * 0.1)
+	await _wait(0.3)
+	await _press("interact")
+	await _wait(hold + 0.6)
+	_check(d.harvested and d.butcher.done == d.butcher.strokes.size(), "and you can finish it")
+	await _wait(5.0)
+	var still := is_instance_valid(d) and not d.is_queued_for_deletion()
+	await _wait(5.0)
+	_check(still and not is_instance_valid(d), "what's left lies there a few seconds, then it's gone")
+	# something gets you in the middle of it
+	var e := await _carcass("deer")
+	await _press("interact")
+	await _wait(0.5)
+	var m: Creature = game.spawn_creature("bigfoot", me.global_position + Vector3(1.6, 0.2, 0))
+	await _wait(0.1)
+	var had_knife: bool = me._chop != null
+	godmode = false
+	me.hp = 1.0
+	game.damage_player(me.peer_id, 999.0, m.global_position, 0.0, m.cid)
+	await _wait(0.8)
+	_check(had_knife and me._chop == null and me._cutting == 0 and not e.harvested, "caught while skinning: the knife is gone from the picture and it stops")
+	await _wait(5.5)
+	godmode = true
+	me.revive()
+	# Blood off: as it always was
+	Settings.blood = false
+	game.blood_toggled(false)
+	await _walk_to(_woods_spot())
+	await _wait(0.5)
+	var g := await _carcass("deer")
+	await _press("interact")
+	var chop := false
+	var tt := 0.0
+	while tt < hold + 1.0 and not g.harvested:
+		await get_tree().process_frame
+		tt += get_process_delta_time()
+		chop = chop or me._chop != null
+	_check(g.harvested and g.butcher == null and not chop and tt < hold + 0.3, "with Blood off nothing is cut up, and it takes as long (%.1f s)" % tt)
+	await _wait(1.0)
+	_check(not is_instance_valid(g) or not g.model.visible, "and the body just goes")
+	Settings.blood = blood0
+	game.blood_toggled(blood0)
+
+
+## Two computers (--host --pt-butcher-lan and --join --follow): each sees the other's skinning if its own Blood is on.
+func _butcher_lan() -> void:
+	for i in range(300):
+		if game.players.size() > 1:
+			break
+		await _wait(0.5)
+	await _wait(3.0)
+	_check(game.players.size() == 2, "a friend joined")
+	if game.players.size() < 2:
+		return
+	game._t_spawn = 99999.0
+	godmode = true
+	await _walk_to(_woods_spot())
+	await _wait(3.0)   # (the follower comes along)
+	# you do it (the follower prints what it saw)
+	var c := await _carcass("deer")
+	await _wait(1.0)
+	await _press("interact")
+	await _wait(0.8)
+	me.global_position += (me.global_position - c.global_position) * Vector3(1, 0, 1) * 2.5
+	await _wait(1.5)
+	await _walk_to(c.global_position + (me.global_position - c.global_position).normalized() * 1.4)
+	_look_at(c.global_position + Vector3.UP * 0.1)
+	await _wait(0.3)
+	await _press("interact")
+	await _wait(me._hold(1.5) + 0.8)
+	_check(c.harvested, "you skinned it, in two goes")
+	await _wait(2.5)   # (time for the follower to have a look)
+	# a friend does it: their word is enough for this computer
+	var fid := 0
+	for id in game.players:
+		if id != me.peer_id:
+			fid = id
+	var d := await _carcass("deer")
+	for turn: Array in [[true, "your friend skins one: it comes apart here too"], [false, "with your Blood off it doesn't"]]:
+		if not turn[0]:
+			d = await _carcass("deer")
+		Settings.blood = turn[0]
+		var b = d.butchering()
+		if b:
+			b.by = fid
+			b.play(1.0)
+		await _wait(1.3)
+		_check((d.butcher != null and d.butcher.done == d.butcher.strokes.size()) if turn[0] else d.butcher == null, str(turn[1]))
+	Settings.blood = true
+	await _wait(2.0)
 
 
 ## Two computers (--host --pt-death-lan and --join --follow): what each sees when the other is caught.
@@ -4933,6 +5157,10 @@ func _run() -> void:
 		await _death_check()
 	elif Settings.has_arg("pt-guns"):   # --pt-guns: hands, moving parts, spent cases, sights, friends' grip
 		await _weapon_check()
+	elif Settings.has_arg("pt-butcher-lan"):   # --pt-butcher-lan: the same with a friend (another computer running --follow)
+		await _butcher_lan()
+	elif Settings.has_arg("pt-butcher"):   # --pt-butcher: gun smoke that clears, and skinning with Blood on and off
+		await _butcher_check()
 	elif Settings.has_arg("pt-trap"):   # --pt-trap: only the steel trap checks (quick)
 		await _trap_check()
 	elif Settings.has_arg("pt-monsters"):   # --pt-monsters: how the monsters stalk, look and kill (scripts/dev/pt_monsters.gd)

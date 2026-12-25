@@ -58,6 +58,9 @@ var flee_from := Vector3.ZERO
 var atk_cd := 0.0
 var think_t := 0.0
 var harvested := false
+var harv_t := 0.0           # how long ago
+var _bundle: Node3D
+var butcher = null          # butcher.gd, once someone starts on the body (Blood and gore on)
 var arrows_in := 0           # host: arrows that hit it (skinning the body pulls them back out)
 var pose := POSE_NONE
 var pose_t := 0.0
@@ -191,6 +194,7 @@ func setup(id: int, kind: String, g: Game, hp_mult: float) -> void:
 	voice_cd = randf_range(3.0, 12.0)
 
 
+const BUTCHER := preload("res://scripts/game/butcher.gd")
 const SCULPT := preload("res://scripts/game/sculpt.gd")
 const MOTION := preload("res://scripts/game/monster_motion.gd")
 const SKULL_GROW := 1.1   # a head shot may be this much bigger than the skull (eyes, jaw, a kid's aim)
@@ -1738,7 +1742,9 @@ func _dead_tick(delta: float) -> void:
 	# A body with something to take waits for you (the game clears the oldest if too many pile up), for
 	# half an hour at most. One with nothing on it, or out of reach (up on a roof or the water tank), goes
 	# after a few minutes like before.
-	if (harvested and dead_t > 3.0) or dead_t > 1800.0 or ((not has_loot() or _out_of_reach()) and dead_t > 240.0):
+	if harvested:
+		harv_t += delta
+	if (harvested and dead_t > 3.0 and harv_t > 8.0) or dead_t > 1800.0 or ((not has_loot() or _out_of_reach()) and dead_t > 240.0):
 		game.remove_creature(cid)
 
 
@@ -2086,14 +2092,11 @@ const MAX_WOUNDS := 14
 
 ## This creature's blood: dark red, near black for the wendigo, green for the grey visitors.
 func blood_color() -> Color:
-	match type:
-		"grey":
-			return Color(0.13, 0.42, 0.08, 0.92)
-		"mothman":
-			return Color(0.11, 0.06, 0.13, 0.92)
-		"wendigo":
-			return Color(0.14, 0.01, 0.01, 0.95)
-	return Color(0.32, 0.012, 0.012, 0.92)
+	return BLOODS.get(type, BLOODS[""])
+
+
+const BLOODS := {"grey": Color(0.13, 0.42, 0.08, 0.92), "mothman": Color(0.11, 0.06, 0.13, 0.92),
+	"wendigo": Color(0.14, 0.01, 0.01, 0.95), "": Color(0.32, 0.012, 0.012, 0.92)}
 
 
 ## A shot that hit this creature, as a line in the creature's own frame (`lo` + t `ld`: every computer
@@ -2428,8 +2431,50 @@ static func surface_gap(m: MeshInstance3D, lp: Vector3) -> float:
 	return 0.0
 
 
-## The Blood setting turned off (or on): hide (or show) the wounds already on this body.
+## Someone is skinning it: the body comes apart as their bar fills (`at` 0 to 1), on every computer with Blood on.
+func butchering() -> Node3D:
+	if butcher == null and Settings.blood and state == DEAD and type != "fairy" and model != null and is_inside_tree():
+		butcher = BUTCHER.new()
+		add_child(butcher)
+		butcher.setup(self)
+	return butcher
+
+
+## It's been taken. With Blood on, what's left lies there a few seconds and sinks away; with it off it just goes.
+func taken() -> void:
+	harvested = true
+	if _bundle:
+		_bundle.visible = false
+	var b = butchering()
+	if b:
+		b.finish()
+		if not Settings.blood:
+			return
+		var tw := create_tween()
+		tw.tween_interval(5.5)
+		tw.tween_property(model, "position:y", model.position.y - 0.7 * float(cfg["height"]), 2.0)
+		tw.parallel().tween_property(b, "position:y", -0.7 * float(cfg["height"]), 2.0)
+		return
+	var tw2 := create_tween()
+	tw2.tween_property(model, "scale", Vector3(1.0, 0.2, 1.0), 0.6)
+	tw2.tween_callback(func() -> void: model.visible = false)
+
+
+## The Blood setting turned off (or on): hide (or show) the wounds already on this body. One that's partly skinned
+## lies there as a tied-up bundle instead, while Blood is off.
 func show_wounds(on: bool) -> void:
+	if butcher:
+		butcher.visible = on
+		model.visible = on
+		if _bundle == null and not on and not harvested:
+			_bundle = Node3D.new()
+			add_child(_bundle)
+			var s := clampf(float(cfg["height"]) * 0.22, 0.12, 0.42)
+			Mats.ball(_bundle, s, Vector3(0, s * 0.55, 0), Mats.solid(Color(0.42, 0.34, 0.22), 1.0), Vector3(1.5, 0.75, 1.0), 12)
+			for x: float in [-0.5, 0.5]:
+				Mats.cyl(_bundle, s * 0.82, s * 0.82, s * 0.09, Vector3(x * s, s * 0.55, 0), Mats.solid(Color(0.2, 0.14, 0.08), 1.0), Vector3(0, 0, PI * 0.5), 14)
+		if _bundle:
+			_bundle.visible = not on and not harvested
 	SCULPT.show_blood(on)   # the old blood round their mouths and on their claws
 	for n in model.find_children("*", "Node3D", true, false):
 		if n.has_meta("wound"):
@@ -2596,7 +2641,8 @@ func _animate(delta: float) -> void:
 		if motion.gape < 0.35:   # its mouth falls open
 			motion.gape += delta
 			motion.set_gape(motion.gape)
-		motion.lie_down(delta)
+		if butcher == null:   # (its legs may not be on it any more)
+			motion.lie_down(delta)
 		_slope_cd -= delta
 		if _slope_cd <= 0.0:   # (along the ground it lies on: level on a hillside, its head was in the hill)
 			_slope_cd = 0.4
@@ -2607,7 +2653,9 @@ func _animate(delta: float) -> void:
 				_slope = clampf(atan2(_lie_y(global_position - f) - here, l), -0.9, 0.9)
 			else:
 				_slope = clampf(atan2(_lie_y(global_position - f) - _lie_y(global_position + f), l * 2.0), -0.9, 0.9)
-		if rig["kind"] == "biped":
+		if harvested and butcher:
+			pass   # (sinking away: taken())
+		elif rig["kind"] == "biped":
 			model.rotation.x = lerpf(model.rotation.x, -PI * 0.5 + _slope, 1.0 - exp(-5.0 * delta))
 			model.position.y = lerpf(model.position.y, 0.2, 1.0 - exp(-5.0 * delta))
 		else:

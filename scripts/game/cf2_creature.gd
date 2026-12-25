@@ -76,6 +76,7 @@ func _ready() -> void:
 		add_child(cs)
 	elif type == "sheepsquatch":
 		_smoke = _smoke_wisps()
+		_smoke.layers = 4   # (blood on the ground isn't painted onto it: Mats.off_decals)
 		add_child(_smoke)
 
 
@@ -86,8 +87,9 @@ func _smoke_wisps() -> CPUParticles3D:
 	e.lifetime = 4.0
 	var q := QuadMesh.new()
 	q.size = Vector2(1.4, 1.4)
-	q.material = Mats.particle_mat(false)
+	q.material = preload("res://scripts/game/gun_fx.gd")._smoke_mat()   # (lit, and soft where it meets the ground)
 	e.mesh = q
+	e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	e.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	e.emission_box_extents = Vector3(1.2, 0.2, 1.2)
 	e.direction = Vector3.UP
@@ -95,7 +97,11 @@ func _smoke_wisps() -> CPUParticles3D:
 	e.initial_velocity_min = 0.1
 	e.initial_velocity_max = 0.35
 	e.gravity = Vector3(0.15, 0.05, 0.0)
-	e.color = Color(0.2, 0.19, 0.15, 0.07)   # (a haze: these aren't shaded, so any brighter and they glow in the dark)
+	var g := Gradient.new()   # (each puff comes and goes: they used to pop in as hard dark balls)
+	g.set_color(0, Color(0.4, 0.38, 0.34, 0.0))
+	g.add_point(0.3, Color(0.4, 0.38, 0.34, 0.12))
+	g.set_color(g.get_point_count() - 1, Color(0.4, 0.38, 0.34, 0.0))
+	e.color_ramp = g
 	e.position = Vector3(0, 0.4, 0)
 	e.local_coords = false
 	return e
@@ -825,8 +831,9 @@ func _animate(delta: float) -> void:
 	if killing:
 		return
 	if dead:
-		if _smoke:
-			_smoke.emitting = false
+		if _smoke:   # (just told to stop, it left one solid dark ball lying there for some seconds)
+			_smoke.queue_free()
+			_smoke = null
 		return
 	if type == "snallygaster":
 		_sg_visuals_post(delta)

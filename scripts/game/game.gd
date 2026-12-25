@@ -2912,6 +2912,25 @@ func _noise(pos: Vector3, radius: float) -> void:
 			c.hear_noise(pos, radius)   # (a shot in the Deep Line isn't heard up top, and the other way round)
 
 
+## A friend started skinning this body (`secs`: how long it takes them), or stopped (0): it comes apart here too.
+@rpc("any_peer", "call_remote", "reliable")
+func _butchering(cid: int, secs: float) -> void:
+	var c: Creature = creatures.get(cid)
+	var p: Player = players.get(_sender())
+	if c == null or p == null or c.state != Creature.DEAD or c.harvested or not is_finite(secs):
+		return
+	if secs <= 0.0:   # (wherever they are by now: knocked away, or caught)
+		if c.butcher:
+			c.butcher.play(0.0)
+		return
+	if p.global_position.distance_to(c.global_position) > 6.0:
+		return
+	var b = c.butchering()
+	if b:
+		b.by = _sender()
+		b.play(clampf(secs, 0.5, 5.0))
+
+
 const ARROW_KEEP := 0.8   # the chance an arrow pulled out of a body is still good
 
 
@@ -2966,9 +2985,7 @@ func _harvest(cid: int) -> void:
 func _harvested(cid: int) -> void:
 	var c: Creature = creatures.get(cid)
 	if c:
-		c.harvested = true
-		var tw := c.create_tween()
-		tw.tween_property(c.model, "scale", Vector3(1.0, 0.2, 1.0), 0.6)
+		c.taken()
 		Sfx.play_at("hit", c.global_position, -4.0, 0.7, 15.0)
 
 
@@ -3367,6 +3384,8 @@ func _warm_bodies() -> void:
 			var r := Models.creature(str(k), v)
 			Creature.warm_hulls(r, "witch" if k == "witch_crone" else str(k))
 			(r["root"] as Node).free()
+	for col: Color in Creature.BLOODS.values():
+		Creature.BUTCHER.meat(col)
 	print("Built creature bodies in %d ms" % (Time.get_ticks_msec() - t0))
 	t0 = Time.get_ticks_msec()
 	for w in GameData.weapon_order():   # and every weapon, so picking one up or switching doesn't hitch
@@ -3473,6 +3492,10 @@ func _debug_spawns() -> void:
 		Profile.give_weapon(Settings.arg("weapon"))
 		local_player.refresh_loadout()
 		local_player.equip_weapon(Settings.arg("weapon"))
+	if Settings.has_arg("butcher"):   # --butcher=deer,bear --butcher-sheet=FILE: pictures of the skinning (scripts/dev/butcher_shots.gd)
+		var bs = load("res://scripts/dev/butcher_shots.gd").new()
+		bs.game = self
+		add_child(bs)
 	if Settings.has_arg("death"):   # --death=KIND --death-sheet=FILE: pictures of how it kills you (scripts/dev/death_shots.gd)
 		var ds: Node = load("res://scripts/dev/death_shots.gd").new()
 		ds.set("game", self)

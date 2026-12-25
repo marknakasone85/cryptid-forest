@@ -646,6 +646,7 @@ func _local_physics(delta: float) -> void:
 		_fire_buf = 0.0   # a click made just before a menu opened (or you went down) doesn't fire later
 		aim_toggled = false
 	_interaction(delta, act)
+	_butcher_tick()
 	_footsteps(delta)
 	# network
 	sync_t -= delta
@@ -1231,6 +1232,62 @@ func _interaction(delta: float, act: bool) -> void:
 	elif Input.is_action_just_pressed("interact"):
 		_do_interact()
 		scan_t = 0.0
+
+
+## Skinning an animal with Blood on: it comes apart as the bar fills, and your knife does the work.
+var _cutting := 0            # the body you're on
+var _chop: Node3D            # the knife in your hand meanwhile (whatever you were holding is put away)
+var _chop_t := 1.0
+
+
+func _butcher_tick() -> void:
+	var on := int(target["id"]) if hold_on and str(target.get("kind", "")) == "harvest" else 0
+	if on != _cutting:
+		if _cutting != 0 and game.creatures.has(_cutting) and not (game.creatures[_cutting] as Creature).harvested:
+			game._butchering.rpc(_cutting, 0.0)
+		_cutting = on
+		if on != 0:
+			game._butchering.rpc(on, float(target["hold"]))
+	if on == 0 or not Settings.blood or not game.creatures.has(on):
+		return
+	var b = (game.creatures[on] as Creature).butchering()
+	if b:
+		if not b.stroke.is_connected(_on_stroke):
+			b.stroke.connect(_on_stroke)
+		b.to(maxf(interact_progress, 0.0))
+
+
+func _on_stroke(_k: int) -> void:
+	if _cutting != 0:
+		_chop_t = 0.35   # (the blade is already coming down as it lands)
+		shake = maxf(shake, 0.12)
+
+
+## The knife, chopping. True while it's in your hand.
+func _chop_view(delta: float) -> bool:
+	var on := _cutting != 0 and Settings.blood and not in_scene and not downed
+	if not on:
+		if _chop:
+			_chop.queue_free()
+			_chop = null
+		return false
+	if _chop == null:
+		_chop = Node3D.new()
+		camera.add_child(_chop)
+		var v: Node3D = Models.weapon_view("knife")["root"]
+		_chop.add_child(v)
+		_no_shadows(v)
+		_set_layers(v, VIEW_LAYER)
+		_chop.position = view_pos("knife", false, 0.0) + Vector3(0.0, -0.25, 0.05)
+		_chop_t = 1.0
+	_chop_t = minf(_chop_t + delta / 0.24, 1.0)
+	var s := sin(_chop_t * PI)
+	var saw := sin(Time.get_ticks_msec() * 0.03) * 0.012 * (1.0 - s)
+	var pos := view_pos("knife", false, 0.0) + Vector3(-0.11, 0.035 - 0.09 * s, -0.1 - 0.1 * s + saw)
+	var rot := view_rot("knife", false) + Vector3(0.1 - 0.62 * s, 0.05, 0.05)
+	_chop.position = _chop.position.lerp(pos, 1.0 - exp(-26.0 * delta))
+	_chop.rotation = _chop.rotation.lerp(rot, 1.0 - exp(-26.0 * delta))
+	return true
 
 
 func _cancel_hold() -> void:
@@ -2030,7 +2087,8 @@ func _viewmodel(delta: float, w: Dictionary, hspeed: float) -> void:
 	rot.z += sin(_idle_t * 0.8) * 0.005 * still
 	vm_root.position = vm_root.position.lerp(pos, 1.0 - exp(-16.0 * delta))
 	vm_root.rotation = vm_root.rotation.lerp(rot, 1.0 - exp(-14.0 * delta))
-	vm_root.visible = not scoped and not in_scene
+	var chopping := _chop_view(delta)
+	vm_root.visible = not scoped and not in_scene and not chopping
 	var root: Node3D = vm["root"]
 	var lean := [Vector3.ZERO, Vector3.ZERO]
 	if GUNS.has(weapon_id):
