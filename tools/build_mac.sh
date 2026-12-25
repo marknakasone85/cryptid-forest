@@ -56,6 +56,12 @@ for spec in "macOS|Cryptid Forest|CryptidForest-mac.zip" "macOS Part 2|Cryptid F
     exit 1
   fi
 
+  echo "==> Its own ID, so macOS keeps this game's Wi-Fi permission apart from other Godot games'"
+  APP_ID="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist")"
+  python3 "$PROJECT/tools/own_id.py" "$APP/Contents/MacOS/$APP_NAME" "$APP_ID"
+  codesign --force -s - --preserve-metadata=identifier,entitlements,flags,runtime "$APP"
+  codesign --verify --deep --strict "$APP"
+
   echo "==> Zipping"
   ditto -c -k --keepParent "$APP" "$ZIP"
 

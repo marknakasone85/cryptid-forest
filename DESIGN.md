@@ -699,6 +699,11 @@ then the monster tearing them apart, kind of like Dead Space."
   `leave()` itself, so it never saw it. Now: say it first, leave after; robots press the real key and click the real
   button (`--pt-show=keys`), and `--monkey=SEED` mashes keys and buttons all over the finished apps. The log is
   written line by line now, so a crash leaves one.
+- **v0.16.2 (2026-12-25): joining over Wi-Fi failed on a Mac with more than one of our games.** Every app exported from
+  Godot's template has the template's Mach-O UUID, and macOS files the Local Network permission under it. Cryptid
+  Forest was allowed, Cryptid Forest 2 had never been asked, they shared the ID, so both were refused ("Sending
+  failed!" in the log, nothing on the screen). `tools/own_id.py` gives each app its own ID in the build. To test it, start
+  the app with `open` (as Finder does), not from a terminal: a terminal's own permission hides the problem.
 - **Known, small, and older than this version:** about one Tailypo visit in a hundred ends a few steps short of the
   door on a steep bank (after 16 s it scratches from where it is). Not fixed yet.
 - **Friends aren't dropped while the game loads** (Net.be_patient): a computer that took over about 30 s to
