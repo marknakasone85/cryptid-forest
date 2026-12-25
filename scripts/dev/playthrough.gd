@@ -4704,7 +4704,7 @@ func _cave_check() -> void:
 	_check(absf(me.global_position.y - (o.y - 8.0)) < 0.6, "the Ballroom's floor is 8 m below the entrance hall (%.1f m)" % (o.y - me.global_position.y))
 	var lamp_c: Creature = game.spawn_creature("bladenboro", ball + Vector3(7.0, 0.0, 6.0))
 	await _wait(6.0)
-	_check(lamp_c != null and is_instance_valid(lamp_c) and not dp.in_safe(lamp_c.global_position), "the tour lights drive the Beast out of the lit Ballroom (it went to %s)" % str(dp.local(lamp_c.global_position).snapped(Vector3.ONE)))
+	_check(lamp_c != null and is_instance_valid(lamp_c) and not dp.in_safe(lamp_c.global_position), "the tour lights drive the Beast out of the lit Ballroom (it went to %s)" % (str(dp.local(lamp_c.global_position).snapped(Vector3.ONE)) if is_instance_valid(lamp_c) else "nowhere: it is gone"))
 	await _clear_creatures()
 	# 4. the tight squeeze: you fit; a big monster can't follow
 	var sq: Vector3 = L["cave_squeeze"]
@@ -4719,11 +4719,14 @@ func _cave_check() -> void:
 	_check(await _cave_walk(pit_e, 30.0, 1.5, "through the squeeze"), "squeezed through the crack to the Pit")
 	var deepest := INF
 	for k in range(60):
+		if not is_instance_valid(chaser):   # (the game takes it away when nobody's down there; a finished app would crash on it)
+			break
 		if chaser.state != Creature.CHASE and chaser.state != Creature.ATTACK:
 			chaser.target_id = me.peer_id
 			chaser._set_state(Creature.CHASE, 18.0)
 		await _wait(0.2)
-		deepest = minf(deepest, dp.local(chaser.global_position).x)
+		if is_instance_valid(chaser):
+			deepest = minf(deepest, dp.local(chaser.global_position).x)
 	_check(deepest > -70.6, "the Beast chasing you can't follow through the squeeze (it got to x=%.1f; the squeeze starts at -70)" % deepest)
 	await _clear_creatures()
 	# 5. the Pit: no way across until the rope bridge is built, plank by plank
