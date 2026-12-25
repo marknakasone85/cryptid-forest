@@ -1441,6 +1441,10 @@ func _move(delta: float) -> void:
 		velocity = Vector3.ZERO
 		_face(delta, Vector3.ZERO)
 		return
+	if _duck_t > 0.0:
+		_duck_t -= delta
+		if _duck_t <= 0.0:
+			_size_cap()
 	var spd := want_speed * (0.35 if lit else 1.0)
 	if type == "grafton" and global_position.y < Terrain.WATER + 0.3:
 		spd *= 0.6   # it wades slowly too: a kid running through the river keeps ahead
@@ -1498,7 +1502,10 @@ func _move(delta: float) -> void:
 	stuck_t += delta
 	if stuck_t > 1.2:
 		var moved := global_position.distance_to(last_pos)
-		if spd > 0.8 and moved < 0.25 * spd and to.length() > stop_at:
+		if moved < 0.1 and is_on_ceiling() and to.length() > stop_at:
+			_duck_t = 2.5   # too tall for where it is (a porch, a ledge): it stoops and walks out
+			_size_cap()
+		elif spd > 0.8 and moved < 0.25 * spd and to.length() > stop_at:
 			var sgn := 1.0 if randf() < 0.5 else -1.0
 			var side := Vector3(-dir.z, 0, dir.x) * sgn
 			unstick = global_position + side * 4.0 - dir * 1.5
@@ -1517,8 +1524,20 @@ var _slope_cd := 0.0
 ## The ground under part of a body (never a floor or a roof far above or below it).
 func _lie_y(p: Vector3) -> float:
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
-		p + Vector3.UP * 1.6, p + Vector3.DOWN * 2.4, GameData.L_WORLD))
+		p + Vector3.UP * 2.6, p + Vector3.DOWN * 2.6, GameData.L_WORLD))
 	return (hit["position"] as Vector3).y if not hit.is_empty() else global_position.y
+
+
+var _duck_t := 0.0         # stooping: it was wedged under something
+
+
+## The shape it walks about in: lower on all fours, and while it stoops.
+func _size_cap() -> void:
+	var h := float(cfg["height"]) * (lerpf(1.0, 0.68, motion.fours) if type == "wendigo" else 1.0) * (0.8 if _duck_t > 0.0 else 1.0)
+	h = maxf(h, _cap.radius * 2.0 + 0.01)
+	if absf(_cap.height - h) > 0.05:
+		_cap.height = h
+		_cap_at.position.y = h * 0.5
 
 
 ## The floor under this creature: the Deep Line's for one born down there, the ground for everyone else (so
@@ -2666,10 +2685,7 @@ func _pose_body(delta: float) -> void:
 	motion.tree_lean = lean_side if state == STALK and vis_speed < 2.0 else 0.0
 	motion.update(delta, t, vis_speed, POSE_NONE if pose == POSE_REAR else pose, look)
 	if type == "wendigo":   # on all fours it's a lower target
-		var h := float(cfg["height"]) * lerpf(1.0, 0.68, motion.fours)
-		if absf(_cap.height - h) > 0.05:
-			_cap.height = h
-			_cap_at.position.y = h * 0.5
+		_size_cap()
 	if group == "stalker" or group == "hidebehind" or group == "witch":
 		_breathing(delta)
 

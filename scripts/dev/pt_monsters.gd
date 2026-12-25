@@ -232,6 +232,8 @@ func _watching() -> void:
 		pt._look_at(me.eye_pos() - fwd * 10.0)
 		var p := me.global_position + fwd * 15.0
 		p.y = game.world.terrain.sample(p.x, p.z)
+		if game.world.building_at(p + Vector3.UP) != null:   # (they never start inside a house)
+			continue
 		c = game.spawn_creature("wendigo", p)
 		if c == null:
 			continue
@@ -271,6 +273,21 @@ func _watching() -> void:
 				peeked = true
 				if hid:
 					break
+	if not hid:   # what's in its way
+		var q := PhysicsShapeQueryParameters3D.new()
+		var body := CapsuleShape3D.new()
+		body.radius = c._cap.radius + 0.12
+		body.height = c._cap.height + 0.24
+		q.shape = body
+		q.collision_mask = 0xFFFFFFFF
+		q.exclude = [c.get_rid()]
+		q.transform = Transform3D(Basis.IDENTITY, c.global_position + Vector3.UP * c._cap.height * 0.5)
+		var near: Array = []
+		for h in c.get_world_3d().direct_space_state.intersect_shape(q, 8):
+			near.append("%s (layer %d, %.1f m)" % [(h["collider"] as Node).name, (h["collider"] as CollisionObject3D).collision_layer, (h["collider"] as Node3D).global_position.distance_to(c.global_position)])
+		print("PT   it's at %s, its tree %s (r %.2f), going to %s, wants %.1f m/s, does %.2f, out %s, peek in %.1f, hide %.1f, unstick %.1f, floor %s wall %s, velocity %s, state %d, stagger %.1f, trapped %.1f, lit %s, hits %s, touching %s" % [c.global_position.snapped(Vector3.ONE * 0.01),
+			c._tree.snapped(Vector3.ONE * 0.01), c._tree_r, c.goal.snapped(Vector3.ONE * 0.01), c.want_speed, c.vis_speed, c._peek_out, c._peek_t, c._hide_t, c.unstick_t, str(c.is_on_floor()), str(c.is_on_wall()), str(c.velocity.snapped(Vector3.ONE * 0.01)), c.state, c.stagger_t, c.trapped_t, str(c.lit),
+			str(range(c.get_slide_collision_count()).map(func(k: int) -> String: return "%s n%s at %s" % [(c.get_slide_collision(k).get_collider() as Node).name, str(c.get_slide_collision(k).get_normal().snapped(Vector3.ONE * 0.01)), str((c.get_slide_collision(k).get_position() - c.global_position).snapped(Vector3.ONE * 0.01))])), str(near)])
 	_check(hid, "it stands behind the tree, out of sight (%s)" % notes)
 	_check(peeked and c.peeks > 0, "it leans out to look at you when you're not looking (%d times)" % c.peeks)
 	_check(darts == 0, "and it doesn't dart out from behind it for nothing (%d)" % darts)
@@ -340,12 +357,13 @@ func _flat_and_faces() -> void:
 		c.motion.fours = 1.0 if kind == "wendigo" else 0.0
 		c.take_hit(99999.0, me.peer_id, false, Vector3.FORWARD)
 		await pt._wait(2.6)
-		var y: float = game.world.terrain.sample(c.global_position.x, c.global_position.z)
+		var y: float = c._lie_y(c.global_position)   # (what it lies on: the ground, or a boulder)
 		var head := (c.rig["head"] as Node3D).global_position
 		var hips := (c.rig["body"] as Node3D).to_global(c.motion._hip)
-		var hy: float = head.y - game.world.terrain.sample(head.x, head.z)
+		var hy: float = head.y - c._lie_y(Vector3(head.x, c.global_position.y, head.z))
+		y = c._lie_y(Vector3(hips.x, c.global_position.y, hips.z))   # (the ground under them, on a bank too)
 		if hy > 0.95 or hy < -0.35 or hips.y - y > 0.8 or hips.y - y < -0.3:
-			odd.append("%s: head %.2f m, hips %.2f m over the ground" % [kind, hy, hips.y - y])
+			odd.append("%s: head %.2f m, hips %.2f m over the ground (slope %.2f)" % [kind, hy, hips.y - y, c._slope])
 		game.remove_creature(c.cid)
 	_check(odd.is_empty(), "killed at a run, they lie flat on the ground %s" % str(odd))
 	var off: Array = []
