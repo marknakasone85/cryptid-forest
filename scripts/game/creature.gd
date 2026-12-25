@@ -1504,7 +1504,9 @@ func _move(delta: float) -> void:
 	stuck_t += delta
 	if stuck_t > 1.2:
 		var moved := global_position.distance_to(last_pos)
-		if moved < 0.1 and is_on_ceiling() and to.length() > stop_at:
+		# (only one tall enough to get any lower, and if stooping didn't free it, it side-steps like the rest)
+		var can_stoop := float(cfg["height"]) * 0.8 > _cap.radius * 2.0 + 0.1 and _duck_t <= 0.0
+		if can_stoop and moved < 0.1 and is_on_ceiling() and to.length() > stop_at:
 			_duck_t = 2.5   # too tall for where it is (a porch, a ledge): it stoops and walks out
 			_size_cap()
 		elif spd > 0.8 and moved < 0.25 * spd and to.length() > stop_at:

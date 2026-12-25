@@ -1908,6 +1908,18 @@ func _hidebehind_check() -> void:
 	await _wait(0.25)
 	var p0 := c.global_position
 	await _wait(0.5)
+	# (with a trunk or a rise between you it isn't seen, and may move: wait until it's in plain sight)
+	for i in range(8):
+		if c._hb_frozen and c.global_position.distance_to(p0) < 0.3:
+			break
+		if game.line_of_sight(me.eye_pos(), p0 + Vector3.UP * float(c.cfg["height"]) * 0.6) and game.line_of_sight(me.eye_pos(), c.global_position + Vector3.UP * float(c.cfg["height"]) * 0.6) and i > 0:
+			break   # (in plain sight all along, and it still moved: that's a fail)
+		_say("  (something stood between you and it: looking again)")
+		_look_at(c.global_position + Vector3.UP * 1.3)
+		await _wait(0.25)
+		p0 = c.global_position
+		await _wait(0.5)
+	game._behind_told = -100.0   # (it may have come close enough by now to use up the warning, which has its own check below)
 	_check(c._hb_frozen and c.global_position.distance_to(p0) < 0.3, "look at it and it can't move (moved %.2f m)" % c.global_position.distance_to(p0))
 	# keep staring: it slips away behind the trees
 	var slipped := false
