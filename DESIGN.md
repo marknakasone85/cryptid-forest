@@ -665,8 +665,9 @@ then the monster tearing them apart, kind of like Dead Space."
   Friends hold what they carry with both hands. Granny Nell has her shawl and long skirt.
 - **Death scenes** (scripts/game/death_scene.gd): when the last one standing goes down to a monster, it grabs
   you (first your own eyes, then a film camera with black bars), lifts or pins you, tears you apart and drops
-  you, about 4 seconds; "E skip" after one. The blackout says what got you. Blood off (Settings): no gore,
-  nothing torn off. With **a friend still up** it only mauls you and lets go, so they can still get you back on
+  you, about 4 seconds; "E skip" after one. The blackout says what got you. **Blood and gore off** (the
+  switch on the home screen; the user, 2026-12-25): no kill scene at all, you're in town a second later, and a friend's
+  scene doesn't show on your computer either (`gentle`). With **a friend still up** it only mauls you and lets go, so they can still get you back on
   your feet; they see it happen, and enough hurt (12% of its health) makes it let go early. Nobody can pull you
   up while it has hold of you, and your time doesn't run down meanwhile. The host decides; every computer plays it.
   The witch lets go and vanishes at any shot; the Snallygaster and the Hidebehind can be shot off too. Fire counts.
@@ -677,13 +678,13 @@ then the monster tearing them apart, kind of like Dead Space."
   and while you dissolve she drives both hands through you and pulls you in two; *the dwarf* bites your legs off, then
   hammers what's left of you into the ground with his axe, until one hand is sticking out; *the Grey* lifts you by
   telepathy, puts one finger through you, and you come apart round it in mid-air. They run a second longer than the
-  others. With a friend up, or with Blood off, you stay in one piece. `--death-reel` shows all fifteen.
+  others. With a friend up you stay in one piece. `--death-reel` shows all fifteen.
 - **Monsters & dangerous animals** (the home screen; monster_show.gd, data in scripts/data/monster_guide.gd; the
   user, 2026-12-25: "it would be really informative in the menu ... showing the animal or monster, how they kill you
   with your scenes, and how you kill it"). Fifteen pages in the real woods: the monster alive and watching you, what
   it is, how it gets you, how to beat it (every weapon works, only silver for the witch), hits to stop it, and what's
   true: safety advice for the real animals (after the US National Park Service), the legend for the rest. "Watch"
-  plays its kill, live, so there are no video files and Blood off is respected. It runs in a throwaway valley
+  plays its kill, live, so there are no video files; with Blood off there's no Watch button. It runs in a throwaway valley
   (Net.start_show) and never writes your character or campaign (Profile.frozen). Robot: `--show=bear --pt-show`;
   pictures of every page: `--show-shots=/folder`.
 - **Smooth 60** (scripts/game/smooth.gd): on a sharp screen the 3D world is drawn at a sensible size and Apple's

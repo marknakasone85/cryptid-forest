@@ -1225,7 +1225,7 @@ func _build_pause() -> void:
 		Settings.save())
 	v.add_child(hold)
 	var gore_cb := CheckBox.new()
-	gore_cb.text = "Blood: wounds, blood trails and being torn apart (untick for the little ones)"
+	gore_cb.text = "Blood and gore: wounds, blood trails and kill scenes (untick for the little ones)"
 	gore_cb.button_pressed = Settings.blood
 	gore_cb.focus_mode = Control.FOCUS_NONE
 	gore_cb.toggled.connect(func(on: bool):

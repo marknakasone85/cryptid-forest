@@ -81,7 +81,8 @@ func _pages() -> void:
 	var was := Settings.blood
 	Settings.blood = false
 	var r2 := await _watch("dwarf")
-	_check(r2 == "" and _torn == 0, "with Blood off nothing comes off there either (%d) %s" % [_torn, r2])
+	_check(r2 == "no scene" and not show.busy and not show._watch.visible and show._root.visible and not me_down(),
+		"with Blood off there's no Watch button and no kill scene (%s, button %s)" % [r2, show._watch.visible])
 	Settings.blood = was
 	Engine.time_scale = 1.0
 
@@ -95,6 +96,17 @@ func _keys(prof: String, camp: String, money: int, weapons: String) -> void:
 	_check(sc != null and sc.name.to_lower().contains("menu") or (sc != null and sc.has_method("show_screen")), "Back goes back to the home screen")
 	_check(not Profile.frozen and Profile.money == money and str(Profile.weapons) == weapons, "your money and weapons are as they were ($%d)" % Profile.money)
 	_check(not Net.is_online() and not bool(Net.campaign.get("show", false)), "and the monsters' valley is gone")
+	# the Blood and gore switch on the home screen, with real clicks
+	var sw := sc.find_child("GoreSwitch", true, false) as Button if sc else null
+	var was := Settings.blood
+	if sw:
+		await click(sw)
+	var off := Settings.blood
+	var words := sw.text if sw else "no switch"
+	if sw:
+		await click(sw)
+	_check(sw != null and off == not was and words.ends_with("ON" if off else "OFF") and Settings.blood == was and sw.text.ends_with("ON" if was else "OFF"),
+		"a click on the home screen's Blood and gore switch turns it off, another turns it on (%s, then %s)" % [words, sw.text if sw else ""])
 	# and a normal game right after it
 	Net.host_game(true)
 	await _wait(0.3)
@@ -177,6 +189,10 @@ func click(c: Control) -> void:
 		Input.parse_input_event(ev)
 		await get_tree().process_frame
 		await get_tree().process_frame
+
+
+func me_down() -> bool:
+	return (show.game.local_player as Player).downed
 
 
 var _torn := 0

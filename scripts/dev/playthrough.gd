@@ -3590,22 +3590,16 @@ func _death_check() -> void:
 		styles[r["style"]] = int(styles.get(r["style"], 0)) + 1
 		if r["why"] != "":
 			bad.append("%s: %s" % [k, r["why"]])
-	# the three with ways of their own: with a friend up, and with Blood off, you stay in one piece
+	# the three with ways of their own: with a friend up you stay in one piece
 	var odd: Array = []
 	if half != "b":
 		for k: String in ["witch", "dwarf", "grey"]:
 			var r1 := await _die_to(k, spot, false)
 			if r1["why"] != "":
 				odd.append("%s with a friend up: %s" % [k, r1["why"]])
-			me.revive()
-			Settings.blood = false
-			var r2 := await _die_to(k, spot, true)
-			Settings.blood = true
-			if r2["why"] != "" or int(r2["torn"]) > 0:
-				odd.append("%s with Blood off: %s, %d parts off" % [k, r2["why"], int(r2["torn"])])
 	Engine.time_scale = 1.0
 	if half != "b":
-		_check(odd.is_empty(), "the witch's potion, the dwarf's axe, the Grey's finger: you stay in one piece with a friend up or Blood off %s" % str(odd))
+		_check(odd.is_empty(), "the witch's potion, the dwarf's axe, the Grey's finger: you stay in one piece with a friend up %s" % str(odd))
 	_check(bad.is_empty(), "all %d monsters finish you off and you wake up after it %s %s" % [kinds.size(), str(styles), str(bad) if not bad.is_empty() else ""])
 	# a friend still up: it only mauls you, lets go, and you lie there waiting for them
 	var m := await _die_to("dogman" if GameData.CREATURES.has("dogman") else kinds[0], spot, false)
@@ -3623,10 +3617,14 @@ func _death_check() -> void:
 	_check(held and not c.finishing, "shooting it makes it let go")
 	await _wait(4.5)
 	game.remove_creature(c.cid)
-	# the Blood setting off: nothing comes off
+	# the Blood setting off: no kill scene at all, and you're back in town in a moment
 	Settings.blood = false
-	var n := await _die_to(kinds[0], spot, true)
-	_check(n["why"] == "" and int(n["torn"]) == 0, "with Blood off nothing comes off (%d) %s" % [int(n["torn"]), n["why"]])
+	var gory: Array = []
+	for k: String in kinds:
+		var why := await _die_gently(k, spot)
+		if why != "":
+			gory.append("%s: %s" % [k, why])
+	_check(gory.is_empty(), "with Blood off none of the %d monsters plays a kill scene, and you wake up in town in a moment %s" % [kinds.size(), str(gory) if not gory.is_empty() else ""])
 	Settings.blood = blood0
 	game.hour = h0
 	godmode = was_god
@@ -3685,6 +3683,33 @@ func _death_lan() -> void:
 	game._revive_req.rpc_id(1, fid)
 	await _wait(1.0)
 	_check(not friend.downed, "and you get them back on their feet")
+	# Blood off on this computer only. Your friend is caught (theirs is on): nothing of it shows here, you can still save them
+	Settings.blood = false
+	c.global_position = friend.global_position + Vector3(1.6, 0.1, 0)
+	game.damage_player(fid, 999.0, c.global_position, 0.0, c.cid)
+	await _wait(1.6)
+	var dg = game.death_scenes.get(fid)
+	_check(is_instance_valid(dg) and dg.gentle and dg._doll == null and dg.get_child_count() == 0 and friend.body_root.visible and me.camera.current and c.finishing and not c._fin_was,
+		"Blood off here: your friend's kill scene doesn't show, they just lie there")
+	c.take_hit(c.max_hp * 0.2, me.peer_id, false, Vector3.RIGHT)
+	await _wait(0.8)
+	_check(not c.finishing and friend.downed and not friend.in_scene, "and you can still shoot it off them")
+	me.global_position = friend.global_position + Vector3(1, 0.2, 0)
+	await _wait(1.5)
+	game._revive_req.rpc_id(1, fid)
+	await _wait(1.0)
+	_check(not friend.downed, "and get them up")
+	# and you're caught: no scene, you wait for your friend
+	me.hp = 1.0
+	var dm0 = game.death_scenes.get(me.peer_id)
+	game.damage_player(me.peer_id, 999.0, c.global_position, 0.0, c.cid)
+	await _wait(2.5)
+	var dm = game.death_scenes.get(me.peer_id)
+	_check(me.downed and not me.in_scene and me.camera.current and me.bleed > 5.0 and (not is_instance_valid(dm) or dm == dm0),
+		"Blood off and caught yourself: no scene, you wait for your friend (%.0f s left)" % me.bleed)
+	me.revive()
+	me.hp = me.max_hp
+	Settings.blood = true
 	# monsters that vanish the moment they've struck, and ones with armour of their own: a friend can still save you
 	game.hour = 22.5
 	await _wait(0.5)
@@ -3724,6 +3749,39 @@ func _death_lan() -> void:
 	await _wait(6.0)
 	_check(not me.downed and me.global_position.distance_to(game.world.town_spawn) < 8.0, "and you wake up in town")
 	await _wait(2.0)
+
+
+## Killed with the Blood setting off: "" if you saw no scene and woke up in town soon.
+func _die_gently(kind: String, spot: Vector3) -> String:
+	me.revive()
+	me.hp = me.max_hp
+	me.global_position = spot + Vector3(0, 0.4, 0)
+	me.velocity = Vector3.ZERO
+	await _wait(0.4)
+	var c: Creature = game.spawn_creature(kind, me.global_position + Vector3(2.0, 0.2, 0.5))
+	if c == null:
+		return "didn't spawn"
+	await _wait(0.15)
+	var before = game.death_scenes.get(me.peer_id)
+	me.hp = 1.0
+	game.damage_player(me.peer_id, 999.0, c.global_position, 3.0, c.cid)
+	var why := ""
+	var t := 0.0
+	while t < 4.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		var d = game.death_scenes.get(me.peer_id)
+		if is_instance_valid(d) and (not is_instance_valid(before) or d != before):
+			why = "a scene played"
+		if not me.camera.current or not game.hud.root.visible or me.in_scene:
+			why = "the view was taken away"
+		if not me.downed:
+			break
+	if me.downed or me.global_position.distance_to(spot) < 5.0:
+		why += " still down after %.1f s" % t
+	if is_instance_valid(c):
+		game.remove_creature(c.cid)
+	return why
 
 
 func _die_to(kind: String, spot: Vector3, full: bool) -> Dictionary:

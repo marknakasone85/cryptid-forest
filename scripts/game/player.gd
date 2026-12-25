@@ -1488,8 +1488,19 @@ func take_damage(amount: float, from_pos: Vector3, knockback: float, by: int = 0
 		if by != 0 and not riding and not (game.world.deep and game.world.deep.aboard()):   # (not on the moving train or boat)
 			var c: Creature = game.creatures.get(by)
 			killer = str(c.cfg.get("name", "")) if c else ""
-			game.request_finisher(by, global_position)
+			if Settings.blood:
+				game.request_finisher(by, global_position)
+			elif not _friend_up():   # Blood off: no kill scene. Nobody can help, so you're back in town in a moment
+				bleed = minf(bleed, 1.2)
 	_send_status()
+
+
+## Is anyone else still on their feet?
+func _friend_up() -> bool:
+	for id in game.players:
+		if id != peer_id and not (game.players[id] as Player).downed:
+			return true
+	return false
 
 
 var in_scene := false   # a monster is finishing you off (death_scene.gd): the camera is out of your hands

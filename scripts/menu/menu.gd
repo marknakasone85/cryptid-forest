@@ -344,6 +344,8 @@ func _build_main() -> void:
 	mg.custom_minimum_size = Vector2(0, 58)
 	right.add_child(mg)
 	right.add_child(_label("Meet them, see how they get you, and how to beat them.", 16, DIM))
+	right.add_child(_gore_switch())   # (on this side: the left one is full on a 16:9 screen)
+	right.add_child(_label("Off for the little ones: no blood, no kill scenes. For this computer only.", 16, DIM))
 	var gp := _panel()
 	gp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(gp)
@@ -362,6 +364,21 @@ func _build_main() -> void:
 	hosts_box = _vbox(8)
 	hosts_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(hosts_box)
+
+
+## The switch on the home screen: blood, wounds and the kill scenes, all on or all off (Settings.blood, the same as
+## the tick box in the Esc menu).
+func _gore_switch() -> Button:
+	var b := _button("", func() -> void:
+		Settings.blood = not Settings.blood
+		Settings.save(), 22)
+	b.name = "GoreSwitch"
+	var words := func() -> void:
+		b.text = "Blood and gore:  %s" % ("ON" if Settings.blood else "OFF")
+		b.add_theme_color_override("font_color", ACCENT if Settings.blood else Color(0.6, 1.0, 0.6))
+	words.call()
+	b.pressed.connect(words)
+	return b
 
 
 func _refresh_hosts() -> void:

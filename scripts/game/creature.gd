@@ -565,7 +565,8 @@ func _finish_tick(delta: float) -> void:
 		stop_finisher()
 		return
 	_animate(delta)
-	pose_finisher(finish_t)
+	if Settings.blood:   # (Blood off here: it only stands over them, see death_scene.gd's `gentle`)
+		pose_finisher(finish_t)
 
 
 # ------------------------------------------------------------ server brain

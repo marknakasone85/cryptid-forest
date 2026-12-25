@@ -157,7 +157,8 @@ func _build() -> void:
 	for b: Button in [prev, next, back]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(b)
-	rv.add_child(_label("Arrow keys: next one   ·   Space: watch   ·   Esc: back", 14, DIM))
+	rv.add_child(_label("Arrow keys: next one   ·   Space: watch   ·   Esc: back" if Settings.blood else
+		"Arrow keys: next one   ·   Esc: back   ·   Gore is off", 14, DIM))
 
 
 func _write(e: Dictionary) -> void:
@@ -174,6 +175,7 @@ func _write(e: Dictionary) -> void:
 	_facts.text = s
 	_facts.scroll_to_line(0)
 	_watch.text = "Watch how %s gets you" % ("she" if str(e["kind"]) == "witch" else ("he" if str(e["kind"]) == "dwarf" else "it"))
+	_watch.visible = Settings.blood   # (Blood off: no kill scenes)
 	for i in range(_rows.size()):
 		if _rows[i]:
 			(_rows[i] as Button).set_pressed_no_signal(i == at)
@@ -255,7 +257,7 @@ func _spawn(e: Dictionary) -> void:
 
 ## Plays how it kills you, then comes back here.
 func watch() -> void:
-	if busy:
+	if busy or not Settings.blood:   # (Blood off: no kill scenes)
 		return
 	if beast == null:   # (pressed before it's there: as soon as it is)
 		_soon = true

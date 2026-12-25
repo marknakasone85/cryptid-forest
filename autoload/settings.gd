@@ -58,6 +58,8 @@ func _ready() -> void:
 	if not apple_gpu():
 		quality = 1   # the first time on an older Mac: High, not Ultra (the settings file keeps any choice)
 	_load()
+	if has_arg("no-blood"):   # tests and screenshots with Blood and gore off
+		blood = false
 	if has_arg("quality"):   # screenshots and tests on another quality (never saved: the menu saves the file)
 		quality = clampi(int(arg("quality")), 0, 2)
 	apply_audio()

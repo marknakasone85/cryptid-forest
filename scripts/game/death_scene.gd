@@ -6,7 +6,9 @@ extends Node3D
 ## A stand-in body hangs from the monster's grip (Creature.finisher_hold) with loose arms, legs and head.
 ## `full`: nobody is left to help, so it tears you apart. With a friend still on their feet it only mauls
 ## you and lets go: they can shoot it off you, and can still get you back up afterwards.
-## The Blood setting off: no blood and nothing comes off.
+## The Blood setting off: there is no scene. If you're the one who's caught, your computer never asks for it
+## (Player.take_damage). If it's a friend whose Blood is on, nothing of theirs shows here (`gentle`): they lie on the
+## ground, the monster stands over them until it lets go, and you can still shoot it off them.
 
 const GRAB := 0.7        # it has hold of you
 const LIFT := 1.6        # lifted, or pinned to the ground
@@ -115,6 +117,7 @@ var _lens: ColorRect
 var _spots: PackedVector4Array = []   # blood on the lens: where (0-1), how big, when
 var _leaving := -1.0
 var _blood := true
+var gentle := false          # Blood is off on this computer: only keep count of when it's over
 
 
 func setup(g, p: Player, c: Creature, all_out: bool, here: Vector3) -> void:
@@ -125,10 +128,17 @@ func setup(g, p: Player, c: Creature, all_out: bool, here: Vector3) -> void:
 	full = all_out
 	mine = p.is_local
 	_blood = Settings.blood
+	gentle = not _blood
 	name = "DeathScene"
 
 
 func _ready() -> void:
+	if gentle:
+		victim.in_scene = true
+		if mine:   # (Blood was switched off just as it caught you)
+			game.scene_skipped(self)
+			_close.call_deferred()
+		return
 	_rng.seed = hash([victim.peer_id, beast.cid, int(game.now)])
 	_style = beast.finisher_style()
 	if beast.motion and KINDS.has(beast.motion.type):
@@ -338,6 +348,10 @@ func _process(delta: float) -> void:
 		_close()
 		return
 	t += delta
+	if gentle:
+		if not _beast_ok() or t > 8.0:
+			_close()
+		return
 	if t > GRAB and _beast_ok():   # (before letting go: a slow frame mustn't skip the last hit)
 		while hits_done < hits.size() and t >= float(hits[hits_done]) and not _dropped:
 			_hit(hits_done)
@@ -741,6 +755,12 @@ func _close() -> void:
 	ended = true
 	set_process(false)
 	_give_back()
+	if gentle:
+		if mine and is_instance_valid(victim):
+			victim.scene_over(full)
+		over.emit()
+		queue_free()
+		return
 	if mine:
 		game.hud.root.visible = true
 		if is_instance_valid(victim):

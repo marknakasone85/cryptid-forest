@@ -103,8 +103,14 @@ game runs slowly it switches to simpler graphics by itself (Settings on the home
 ![The monster page: Bigfoot in the woods, what it is, how it gets you and how to beat it](docs/screenshots/monster-guide.jpg)
 
 A button on the home screen: every monster and dangerous animal, alive in the woods, with what it is, how it gets you
-(press **Watch**), how to beat it, and the legend behind it or what to do if you meet a real one. Gory; untick **Blood**
-in Settings for the gentle version. Nothing there touches your save.
+(press **Watch**), how to beat it, and the legend behind it or what to do if you meet a real one. Nothing there touches
+your save.
+
+### Blood and gore: on or off
+
+The switch is on the first screen, top right (and in the **Esc** menu while you play). Off for the little ones: no
+blood, no wounds and no kill scenes, also on the monster page. If something gets you, you're simply back in town a moment
+later. Each computer has its own switch: with yours off you don't see a friend's kill scene either.
 
 ### Playing together on the same Wi-Fi
 
