@@ -690,6 +690,11 @@ then the monster tearing them apart, kind of like Dead Space."
   MetalFX sharpens it to the full screen; words and menus stay full size. Under 60 it draws a little smaller,
   sees whether that helped (if not, it goes back: something else is slow), and grows again when there's room.
   From two thirds down it drops the bounced light and the furthest shadows first (a fifth of the work, hard to see). The older-Mac safety net (Low) still sits under it.
+  Measured on a quiet M5 Air, full screen, the hardest scene (night storm, flashlight, by a cabin): v0.15.1 52 fps,
+  v0.16.0 62 fps at two thirds size. The M3 hasn't been measured. (Numbers taken while the Mac is busy with something
+  else are worth little: the same scenes read 27 and 57 then.)
+- **Known, small, and older than this version:** about one Tailypo visit in a hundred ends a few steps short of the
+  door on a steep bank (after 16 s it scratches from where it is). Not fixed yet.
 - **Friends aren't dropped while the game loads** (Net.be_patient): a computer that took over about 30 s to
   build the valley, or stalled for a few seconds just after, was taken for gone, and the friend fell out. Now it
   waits up to 3 minutes, for the first minute of play too. Tests: `--slow-load=SECS`, `--slow-start=SECS`.
