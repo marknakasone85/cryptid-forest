@@ -693,6 +693,12 @@ then the monster tearing them apart, kind of like Dead Space."
   Measured on a quiet M5 Air, full screen, the hardest scene (night storm, flashlight, by a cabin): v0.15.1 52 fps,
   v0.16.0 62 fps at two thirds size. The M3 hasn't been measured. (Numbers taken while the Mac is busy with something
   else are worth little: the same scenes read 27 and 57 then.)
+- **v0.16.1 (2026-12-25): Esc on the monster page crashed the finished app.** The page left the game first and told
+  the screen "this key is used up" after, when there was no screen any more (`get_viewport()` is null once a node is
+  out of the tree). In the editor that's only a red line; a finished app doesn't check and dies. The robot had called
+  `leave()` itself, so it never saw it. Now: say it first, leave after; robots press the real key and click the real
+  button (`--pt-show=keys`), and `--monkey=SEED` mashes keys and buttons all over the finished apps. The log is
+  written line by line now, so a crash leaves one.
 - **Known, small, and older than this version:** about one Tailypo visit in a hundred ends a few steps short of the
   door on a steep bank (after 16 s it scratches from where it is). Not fixed yet.
 - **Friends aren't dropped while the game loads** (Net.be_patient): a computer that took over about 30 s to

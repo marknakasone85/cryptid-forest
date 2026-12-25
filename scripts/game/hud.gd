@@ -1488,6 +1488,13 @@ func _rebuild_open_panel() -> void:
 			_rebuild_inventory()
 
 
+## This key or click is used up. (If what it did closed the whole game screen there's no viewport left to tell,
+## and a finished app crashes on that instead of saying so.)
+func _handled() -> void:
+	if is_inside_tree():
+		get_viewport().set_input_as_handled()
+
+
 func _input(event: InputEvent) -> void:
 	if _open == "":
 		return
@@ -1499,26 +1506,26 @@ func _input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("pause"):
 		close_all()
-		get_viewport().set_input_as_handled()
+		_handled()
 		return
 	match _open:
 		"inventory":
 			if event.is_action_pressed("inventory"):
 				close_all()
-				get_viewport().set_input_as_handled()
+				_handled()
 			elif event.is_action_pressed("map"):
 				toggle_map()
-				get_viewport().set_input_as_handled()
+				_handled()
 		"shop", "workbench":
 			if event.is_action_pressed("interact") or event.is_action_pressed("inventory"):
 				close_all()
-				get_viewport().set_input_as_handled()
+				_handled()
 		"dialogue":
 			# a plain left click anywhere moves the conversation on (answer buttons handle their own clicks)
 			if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
 					and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (_typing or _dlg_choices_shown.is_empty()):
 				_advance()
-				get_viewport().set_input_as_handled()
+				_handled()
 				return
 			if event is InputEventKey:
 				var k: int = (event as InputEventKey).physical_keycode
@@ -1526,11 +1533,11 @@ func _input(event: InputEvent) -> void:
 					var i := k - KEY_1
 					if not _typing and i < _dlg_choices_shown.size():
 						_choose(_dlg_choices_shown[i])
-					get_viewport().set_input_as_handled()
+					_handled()
 					return
 				if event.is_action_pressed("interact") or k == KEY_SPACE or k == KEY_ENTER:
 					_advance()
-					get_viewport().set_input_as_handled()
+					_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1540,7 +1547,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if Time.get_ticks_msec() - _opened_at < 250:
 			return
 		_advance()
-		get_viewport().set_input_as_handled()
+		_handled()
 
 
 # ================================================================ per-frame update

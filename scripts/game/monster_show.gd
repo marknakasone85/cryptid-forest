@@ -36,14 +36,17 @@ func _ready() -> void:
 	Profile.frozen = true
 	_build()
 	while not game.started or game.local_player == null:
-		await get_tree().process_frame
+		await _frame()
+		if not is_inside_tree():   # (left while it was loading)
+			return
 	_quiet()
 	var first := Settings.arg("show") if Settings.has_arg("show") else ""
 	for i in range(GUIDE.LIST.size()):
 		if str(GUIDE.LIST[i]["kind"]) == first:
 			at = i
 	pick(at)
-	if Settings.has_arg("pt-show"):   # (the robot tries the whole page: scripts/dev/pt_show.gd)
+	if Settings.has_arg("pt-show") and not Engine.has_meta("pt_show"):   # (the robot tries the whole page: scripts/dev/pt_show.gd)
+		Engine.set_meta("pt_show", true)   # (one robot: it opens this page again itself)
 		var bot: Node = load("res://scripts/dev/pt_show.gd").new()
 		bot.set("show", self)
 		get_tree().root.add_child(bot)
@@ -213,7 +216,7 @@ func pick(i: int) -> void:
 	_turn = 0.0
 	# (the grass grows in, the light settles)
 	for k in range(3):
-		await get_tree().process_frame
+		await _frame()
 	if mine != _go or not is_inside_tree():
 		return
 	_spawn(e)
@@ -280,6 +283,8 @@ func watch() -> void:
 	me.flashlight_on = float(e["hour"]) > 18.9
 	me.camera.current = true
 	await _wait(0.5)
+	if not is_inside_tree():
+		return
 	if beast == null or not is_instance_valid(beast):
 		_spawn(e)
 	_sound(e)
@@ -289,15 +294,19 @@ func watch() -> void:
 	while t < 1.4 and is_instance_valid(beast):   # here it comes
 		t += get_process_delta_time()
 		beast.global_position = _ground(from.lerp(you - _way * 2.2, pow(minf(t / 1.4, 1.0), 1.5)))
-		await get_tree().process_frame
+		await _frame()
+		if not is_inside_tree():
+			return
 	if is_instance_valid(beast):
 		me.hp = 1.0
 		game.damage_player(me.peer_id, 999.0, beast.global_position, 0.0, beast.cid)
-		await get_tree().process_frame
-		await get_tree().process_frame
+		await _frame()
+		await _frame()
 		var d = game.death_scenes.get(me.peer_id)
-		while is_instance_valid(d) and not d.ended:
-			await get_tree().process_frame
+		while is_instance_valid(d) and not d.ended and is_inside_tree():
+			await _frame()
+	if not is_inside_tree():
+		return
 	_black.color.a = 1.0
 	_root.visible = true
 	busy = false
@@ -305,7 +314,7 @@ func watch() -> void:
 
 
 func leave() -> void:
-	if busy:
+	if busy or not is_inside_tree():
 		return
 	_go += 1
 	_clear()
@@ -386,13 +395,27 @@ func _light(out: Vector3, h: float, hour: float) -> void:
 func _input(ev: InputEvent) -> void:
 	if busy or not (ev is InputEventKey) or not ev.pressed or ev.echo:
 		return
-	match (ev as InputEventKey).physical_keycode:
+	var k: int = (ev as InputEventKey).physical_keycode
+	if not k in [KEY_DOWN, KEY_RIGHT, KEY_UP, KEY_LEFT, KEY_SPACE, KEY_ENTER, KEY_E, KEY_ESCAPE]:
+		return
+	# First, while this page is still on the screen: leaving takes it away, and then get_viewport() is nothing.
+	# A finished app doesn't check for that, it just crashes (0.16.0 did, on Esc).
+	get_viewport().set_input_as_handled()
+	if k == KEY_ESCAPE:
+		leave.call_deferred()
+		return
+	if not game.started or game.local_player == null:   # (still loading)
+		return
+	match k:
 		KEY_DOWN, KEY_RIGHT: pick(at + 1)
 		KEY_UP, KEY_LEFT: pick(at - 1)
-		KEY_SPACE, KEY_ENTER, KEY_E: watch()
-		KEY_ESCAPE: leave()
-		_: return
-	get_viewport().set_input_as_handled()
+		_: watch()
+
+
+## The next frame. Once this page has gone it returns at once, so whoever waits has to check is_inside_tree().
+func _frame() -> void:
+	if is_inside_tree():
+		await get_tree().process_frame
 
 
 func _sound(e: Dictionary) -> void:
@@ -402,7 +425,7 @@ func _sound(e: Dictionary) -> void:
 func _wait(s: float) -> void:
 	var t := 0.0
 	while t < s and is_inside_tree():
-		await get_tree().process_frame
+		await _frame()
 		if is_inside_tree():
 			t += get_process_delta_time()
 

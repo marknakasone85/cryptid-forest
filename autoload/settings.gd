@@ -53,6 +53,8 @@ func _ready() -> void:
 	_parse_args()
 	part2 = OS.has_feature("part2") or has_arg("part2")
 	_setup_inputs()
+	if has_arg("monkey"):   # (tests: mashes keys and buttons, scripts/dev/monkey.gd)
+		get_tree().root.add_child.call_deferred(load("res://scripts/dev/monkey.gd").new())
 	if not apple_gpu():
 		quality = 1   # the first time on an older Mac: High, not Ultra (the settings file keeps any choice)
 	_load()

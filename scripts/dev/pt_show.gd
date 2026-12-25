@@ -1,6 +1,7 @@
 extends Node
 ## --show=bear --pt-show: the robot goes through the home screen's "Monsters & dangerous animals": every page, some
 ## of the kill scenes, Blood off, back to the menu, and a normal game afterwards. Nothing of yours may change.
+## --pt-show=pages is only the pages and kills, --pt-show=keys only the real key presses and clicks (run both at once).
 
 const GUIDE := preload("res://scripts/data/monster_guide.gd")
 var show
@@ -33,6 +34,18 @@ func _ready() -> void:
 	var weapons := str(Profile.weapons)
 	var prof := _file(Profile._path)
 	var camp := _file(Net.campaign_path)
+	var part := Settings.arg("pt-show")
+	if part != "keys":
+		await _pages()
+	if part != "pages":
+		await _keys(prof, camp, money, weapons)
+	else:
+		_check(_file(Profile._path) == prof and _file(Net.campaign_path) == camp, "your saves weren't written")
+	print("PT RESULT %d/%d passed" % [ok, ok + bad.size()])
+	get_tree().quit()
+
+
+func _pages() -> void:
 	Engine.time_scale = 3.0
 	var lost: Array = []
 	for i in range(GUIDE.LIST.size()):
@@ -71,8 +84,12 @@ func _ready() -> void:
 	_check(r2 == "" and _torn == 0, "with Blood off nothing comes off there either (%d) %s" % [_torn, r2])
 	Settings.blood = was
 	Engine.time_scale = 1.0
+
+
+func _keys(prof: String, camp: String, money: int, weapons: String) -> void:
 	_check(_file(Profile._path) == prof and _file(Net.campaign_path) == camp, "your saves weren't written")
-	show.leave()
+	await key(KEY_DOWN)
+	await key(KEY_ESCAPE)   # (a real key press: 0.16.0 crashed right here, and calling leave() never showed it)
 	await _wait(1.5)
 	var sc := get_tree().current_scene
 	_check(sc != null and sc.name.to_lower().contains("menu") or (sc != null and sc.has_method("show_screen")), "Back goes back to the home screen")
@@ -91,8 +108,75 @@ func _ready() -> void:
 	var g2 = get_tree().current_scene
 	_check(g2 != null and g2.get("started") == true and g2.hud.visible and g2.find_children("*", "", false, false).filter(func(n): return n.get_script() == load("res://scripts/game/monster_show.gd")).is_empty(),
 		"a normal game starts as usual afterwards")
-	print("PT RESULT %d/%d passed" % [ok, ok + bad.size()])
-	get_tree().quit()
+	# out of the game with real keys and clicks, then the page again: Esc while it's loading, and its Back button
+	await _wait(0.5)
+	await key(KEY_ESCAPE)
+	_check(g2.hud._open == "pause", "Esc opens the pause menu (%s)" % g2.hud._open)
+	await _wait(0.4)
+	await click(g2.hud._leave_btn)
+	await _wait(1.5)
+	_check(_at_menu(), "a click on Leave game goes back to the home screen")
+	Net.start_show()
+	for i in range(600):
+		await get_tree().process_frame
+		var g3 = get_tree().current_scene
+		if g3 and g3.has_method("spawn_creature"):
+			break
+	await key(KEY_ESCAPE)
+	await _wait(2.0)
+	_check(_at_menu() and not Net.is_online(), "Esc while the page is still loading goes back too")
+	Net.start_show()
+	for i in range(240):
+		await _wait(0.25)
+		var g4 = get_tree().current_scene
+		if g4 and g4.get("started"):
+			break
+	await _wait(1.0)
+	var back: Button = null
+	for b in get_tree().current_scene.find_children("*", "Button", true, false):
+		if (b as Button).text.begins_with("Back") and (b as Button).is_visible_in_tree():
+			back = b
+	var there := back != null   # (once it has worked, the button is gone, and a gone button counts as null)
+	if there:
+		await click(back)
+	await _wait(1.5)
+	_check(there and _at_menu(), "and so does a click on Back (button there: %s, home screen: %s)" % [there, _at_menu()])
+
+
+func _at_menu() -> bool:
+	var sc := get_tree().current_scene
+	return sc != null and sc.has_method("show_screen")
+
+
+## A real key press, the way the keyboard sends it.
+func key(k: Key) -> void:
+	for down: bool in [true, false]:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = k
+		ev.keycode = k
+		ev.pressed = down
+		Input.parse_input_event(ev)
+		await get_tree().process_frame
+		await get_tree().process_frame
+
+
+## A real click in the middle of a button.
+func click(c: Control) -> void:
+	var at := get_tree().root.get_final_transform() * (c.get_global_transform_with_canvas() * (c.size * 0.5))
+	var mv := InputEventMouseMotion.new()
+	mv.position = at
+	mv.global_position = at
+	Input.parse_input_event(mv)
+	await get_tree().process_frame
+	for down: bool in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.position = at
+		ev.global_position = at
+		ev.pressed = down
+		Input.parse_input_event(ev)
+		await get_tree().process_frame
+		await get_tree().process_frame
 
 
 var _torn := 0
