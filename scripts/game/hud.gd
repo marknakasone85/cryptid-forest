@@ -1947,6 +1947,7 @@ func _show_node(id: String) -> void:
 	dlg_text.visible_characters = 0
 	_type_chars = 0.0
 	_typing = true
+	_mouth(dlg_text.text.length() / 55.0 + 0.15)
 	_clear(dlg_choices)
 	_dlg_choices_shown = []
 	Sfx.play("ui", -10.0)
@@ -1965,8 +1966,16 @@ func _update_dialogue(delta: float) -> void:
 		dlg_text.visible_characters = int(_type_chars)
 
 
+## Whoever you're talking to moves their mouth for as long as the words come.
+func _mouth(secs: float) -> void:
+	var who = game.world.npcs.get(dlg_npc) if game and game.get("world") != null else null
+	if who is Npc:
+		(who as Npc).speak(secs)
+
+
 func _finish_typing() -> void:
 	_typing = false
+	_mouth(0.25)
 	dlg_text.visible_characters = -1
 	_build_choices()
 

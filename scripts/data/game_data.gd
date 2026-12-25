@@ -4,10 +4,10 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.16.3"   # both computers need the same version to play together
+const GAME_VERSION := "0.17.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: it all looks real now, and it is scarier. Guns in your hands, new monsters, woods and log cabins. If something catches you, you see how it ends (E skips it; turn Blood and gore OFF for none of that)."
-const WHATS_NEW_2 := "New: it all looks real now, and it is scarier. Guns in your hands, new monsters, a real Cinder Gap. If something catches you, you see how it ends (E skips it; turn Blood and gore OFF for none of that)."
+const WHATS_NEW := "New: real people! Everyone in Hollow Creek has their own face, hair and clothes. They look at you, blink, and move their mouths when they talk. You and your friends look real too."
+const WHATS_NEW_2 := "New: real people! Everyone has their own face, hair and clothes. They look at you, blink, and move their mouths when they talk. You and your friends look real too."
 
 # Collision layers (bit values).
 const L_WORLD := 1

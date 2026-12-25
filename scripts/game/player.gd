@@ -239,8 +239,10 @@ func _build_body() -> void:
 	_armor_shown = armor
 	var jacket: Color = GameData.ARMORS.get(armor, GameData.ARMORS["canvas"])["color"]
 	var skin := Color(0.78, 0.6, 0.48).darkened(float(int(summary.get("color", peer_id)) % 4) * 0.12)
-	rig = Models.human(jacket, Color(0.17, 0.2, 0.28), skin, color, "beanie")
+	rig = Models.you(int(summary.get("color", peer_id)), jacket, skin, color)
 	body_root.add_child(rig["root"])
+	if is_local and rig.has("life"):
+		rig["life"].always = true
 	if is_local:
 		_set_layers(body_root, BODY_LAYER)
 	else:

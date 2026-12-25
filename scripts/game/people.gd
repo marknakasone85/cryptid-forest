@@ -95,31 +95,7 @@ static func human(jacket: Color, pants: Color, skin: Color, accent: Color, hat: 
 		bm.albedo_color = beard
 		K.add(head, _head_mesh(2), bm)
 	K.add(head, _head_mesh(3 if bool(opts.get("long", false)) else 1), hm)
-	match hat:
-		"beanie":
-			K.add(head, _head_mesh(4), K.fabric("kn_" + accent.to_html(false), 3, accent.darkened(0.45), accent.darkened(0.08), 0.97))
-			K.add(head, _ring("pp_cuff", 0.083, 0.102, 0.0165, 0.168, -0.004, 0.14), K.fabric("kn_" + accent.to_html(false), 3, accent.darkened(0.45), accent.darkened(0.08), 0.97))
-		"sheriff":
-			var felt := cloth(Color(0.5, 0.38, 0.22), 0.1)
-			K.add(head, _brim("pp_sbrim", 0.21, 0.235, 0.03), felt, Vector3(0, 0.185, 0))
-			K.add(head, K.tube("pp_scrown", [Vector3(0, 0.0, 0), Vector3(0, 0.03, 0), Vector3(0, 0.09, 0), Vector3(0, 0.125, -0.004), Vector3(0, 0.13, -0.004)],
-				[Vector2(0.092, 0.108), Vector2(0.093, 0.109), Vector2(0.08, 0.098), Vector2(0.055, 0.08), Vector2(0.03, 0.05)], Vector3.RIGHT, 20, 3), felt, Vector3(0, 0.18, 0.004))
-			K.add(head, _ring("pp_sband", 0.0945, 0.1105, 0.012, 0.0, 0.0, 0.0), boot, Vector3(0, 0.2, 0.004))
-		"cap":
-			var capm := cloth(accent)
-			K.add(head, _head_mesh(4), capm)
-			K.add(head, _peak(), capm)
-		"fur":
-			var fur := K.fabric("furhat", 4, Color(0.13, 0.085, 0.05), Color(0.36, 0.26, 0.16), 1.0)
-			K.add(head, _head_mesh(4), fur)
-			K.add(head, _ring("pp_fcuff", 0.09, 0.108, 0.03, 0.165, -0.004, 0.1), fur)
-			if beard.a <= 0.0:
-				var bm: StandardMaterial3D = hm.duplicate()
-				bm.albedo_color = Color(0.6, 0.58, 0.55)
-				K.add(head, _head_mesh(2), bm)
-		"granny", "bun":
-			var at := Vector3(0, 0.15, 0.125) if hat == "granny" else Vector3(0, 0.205, 0.085)
-			Mats.ball(head, 0.052, at, hm, Vector3(1.0, 0.92, 0.85), 14)
+	hat_on(head, hat, accent, boot, beard, hm)
 	return {"root": root, "legs": legs, "arms": arms, "head": head, "torso": torso, "kind": "human",
 		"hand": arms[1], "knees": knees, "elbows": elbows}
 
@@ -412,4 +388,57 @@ static func _head_mesh(what: int, stubble: float = 0.0, brow: Color = Color.BLAC
 			parts.append([white.call(la, Color(0.86, 0.68, 0.63)), Transform3D(Basis(Vector3.RIGHT, PI - 0.1), ex + Vector3(0, -0.0062, 0.001))])
 		m = _merge(key, parts)
 	_heads[key] = m
+	return m
+
+
+## A hat on a head whose eyes are at (0, 0.1185, -0.0685): beanie, sheriff, cap, fur; granny and bun are hair.
+static func hat_on(head: Node3D, hat: String, accent: Color, boot: Material = null, beard: Color = Color(0, 0, 0, 1), hm: StandardMaterial3D = null) -> void:
+	if boot == null:
+		boot = K.fabric("boots", 1, Color(0.06, 0.04, 0.028), Color(0.2, 0.13, 0.08), 0.66)
+	if hm == null:
+		hm = StandardMaterial3D.new()
+		hm.albedo_color = Color(0.8, 0.79, 0.77)
+		hm.roughness = 0.82
+	match hat:
+		"beanie":
+			K.add(head, _cap_mesh(), K.fabric("kn_" + accent.to_html(false), 3, accent.darkened(0.45), accent.darkened(0.08), 0.97))
+			K.add(head, _ring("pp_cuff", 0.083, 0.102, 0.0165, 0.168, -0.004, 0.14), K.fabric("kn_" + accent.to_html(false), 3, accent.darkened(0.45), accent.darkened(0.08), 0.97))
+		"sheriff":
+			var felt := cloth(Color(0.5, 0.38, 0.22), 0.1)
+			K.add(head, _brim("pp_sbrim", 0.21, 0.235, 0.03), felt, Vector3(0, 0.185, 0))
+			K.add(head, K.tube("pp_scrown", [Vector3(0, 0.0, 0), Vector3(0, 0.03, 0), Vector3(0, 0.09, 0), Vector3(0, 0.125, -0.004), Vector3(0, 0.13, -0.004)],
+				[Vector2(0.092, 0.108), Vector2(0.093, 0.109), Vector2(0.08, 0.098), Vector2(0.055, 0.08), Vector2(0.03, 0.05)], Vector3.RIGHT, 20, 3), felt, Vector3(0, 0.18, 0.004))
+			K.add(head, _ring("pp_sband", 0.0945, 0.1105, 0.012, 0.0, 0.0, 0.0), boot, Vector3(0, 0.2, 0.004))
+		"cap":
+			var capm := cloth(accent)
+			K.add(head, _cap_mesh(), capm)
+			K.add(head, _peak(), capm)
+		"fur":
+			var fur := K.fabric("furhat", 4, Color(0.13, 0.085, 0.05), Color(0.36, 0.26, 0.16), 1.0)
+			K.add(head, _cap_mesh(), fur)
+			K.add(head, _ring("pp_fcuff", 0.09, 0.108, 0.03, 0.165, -0.004, 0.1), fur)
+			if beard.a <= 0.0:
+				var bm: StandardMaterial3D = hm.duplicate()
+				bm.albedo_color = Color(0.6, 0.58, 0.55)
+				K.add(head, _head_mesh(2), bm)
+		"granny", "bun":
+			var at := Vector3(0, 0.15, 0.125) if hat == "granny" else Vector3(0, 0.205, 0.085)
+			Mats.ball(head, 0.052, at, hm, Vector3(1.0, 0.92, 0.85), 14)
+
+
+## The top of a woolly hat or cap alone, without the old head it was made on.
+static func _cap_mesh() -> ArrayMesh:
+	if _heads.has("cap_only"):
+		return _heads["cap_only"]
+	var arr := _head_mesh(4).surface_get_arrays(0)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var keep := PackedInt32Array()
+	for q in range(0, idx.size(), 3):
+		if minf(v[idx[q]].y, minf(v[idx[q + 1]].y, v[idx[q + 2]].y)) > 0.146:
+			keep.append_array([idx[q], idx[q + 1], idx[q + 2]])
+	arr[Mesh.ARRAY_INDEX] = keep
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_heads["cap_only"] = m
 	return m

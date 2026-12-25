@@ -43,7 +43,10 @@ const BANDAGE := {
 }
 
 var npc_id := ""
+const FOLK := preload("res://scripts/game/folk.gd")
 var rig: Dictionary
+var life: Node3D                  # their eyes, lids and mouth (folk_rig.gd)
+var _near: Node3D                 # who they're looking at
 var bandage_region := ""          # Granny Nell: where she's wearing a bandage ("" = none)
 var bandage_nodes: Array = []
 var _t := 0.0
@@ -53,12 +56,15 @@ var _base_yaw := 0.0
 func setup(id: String) -> void:
 	npc_id = id
 	var look: Array = LOOKS.get(id, LOOKS["sheriff"])
-	rig = Models.human(look[0], look[1], look[2], look[3], str(look[4]), FACES.get(id, {}))
-	add_child(rig["root"])
-	if id == "nell":
-		_granny()
-	if id == "danny":   # nine years old (the little ones' bread: time goes funny down there)
-		(rig["root"] as Node3D).scale = Vector3.ONE * 0.68
+	if FOLK.has(id):
+		rig = FOLK.person(id)
+		add_child(rig["root"])
+		life = rig["life"]
+		if id == "nell":
+			_basket()
+	else:
+		rig = Models.human(look[0], look[1], look[2], look[3], str(look[4]), FACES.get(id, {}))
+		add_child(rig["root"])
 	var info: Dictionary = Story.NPCS[id]
 	var tag := Label3D.new()
 	tag.text = "%s\n%s" % [info["name"], info["role"]]
@@ -67,7 +73,7 @@ func setup(id: String) -> void:
 	tag.outline_size = 8
 	tag.modulate = info["color"]
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.position = Vector3(0, 2.15, 0)
+	tag.position = Vector3(0, float(FOLK.info(id)["top"]) + 0.36 if life else 2.15, 0)
 	tag.visibility_range_end = 14.0
 	add_child(tag)
 	var lamp := OmniLight3D.new()
@@ -80,12 +86,11 @@ func setup(id: String) -> void:
 	_t = randf() * 10.0
 
 
-## Granny Nell: a long dark skirt, a woollen shawl round her shoulders and a basket of herbs.
-func _granny() -> void:
-	var root: Node3D = rig["root"]
-	Models.PEOPLE.granny(root)
-	var arms: Array = rig["arms"]
-	var hand: Node3D = arms[1]
+## Granny Nell's basket of herbs.
+func _basket() -> void:
+	var hand := Node3D.new()
+	(rig["arms"][1] as Node3D).add_child(hand)
+	hand.scale = Vector3.ONE * 0.84
 	var basket := Mats.cyl(hand, 0.12, 0.09, 0.13, Vector3(0, -0.74, -0.06), Mats.wood(Color(0.55, 0.42, 0.24)), Vector3.ZERO, 10)
 	basket.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for k in range(4):
@@ -137,6 +142,12 @@ func set_bandage(region: String) -> void:
 	bandage_nodes.append(spot)
 
 
+## They say something `secs` long: the mouth moves.
+func speak(secs: float) -> void:
+	if life:
+		life.talking = secs
+
+
 ## Stand somewhere new, facing `yaw` when nobody is near.
 func move_to(pos: Vector3, yaw: float) -> void:
 	global_position = pos
@@ -155,11 +166,26 @@ func _process(delta: float) -> void:
 			best = d
 			var to := n.global_position - global_position
 			target_yaw = atan2(-to.x, -to.z)
+			_near = n
+	if best >= 9.0:
+		_near = null
 	# world-space turning, so it also works for townsfolk sitting in the moving train
 	global_rotation.y = lerp_angle(global_rotation.y, target_yaw, 1.0 - exp(-3.0 * delta))
 	var torso: Node3D = rig["torso"]
 	torso.scale.y = 1.0 + sin(_t * 1.8) * 0.012
-	(rig["head"] as Node3D).rotation.x = sin(_t * 0.5) * 0.05
+	var head: Node3D = rig["head"]
+	var nod := Vector2(sin(_t * 0.5) * 0.05, sin(_t * 0.31) * 0.06)
+	if life:
+		var eye := Vector3.INF
+		if _near and is_instance_valid(_near):   # the head turns before the body does, the eyes before the head
+			eye = _near.global_position + Vector3.UP * 1.6
+			var lo := (rig["root"] as Node3D).to_local(eye) - head.position - Vector3(0, 0.12, 0)
+			nod += Vector2(clampf(atan2(lo.y, Vector2(lo.x, lo.z).length()), -0.35, 0.35) * 0.7, clampf(atan2(-lo.x, -lo.z), -0.9, 0.9) * 0.75)
+		life.look_at_pos = eye
+		if life.talking > 0.0:
+			nod.x += sin(_t * 5.1) * 0.035
+	head.rotation.x = lerpf(head.rotation.x, nod.x, 1.0 - exp(-6.0 * delta))
+	head.rotation.y = lerpf(head.rotation.y, nod.y if life else 0.0, 1.0 - exp(-6.0 * delta))
 	var arms: Array = rig["arms"]
 	(arms[0] as Node3D).rotation.x = sin(_t * 0.9) * 0.05
 	(arms[1] as Node3D).rotation.x = sin(_t * 0.9 + 1.0) * 0.05

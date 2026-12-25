@@ -661,7 +661,18 @@ then the monster tearing them apart, kind of like Dead Space."
   cuff and a red plaid sleeve. The parts move: the pump, bolt, lever, hammer and cylinder; shells pushed in one
   at a time; the empties fly out, bounce and lie there. Muzzle flash, smoke, a spring kick. Aiming lines the
   real sights up with the crosshair, and your trigger hand drops out of the way. Shop and pack icons have no hands.
-- **People** (scripts/game/people.gd): shaped faces, hair, beards, coats and boots, knees and elbows that bend.
+- **People, v0.17 (2026-12-25, the user: "Is there any way to improve the appearance of people? All the other graphics look
+  amazing")** (scripts/game/folk.gd, folk_rig.gd): fifteen townsfolk and four player bodies, each with their own age, face,
+  hair and clothes. They look at whoever comes near (eyes first, then head, then body), blink, breathe and move their
+  mouths while their words are typed out. A player's coat is dyed by their armor; hat and scarf have their own colour.
+  Made by `tools/people/bake.sh` from MakeHuman's free human (CC0 data, read by our own scripts; its code is never run) and
+  kept in `art/people/` (15 MB). One skeleton each, moved by the same joints as before, so walking, holding guns,
+  bandages and the death scenes work unchanged; for those `Folk.cut` ties every limb to its own joint, so it can come off.
+  Lessons: my own sculpted faces (as for the monsters) were fine for old men and not for women or children; meshes that
+  bend must not be stored compressed (they explode); every extra shader is a long wait on a Mac's first start, so all
+  people share two. Tests: `scenes/folk_test.tscn` (`--crowd`, `--hold=rifle`), `--meet=hank [--meet-talk]`,
+  `--old-people` to compare speed (no difference measured).
+- **People before that** (scripts/game/people.gd; now only hats, scarf and shawl): shaped faces, hair, beards, coats and boots, knees and elbows that bend.
   Friends hold what they carry with both hands. Granny Nell has her shawl and long skirt.
 - **Death scenes** (scripts/game/death_scene.gd): when the last one standing goes down to a monster, it grabs
   you (first your own eyes, then a film camera with black bars), lifts or pins you, tears you apart and drops

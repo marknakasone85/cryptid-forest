@@ -173,7 +173,10 @@ func _build_doll() -> void:
 	var armor := str(victim.summary.get("armor", "canvas"))
 	var jacket: Color = GameData.ARMORS.get(armor, GameData.ARMORS["canvas"])["color"]
 	var skin := Color(0.78, 0.6, 0.48).darkened(float(int(victim.summary.get("color", victim.peer_id)) % 4) * 0.12)
-	_rig = Models.human(jacket, Color(0.17, 0.2, 0.28), skin, victim.color, "beanie")
+	_rig = Models.you(int(victim.summary.get("color", victim.peer_id)), jacket, skin, victim.color)
+	if _rig.has("life"):
+		_rig["life"].always = true
+		_rig["life"].fright(true)
 	var root: Node3D = _rig["root"]
 	_doll.add_child(root)
 	Mats.off_decals(root)
@@ -529,6 +532,7 @@ func _tear(i: int, side: Vector3) -> void:
 		return
 	l["on"] = false
 	torn += 1
+	Models.FOLK.cut(_rig)
 	var n: Node3D = l["node"]
 	var at := n.global_position
 	var middle := at + (l["dir"] as Vector3) * float(l["len"]) * 0.5

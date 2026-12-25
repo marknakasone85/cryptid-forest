@@ -209,6 +209,19 @@ func _ready() -> void:
 		_map_png(Settings.arg("map-png"))
 	if Settings.has_arg("exit-after"):
 		get_tree().create_timer(float(Settings.arg("exit-after")), true).timeout.connect(get_tree().quit)
+	if Settings.has_arg("meet"):   # --meet=hank: walk right up to someone (--meet-dist=1.6, --meet-talk: and talk to them)
+		get_tree().create_timer(2.0, true).timeout.connect(func() -> void:
+			var who = world.npcs.get(Settings.arg("meet"))
+			if who == null or local_player == null:
+				return
+			var n: Node3D = who
+			var d := float(Settings.arg("meet-dist", "1.6"))
+			var way := -n.global_basis.z
+			local_player.global_position = n.global_position + way * d + Vector3.UP * 0.1
+			local_player.yaw = atan2(way.x, way.z)
+			local_player.pitch = float(Settings.arg("meet-pitch", "-0.06"))
+			if Settings.has_arg("meet-talk"):
+				hud.open_dialogue(Settings.arg("meet")))
 	if Settings.has_arg("test-return"):
 		get_tree().create_timer(float(Settings.arg("test-return")), true).timeout.connect(func() -> void: Net.return_to_lobby())
 	if Settings.has_arg("open-pause"):

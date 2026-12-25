@@ -12,6 +12,17 @@ static func human(jacket: Color, pants: Color, skin: Color, accent: Color, hat: 
 	return PEOPLE.human(jacket, pants, skin, accent, hat, opts)
 
 
+const FOLK := preload("res://scripts/game/folk.gd")
+
+
+## You or a friend: one of four people (by your colour), in what you're wearing, with your own colour's hat and scarf.
+static func you(which: int, jacket: Color, skin: Color, accent: Color) -> Dictionary:
+	var who := "you%d" % posmod(which, 4)
+	if FOLK.has(who):
+		return FOLK.person(who, {"coat": jacket, "accent": accent})
+	return human(jacket, Color(0.17, 0.2, 0.28), skin, accent, "beanie")
+
+
 static func animate_human(rig: Dictionary, phase: float, speed: float, crouch: float, t: float) -> void:
 	var swing := clampf(speed / 4.0, 0.0, 1.3) * 0.65
 	var legs: Array = rig["legs"]
@@ -53,8 +64,8 @@ static func human_unhold(rig: Dictionary) -> void:
 
 ## Shoulder and elbow turned so the wrist gets to `to` (in the body's space), the elbow bending toward `hint`.
 static func _reach(sh: Node3D, el: Node3D, to: Vector3, hint: Vector3) -> void:
-	const UP := 0.29
-	const LOW := 0.265
+	var UP := el.position.length()
+	var LOW := float(el.get_meta("low", 0.265))
 	var v := to - sh.position
 	var d := clampf(v.length(), 0.12, UP + LOW - 0.004)
 	var n := v.normalized()
