@@ -1139,6 +1139,7 @@ func _stalk(delta: float, tp: Player) -> void:
 	goal.y = global_position.y
 	stop_at = 0.14
 	var d := _flat_dist(goal)
+	goal = _round_tree(goal, r)
 	_slip_t -= delta
 	if _slip_t > 0.0:   # ducking back, fast, light on it or not
 		want_speed = float(cfg["walk"]) * (2.2 if not lit else 5.0)
@@ -1175,6 +1176,28 @@ func _stalk(delta: float, tp: Player) -> void:
 		_peek_seen = 0.0
 		_peek_t = randf_range(2.5, 5.0)
 		_event("lean", _tree_side)
+
+
+## Its own trunk stands between it and where it's going: a point beside the trunk to go by first.
+func _round_tree(to: Vector3, r: float) -> Vector3:
+	var a := Vector2(global_position.x, global_position.z)
+	var b := Vector2(to.x, to.z)
+	var c := Vector2(_tree.x, _tree.z)
+	var way := b - a
+	var l := way.length()
+	if l < 0.05:
+		return to
+	way /= l
+	var along := (c - a).dot(way)
+	if along <= 0.0 or along >= l:
+		return to
+	var off := a + way * along - c   # from the trunk to the nearest point of the way there
+	var clear := _tree_r + r + 0.06
+	if off.length() >= clear:
+		return to
+	var n := off.normalized() if off.length() > 0.03 else Vector2(-way.y, way.x)
+	var by := c + n * (clear + 0.3)
+	return Vector3(by.x, to.y, by.y)
 
 
 func _leave_tree() -> void:
@@ -1467,8 +1490,9 @@ func _move(delta: float) -> void:
 		if out != global_position:
 			global_position = out
 	_face(delta, hv)
-	# stuck? side-step for a moment (not while it means to stand still, or takes a short step round its own tree)
-	if spd <= 0.05 or to.length() <= stop_at or (stop_at < 0.6 and to.length() < 3.0 and unstick_t <= 0.0):
+	# stuck? side-step for a moment. (The clock starts when it sets off: a stalker that had stood behind its tree and
+	# then took a step used to count as stuck, and ran off to one side.)
+	if spd <= 0.05 or to.length() <= stop_at:
 		stuck_t = 0.0
 		last_pos = global_position
 	stuck_t += delta
@@ -1484,6 +1508,17 @@ func _move(delta: float) -> void:
 				goal = global_position + (goal - global_position).rotated(Vector3.UP, sgn * 1.2)
 		stuck_t = 0.0
 		last_pos = global_position
+
+
+var _slope := 0.0          # how the ground lies where it died
+var _slope_cd := 0.0
+
+
+## The ground under part of a body (never a floor or a roof far above or below it).
+func _lie_y(p: Vector3) -> float:
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
+		p + Vector3.UP * 1.6, p + Vector3.DOWN * 2.4, GameData.L_WORLD))
+	return (hit["position"] as Vector3).y if not hit.is_empty() else global_position.y
 
 
 ## The floor under this creature: the Deep Line's for one born down there, the ground for everyone else (so
@@ -2538,12 +2573,22 @@ func _animate(delta: float) -> void:
 			motion.gape += delta
 			motion.set_gape(motion.gape)
 		motion.lie_down(delta)
-		var fall := -PI * 0.5 if rig["kind"] == "biped" else PI * 0.5
+		_slope_cd -= delta
+		if _slope_cd <= 0.0:   # (along the ground it lies on: level on a hillside, its head was in the hill)
+			_slope_cd = 0.4
+			var l := float(cfg["height"]) * 0.75 if rig["kind"] == "biped" else float(cfg["height"]) * 0.6
+			var f := Vector3(sin(rotation.y), 0.0, cos(rotation.y)) * l
+			var here := _lie_y(global_position)
+			if rig["kind"] == "biped":   # on its back, its head behind it
+				_slope = clampf(atan2(_lie_y(global_position - f) - here, l), -0.9, 0.9)
+			else:
+				_slope = clampf(atan2(_lie_y(global_position - f) - _lie_y(global_position + f), l * 2.0), -0.9, 0.9)
 		if rig["kind"] == "biped":
-			model.rotation.x = lerpf(model.rotation.x, fall, 1.0 - exp(-5.0 * delta))
+			model.rotation.x = lerpf(model.rotation.x, -PI * 0.5 + _slope, 1.0 - exp(-5.0 * delta))
 			model.position.y = lerpf(model.position.y, 0.2, 1.0 - exp(-5.0 * delta))
 		else:
-			model.rotation.z = lerpf(model.rotation.z, fall, 1.0 - exp(-5.0 * delta))
+			model.rotation.z = lerpf(model.rotation.z, PI * 0.5, 1.0 - exp(-5.0 * delta))
+			model.rotation.x = lerpf(model.rotation.x, _slope, 1.0 - exp(-5.0 * delta))
 		var eyes0: StandardMaterial3D = rig["eyes"]
 		eyes0.emission_energy_multiplier = lerpf(eyes0.emission_energy_multiplier, 0.0, delta)
 		if rig.has("light"):
