@@ -1371,10 +1371,21 @@ func _scan() -> void:
 		if not ts.is_empty():
 			_set_target(ts, str(ts["text"]))
 			return
+	# a door or a trap close by wins over a pile you're looking at less (a junk pile beside the station's door kept E
+	# to itself, and the door never opened)
+	var other := -1.0
+	for bd in game.world.buildings:
+		if (bd as Building).near_door(pos + Vector3.UP, 2.0):
+			other = maxf(other, look.dot(((bd as Building).door_world() - eye_pos()).normalized()) - 0.05)
+	var near_trap: Dictionary = game.traps.interact_at(pos, eye_pos(), look, true)
+	if near_trap.has("id"):
+		other = maxf(other, look.dot(((game.traps.traps[near_trap["id"]]["pos"] as Vector3) - eye_pos()).normalized()))
 	for s in game.world.spots:
 		# a crate inside a cabin only counts when you're inside too (not through the wall at the door)
 		if s["available"] and (s["pos"] as Vector3).distance_to(pos) < 3.0 \
 				and game.world.building_at((s["pos"] as Vector3) + Vector3.UP * 0.5) == inside:
+			if _hold_key != "s%d" % s["id"] and other > look.dot(((s["pos"] as Vector3) + Vector3.UP * 0.2 - eye_pos()).normalized()):
+				continue   # (once you're holding E on the pile, a glance away doesn't stop it)
 			var texts := {"wood": "Press E  Gather firewood", "crate": "Press E  Search the supply crate", "coal": "Press E  Dig coal",
 				"scrap": "Press E  Scavenge the junk pile", "journal": "Press E  Search the hikers' camp", "planks": "Press E  Take some planks"}
 			_set_target({"key": "s%d" % s["id"], "kind": "spot", "id": s["id"], "hold": _hold(0.9)}, texts.get(s["kind"], "Press E  Search"))

@@ -830,7 +830,7 @@ func _doors_check() -> void:
 		var inside := game.world.building_at(me.global_position + Vector3.UP * 0.5) == bl
 		var tr: Terrain = game.world.terrain
 		var why := "" if inside else " [floor %.2f, exact ground at the step %.2f, sampled %.2f, raw %.2f]" % [bl.global_position.y, tr.height(step_out.x, step_out.z), tr.sample(step_out.x, step_out.z), tr.raw_height(step_out.x, step_out.z)]
-		_check(inside, "walk in through the door of the %s" % name + why + " (lip %.2f m, door opened=%s, prompt '%s', %.1f s, ended %.1f m from the door)" % [lip, opened, prompt, t, Vector2(me.global_position.x - dw.x, me.global_position.z - dw.z).length()])
+		_check(inside, "walk in through the door of the %s" % name + why + " (lip %.2f m, door opened=%s, first prompt '%s', last '%s', %.1f s, ended %.1f m from the door)" % [lip, opened, prompt, me.interact_text, t, Vector2(me.global_position.x - dw.x, me.global_position.z - dw.z).length()])
 		if not inside:
 			continue
 		# and out again
@@ -3919,7 +3919,9 @@ func _trap_check() -> void:
 		var hold: float = float(game.traps.HOLD[game.diff_id]) * 0.6
 		_check(int(tr["held"]) == -1 and waited < hold + 1.5, "after a few seconds it tears free (%.1f s, %.1f s on this difficulty)" % [waited, hold])
 		game.remove_creature(bear.cid)
-	# pick it up: look at it and tap E
+	# pick it up: look at it (where it lies now) and tap E
+	print("PT   the trap lies %.2f m from where it was put" % tp.distance_to(tr["pos"]))
+	tp = tr["pos"]
 	await _walk_to(tp + (away - tp).normalized() * 1.6)
 	_look_at(tp)
 	await _wait(0.4)
@@ -3938,7 +3940,8 @@ func _trap_check() -> void:
 			var was: Vector3 = wood["pos"]
 			wood["pos"] = tp + Vector3(0.4, 0.0, 0.4)
 			await _wait(0.3)
-			_check(str(me.interact_text).contains("Pick up the steel trap"), "with firewood right beside it, the trap you look at wins ('%s')" % me.interact_text)
+			_check(str(me.interact_text).contains("Pick up the steel trap"), "with firewood right beside it, the trap you look at wins ('%s'; %.1f m away, looking %.3f at the trap, %.3f at the wood, holding '%s')" % [me.interact_text,
+				Vector2(tp.x - me.global_position.x, tp.z - me.global_position.z).length(), me.look_dir().dot((tp - me.eye_pos()).normalized()), me.look_dir().dot((wood["pos"] - me.eye_pos()).normalized()), me._hold_key])
 			wood["pos"] = was
 			await _wait(0.2)
 	await _press("interact")
