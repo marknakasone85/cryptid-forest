@@ -358,7 +358,9 @@ func shot_in_head(on_ball: bool, origin: Vector3, dir: Vector3, hit_dist: float)
 		var to := head_center() - origin
 		var along := to.dot(dir)
 		var gap := head_radius() * head_radius() - (to - dir * along).length_squared()
-		return along > 0.0 and gap > 0.0 and along - sqrt(gap) < hit_dist + (0.15 if dir.dot(global_basis.z) > 0.4 else 0.6)
+		# (the Snallygaster's beak reaches far out in front of its eye: a shot on its way to the eye is an eye shot)
+		var front := 1.4 if type == "snallygaster" else 0.6
+		return along > 0.0 and gap > 0.0 and along - sqrt(gap) < hit_dist + (0.15 if dir.dot(global_basis.z) > 0.4 else front)
 	return _skull_on_ray(origin, dir, hit_dist + head_reach())
 
 

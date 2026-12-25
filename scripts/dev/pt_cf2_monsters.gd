@@ -32,6 +32,26 @@ func run(p) -> void:
 	Profile.add_item("ammo_3006", 30)
 	Profile.add_item("flare", 3)
 	me.refresh_loadout()
+	if Settings.arg("pt-cf2-monsters") == "eye":   # --pt-cf2-monsters=eye: only the shot at the downed Snallygaster's eye, ten times over
+		for n in range(10):
+			await pt._clear_creatures()
+			var spot: Vector3 = pt._woods_spot()
+			if spot != Vector3.INF:
+				await pt._walk_to(spot)
+			var dir := _away_dir().rotated(Vector3.UP, n * 0.63)
+			var c = game.spawn_story_creature("snallygaster", me.global_position + dir * 26.0)
+			await _wait(0.6)
+			if c == null:
+				continue
+			await _sg_place(c, dir, 12.0, 6.0)
+			game.steam_blast(me.eye_pos(), (c.global_position + Vector3.UP * 1.3 - me.eye_pos()).normalized())
+			for k in range(50):
+				await _wait(0.1)
+				if c._sg_landed:
+					break
+			await _head_shot(c)
+			Profile.add_item("ammo_3006", 5)
+		return
 	await _gating()
 	await _sheepsquatch()
 	await _rawhead()
@@ -354,25 +374,26 @@ func _ready_gun(gun: String) -> void:
 
 ## One scoped rifle shot into the downed Snallygaster's eye (it lies facing you).
 func _head_shot(c) -> void:
-	# it falls where it falls: with a tree or a rise in the way, step round to a side you can see its eye from
-	var eye_at: Vector3 = c.head_center()
-	var seen: bool = game.line_of_sight(me.eye_pos(), eye_at)
-	if not seen:
-		var off: Vector3 = me.global_position - c.global_position
-		off.y = 0.0
-		for k in range(1, 12):
-			var p: Vector3 = _ground(c.global_position + off.rotated(Vector3.UP, TAU * k / 12.0).limit_length(12.0))
-			if game.line_of_sight(p + Vector3.UP * 1.6, c.global_position + Vector3.UP * (eye_at.y - c.global_position.y)):
-				await pt._walk_to(p)
-				break
-		if not game.line_of_sight(me.eye_pos(), c.head_center()):   # (its head came down inside a rock or a trunk)
-			c.global_position = _ground(pt._clear_spot(13.0))
+	# it falls where it falls, and turns its head to you: with a tree or a rise in between, step round to a side you
+	# can see its eye from (its head turns with you, so look again each time)
+	var off: Vector3 = me.global_position - c.global_position
+	off.y = 0.0
+	off = off.limit_length(12.0)
+	for k in range(14):
+		if k > 0 and k < 13:
+			await pt._walk_to(_ground(c.global_position + off.rotated(Vector3.UP, TAU * k / 13.0)))
+		elif k == 13:   # (its head came down inside a rock or a trunk)
+			c.global_position = _ground(pt._clear_spot(12.0))
 			c.prev_pos = c.global_position
-			await _wait(0.2)
-		print("PT   something stood between the robot and its eye: it stepped round (%s now)" % ("clear" if game.line_of_sight(me.eye_pos(), c.head_center()) else "still blocked"))
-	var to: Vector3 = me.global_position - c.global_position
-	c.yaw = atan2(to.x, to.z)
-	c.rotation.y = c.yaw
+		var to: Vector3 = me.global_position - c.global_position
+		c.yaw = atan2(to.x, to.z)
+		c.rotation.y = c.yaw
+		c.st = 0.0
+		await _wait(0.25)
+		if game.line_of_sight(me.eye_pos(), c.head_center()):
+			if k > 0:
+				print("PT   something stood between the robot and its eye: it stepped round (%d steps)" % k)
+			break
 	var body := float(GameData.WEAPONS["rifle"]["damage"]) * (1.0 + 0.12 * Profile.skill_rank("marksman"))
 	var hp0: float = c.hp
 	var h0: int = game.hud.head_shots
@@ -388,8 +409,20 @@ func _head_shot(c) -> void:
 		await _wait(0.1)
 		pt._look_at(c.head_center())
 		hp0 = c.hp
+		var o0: Vector3 = me.camera.global_position
+		var f0: Vector3 = -me.camera.global_basis.z
+		var eye0: Vector3 = c.head_center()
+		var ray := PhysicsRayQueryParameters3D.create(o0, o0 + f0 * 40.0, GameData.L_WORLD | GameData.L_CREATURE | GameData.L_DOOR)
+		ray.collide_with_areas = true
+		ray.exclude = [me.get_rid()]
+		var meets := me.get_world_3d().direct_space_state.intersect_ray(ray)
+		var shots0: int = me.shots_fired
 		await pt._press("fire", 0.05)
 		await _wait(0.8)
+		if c.hp >= hp0:
+			print("PT   eye shot %d missed: fired %s, scoped %s, aim %.2f m off its eye, %.1f m away, meets %s at %.1f m; it's %s, up %.1f, down for %.1f s, state %d, head layer %d, hp %.0f" % [tries, str(me.shots_fired > shots0), str(me.scoped),
+				((eye0 - o0) - f0 * (eye0 - o0).dot(f0)).length(), o0.distance_to(eye0), str((meets["collider"] as Node).name) + " in " + str((meets["collider"] as Node).get_parent().name) if not meets.is_empty() else "nothing",
+				o0.distance_to(meets["position"]) if not meets.is_empty() else -1.0, c.sg_mode, c.global_position.y - game.world.terrain.sample(c.global_position.x, c.global_position.z), c.st, c.state, c.head_hit.collision_layer if c.head_hit else -1, c.hp])
 		await pt._aim(false)
 	_check(game.hud.head_shots > h0 and hp0 - c.hp > body * 2.5, "a rifle shot in its big eye is a head shot (%.0f damage, a body shot is %.0f; shot %d, %.0f m)" % [hp0 - c.hp, body, tries, me.eye_pos().distance_to(c.head_center())])
 
