@@ -326,8 +326,9 @@ func _wall_dress(frame: Transform3D, length: float, openings: Array, mat: Materi
 		if blocked or sw < 0.05:
 			continue
 		var k := 0.7 + float((pick / 7) % 40) * 0.012
-		_look.piece(stone, Mats.plank(Vector3(sw - 0.015, sh + 0.1, 0.16), pick, 0, Color(k, k, k), Vector3(pick % 7, pick % 5, pick % 3), 1.3),
-			frame * Transform3D(Basis(Vector3.UP, (float(pick % 9) - 4.0) * 0.012), Vector3(mid, sh * 0.5 - 0.05, T * 0.5 + (0.03 if not logs else 0.05))))
+		# (they go 0.4 m down, so no daylight shows where the ground falls away under a wall)
+		_look.piece(stone, Mats.plank(Vector3(sw - 0.015, sh + 0.4, 0.16), pick, 0, Color(k, k, k), Vector3(pick % 7, pick % 5, pick % 3), 1.3),
+			frame * Transform3D(Basis(Vector3.UP, (float(pick % 9) - 4.0) * 0.012), Vector3(mid, sh * 0.5 - 0.2, T * 0.5 + (0.03 if not logs else 0.05))))
 
 
 ## Shingles on a flat slab: `size` along the ridge, thick, down the slope (local +Z runs down).

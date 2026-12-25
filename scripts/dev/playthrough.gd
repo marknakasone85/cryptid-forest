@@ -4917,6 +4917,8 @@ func _run() -> void:
 			_check(bumps.is_empty(), "running and jumping into the parked train never traps you (%d traps)" % bumps.size())
 	elif Settings.has_arg("pt-gorge"):   # --pt-gorge --part2 (Cinder Gap): fall into the gorge all along it, and get out
 		await _gorge_check()
+	elif Settings.has_arg("pt-map"):   # --pt-map: level buildings, no traps, everything reachable, over the whole valley (scripts/dev/pt_map.gd)
+		await load("res://scripts/dev/pt_map.gd").new().run(self)
 	elif Settings.has_arg("pt-doors"):   # --pt-doors: really walk in through every building's door (both valleys)
 		await _doors_check()
 	elif Settings.has_arg("pt-death-lan"):   # --pt-death-lan: the same with a friend (another computer running --follow)

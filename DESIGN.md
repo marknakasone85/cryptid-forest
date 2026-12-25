@@ -1270,6 +1270,15 @@ with the headlamp, chalk, Pip, cold iron and the Beast of Bladenboro.
   limited free tier).
 
 ## Notes and decisions
+
+- **The whole map, checked** (scripts/dev/pt_map.gd, v0.16.3; the user, 2026-12-25: "no places people get stuck ...
+  buildings that are like not at the right level of the floor"). `--playthrough --pt-map --seed=N` (Cinder Gap: add
+  `--part2 --chapter=16`; Godot's `--fixed-fps 60` before `--` makes it quicker): every building's floor against the
+  ground under all of it, everyone's feet on the floor, and a map, metre by metre, of where you can walk, jump or fall
+  to; anywhere you couldn't walk back from is tried with the real player. `--pt-map-look=PLACE` draws the ground there.
+  It found the wool fence at the bottom of a 13 m pit, earth through the floors of the station house, store and school,
+  and junk piles on the gorge's wall, each only on some valleys. **Rule:** a small level spot planned after a bigger one
+  takes its height from `terrain.height()` (the ground by now), never `raw_height()`.
 - **Every door and way in is walked for real (v0.15.1).** The robot used to jump from place to place, so a door
   1.75 m up a slope never showed. `--pt-doors` walks up to every building, presses E at "Open the door", walks
   in and out, and in Cinder Gap walks to every cave entrance and exit, the gorge path and the footbridge; run it

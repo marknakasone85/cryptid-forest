@@ -1134,6 +1134,15 @@ func _add_building(kind: String, pos: Vector3, facing: Vector3, w: float, d: flo
 	add_child(b)
 	b.global_position = Vector3(pos.x, terrain.sample(pos.x, pos.z), pos.z)
 	b.rotation.y = _face_yaw(facing)
+	# the floor goes on the highest bit of ground under it (the station house stands where the yard starts to climb to
+	# the track: on some valleys the earth came 14 cm up through its porch)
+	var top := b.global_position.y
+	var front := d * 0.5 + (2.0 if o.get("porch", false) else 0.0)
+	for i in range(int(w) + 1):
+		for j in range(int(d * 0.5 + front) + 1):
+			var g := b.to_global(Vector3(minf(-w * 0.5 + i, w * 0.5), 0, minf(-d * 0.5 + j, front)))
+			top = maxf(top, terrain.sample(g.x, g.z))
+	b.global_position.y = minf(top, b.global_position.y + 0.3)
 	b.build()
 	buildings.append(b)
 	return b
@@ -2032,7 +2041,8 @@ func _scatter_spots() -> void:
 			var q := town_center + _uv(rng.randf_range(-30.0, 30.0), 0.0) + _uv(0.0, rng.randf_range(-40.0, 40.0)) - _uv(0.0, 0.0)
 			q += _uv(26.0 if k % 2 == 0 else -26.0, 0.0) - _uv(0.0, 0.0)
 			q.y = terrain.sample(q.x, q.z)
-			if _clear_of_buildings(q, 2.0):
+			# (nor down on the creek's edge or the gorge's wall, where nobody can get at it)
+			if _clear_of_buildings(q, 2.0) and _standable(q.x, q.z) and q.y > (Terrain.CINDER_LIFT - 4.0 if map == "cinder" else Terrain.WATER + 0.5):
 				p = q
 				break
 		if p != Vector3.INF:

@@ -128,7 +128,7 @@ func plan(world) -> void:
 	# Line's tunnel mouth, where the big W is painted.
 	for sk: Vector2 in [Vector2(-62.0, 284.0), Vector2(70.0, 120.0), Vector2(96.0, -20.0), Vector2(-84.0, -40.0), Vector2(84.0, 210.0)]:
 		var c := _uv(sk.x, sk.y)
-		var g := t.raw_height(c.x, c.z)
+		var g := t.height(c.x, c.z)   # (the ground as it is by now, see the wool fence)
 		var bh := t.add_pad(c, 2.2, 7.0, g - 4.5, 12.0)
 		c.y = bh
 		sinkholes.append([c, 2.2])
@@ -136,23 +136,25 @@ func plan(world) -> void:
 	w.locations["w_sinkhole"] = sinkholes[0][0]
 	# where Hank wanders off after a little light one night (chapter "The Mine Map")
 	var hl := _uv(84.0, 196.0)
-	hl.y = t.raw_height(hl.x, hl.z)
+	hl.y = t.height(hl.x, hl.z)
 	w.locations["hank_lost"] = hl
 	# the barbed wire fence with wool on it (the Sheepsquatch is close)
 	var wool := _uv(-70.0, 150.0)
-	wool.y = t.add_pad(wool, 2.5, 4.0, -999.0, 8.0)
+	# (as high as the hillside is by now, not as it was before the town's level ground: on some valleys that left the
+	# fence at the bottom of a 13 m pit nobody could climb out of)
+	wool.y = t.add_pad(wool, 2.5, 4.0, t.height(wool.x, wool.z), 8.0)
 	w.locations["wool_fence"] = wool
 	w._pad_list.append([wool, 4.0])
 	# four pieces of the torn mine map, round the valley
 	var pieces := [Vector2(-58.0, 196.0), Vector2(-40.0, 248.0), Vector2(-96.0, 36.0), Vector2(-58.0, -96.0)]
 	for i in range(pieces.size()):
 		var mp := _uv(pieces[i].x, pieces[i].y)
-		mp.y = t.add_pad(mp, 2.0, 4.0, -999.0, 8.0)
+		mp.y = t.add_pad(mp, 2.0, 4.0, t.height(mp.x, mp.z), 8.0)
 		w.locations["map_piece_%d" % (i + 1)] = mp
 		w._pad_list.append([mp, 3.0])
 	# the ridge where red eyes watch at dusk
 	var re := _uv(-150.0, 90.0)
-	re.y = t.raw_height(re.x, re.z)
+	re.y = t.height(re.x, re.z)
 	w.locations["ridge_eyes"] = re
 	# last, so nothing reshapes them: level ground under every building and out past its door, so each floor
 	# sits on the ground and each door opens onto it (a slope left the school's door 1.4 m up and the stair
@@ -162,7 +164,7 @@ func plan(world) -> void:
 		var f: Vector3 = hs[1]
 		var hc: Vector3 = hs[0] + f * 0.9
 		var hr := Vector2(float(hs[2]) * 0.5, float(hs[3]) * 0.5 + 1.8).length() + 0.3
-		t.add_pad(hc, hr, 6.0, float(hs[4]), 10.0)
+		t.add_pad(hc, hr + 2.0, 6.0, float(hs[4]), 10.0)   # (2 m more: the ground is drawn in 2 m squares)
 		w._pad_list.append([hc, hr + 1.0])
 
 
