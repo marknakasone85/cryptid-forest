@@ -122,7 +122,8 @@ of the forest try to tear it apart.
 Molotovs, monsters that burn and flee screaming, spreading brush fires that burn everyone, lasting blood
 splatter on ground and walls, knockback and stagger on hits, voices calling players' names (sometimes a
 friend's) from the trees, lunge jump-scares, lamps that stutter when something is at the window, and
-twig snaps from unseen stalkers. Plus a Mac app build (`tools/build_mac.sh`).
+twig snaps from unseen stalkers. Plus a Mac app build (`tools/build_mac.sh`); Windows and Linux
+builds came with 0.17.1 (`tools/build_pc.sh`).
 
 ### Update 1.2 — "Easier to play" (done)
 Plain-English NEXT hints and a column of light over the next goal; talking to someone completes "talk"

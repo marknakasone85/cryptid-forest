@@ -1,0 +1,63 @@
+#!/bin/zsh
+# Build the Windows and Linux downloads of both games, all from this Mac:
+#   builds/CryptidForest-windows.zip,  builds/CryptidForest2-windows.zip   a folder with "Cryptid Forest.exe"
+#   builds/CryptidForest-linux.zip,    builds/CryptidForest2-linux.zip     a folder with CryptidForest.x86_64
+# Each program has its game packed inside it: one file to double-click. (The Mac apps: tools/build_mac.sh.)
+#
+#   tools/build_pc.sh
+#   BUILD_DIR=/some/folder tools/build_pc.sh
+#
+# Needs Godot 4.7.2 and, in ~/Library/Application Support/Godot/export_templates/4.7.2.stable/,
+# windows_release_x86_64.exe, linux_release.x86_64 and version.txt (from the same .tpz as macos.zip).
+set -euo pipefail
+
+PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="${BUILD_DIR:-$PROJECT/builds}"
+[[ "$OUT" = /* ]] || OUT="$PROJECT/$OUT"
+TEMPLATES="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+for t in windows_release_x86_64.exe linux_release.x86_64 version.txt; do
+  if [[ ! -f "$TEMPLATES/$t" ]]; then
+    echo "Missing export template: $TEMPLATES/$t" >&2
+    exit 1
+  fi
+done
+
+GODOT="$(command -v godot || true)"
+if [[ -z "$GODOT" && -x "/Applications/Godot.app/Contents/MacOS/Godot" ]]; then
+  GODOT="/Applications/Godot.app/Contents/MacOS/Godot"
+fi
+if [[ -z "$GODOT" ]]; then
+  echo "Godot not found. Install it with: brew install --cask godot" >&2
+  exit 1
+fi
+
+mkdir -p "$OUT"
+touch "$OUT/.gdignore"
+echo "==> Importing assets"
+"$GODOT" --headless --path "$PROJECT" --import
+
+# Each: preset name, system, game folder, program name, zip name.
+for spec in \
+  "Windows|windows|Cryptid Forest|Cryptid Forest.exe|CryptidForest-windows.zip" \
+  "Windows Part 2|windows|Cryptid Forest 2|Cryptid Forest 2.exe|CryptidForest2-windows.zip" \
+  "Linux|linux|Cryptid Forest|CryptidForest.x86_64|CryptidForest-linux.zip" \
+  "Linux Part 2|linux|Cryptid Forest 2|CryptidForest2.x86_64|CryptidForest2-linux.zip"; do
+  parts=("${(@s:|:)spec}")
+  PRESET="$parts[1]"; SYSTEM="$parts[2]"; GAME="$parts[3]"; FILE="$parts[4]"; ZIP="$OUT/$parts[5]"
+  DIR="$OUT/$SYSTEM/$GAME"
+  rm -rf "$DIR" "$ZIP"
+  mkdir -p "$DIR"
+
+  echo "==> Exporting $PRESET"
+  "$GODOT" --headless --path "$PROJECT" --export-release "$PRESET" "$DIR/$FILE"
+  if [[ ! -s "$DIR/$FILE" ]]; then
+    echo "Export failed: no $DIR/$FILE" >&2
+    exit 1
+  fi
+  chmod +x "$DIR/$FILE"
+  cp "$PROJECT/LICENSE" "$DIR/LICENSE.txt"
+
+  # a plain zip: keeps Linux's permission to run, no Mac extras
+  (cd "$OUT/$SYSTEM" && COPYFILE_DISABLE=1 zip -qrX "$ZIP" "$GAME")
+  echo "Zip: $ZIP ($(du -h "$ZIP" | cut -f1))"
+done

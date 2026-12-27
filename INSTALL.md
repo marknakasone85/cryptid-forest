@@ -1,18 +1,33 @@
-# Installing Cryptid Forest (and Cryptid Forest 2) on another Mac
+# Installing Cryptid Forest and Cryptid Forest 2
 
-There are two games, installed the same way, side by side in Applications:
+Both games are on the [Releases page](https://github.com/marknakasone85/cryptid-forest/releases), under the newest
+release. Pick the file for your computer:
 
-- **Cryptid Forest**: Hollow Creek, the first game. Download **CryptidForest-mac.zip**.
-- **Cryptid Forest 2**: the sequel, starting with the Deep Line under the mountain. Download
-  **CryptidForest2-mac.zip**. The first time it opens it brings your character from Cryptid Forest along (name,
-  level, money, guns). After that each game keeps its own character and story.
+| Your computer | Cryptid Forest | Cryptid Forest 2 |
+|---|---|---|
+| Mac (Apple chip or Intel) | `CryptidForest-mac.zip` | `CryptidForest2-mac.zip` |
+| Windows 10 or 11, 64-bit | `CryptidForest-windows.zip` | `CryptidForest2-windows.zip` |
+| Linux, 64-bit | `CryptidForest-linux.zip` | `CryptidForest2-linux.zip` |
 
-Everything below works the same for both: where it says "Cryptid Forest", read "Cryptid Forest 2" for the sequel.
+- **Cryptid Forest**: Hollow Creek, the first game.
+- **Cryptid Forest 2**: the sequel, starting with the Deep Line under the mountain. The first time it opens it brings
+  your character from Cryptid Forest along (name, level, money, guns). After that each game keeps its own character
+  and story.
+
+You don't need Godot or anything else. Everything below works the same for both games: where it says "Cryptid Forest", read "Cryptid Forest 2" for the sequel.
 The two games don't see each other's network games: play Cryptid Forest 2 with a friend who also has Cryptid
 Forest 2.
 
-You don't need Godot or anything else on the other Mac. The app works on Apple Silicon and Intel Macs
-(macOS 13 or newer on Apple Silicon, macOS 11 or newer on Intel).
+**The very first start can take a few minutes** while your computer gets the graphics ready. After that it takes seconds.
+
+- [On a Mac](#on-a-mac)
+- [On a Windows PC](#on-a-windows-pc)
+- [On Linux](#on-linux)
+- [Play together](#play-together)
+
+# On a Mac
+
+It works on Apple Silicon and Intel Macs (macOS 13 or newer on Apple Silicon, macOS 11 or newer on Intel).
 
 ## 1. Get the app onto the Mac
 
@@ -56,29 +71,63 @@ The first time you host or look for games, macOS may ask:
 If you clicked "Don't Allow" by mistake, turn it back on in **System Settings > Privacy & Security >
 Local Network** (and **Network > Firewall > Options** for incoming connections).
 
-## 5. Play together
+# On a Windows PC
 
-Both Macs must be on the **same Wi-Fi** and have the **same version** of the game. After an update,
-install the new zip on both Macs (the old one can't join the new one: it says "a different version").
+For 64-bit Windows 10 or 11. The game was built and checked on a Mac, and nobody has told us yet how it runs on a real
+PC. If something looks wrong, please [open an issue](https://github.com/marknakasone85/cryptid-forest/issues).
 
-1. On one Mac, click **Host a game**.
-2. On the other Mac, wait a moment for the game to appear under **Games on your network** and click
-   **Join**.
+1. Download **CryptidForest-windows.zip**, right-click it and choose **Extract All**. (Don't start the game from inside
+   the zip.)
+2. Open the **Cryptid Forest** folder and double-click **Cryptid Forest.exe**.
+3. The first time, Windows may say **"Windows protected your PC"**, because the game isn't from a big company. Click
+   **More info**, then **Run anyway**.
+4. When Windows Firewall asks, tick **Private networks** and click **Allow**. That's how friends on your Wi-Fi find
+   your game.
+
+It needs a graphics card that knows Vulkan or DirectX 12 (most from the last eight years or so). If it won't start,
+update the graphics driver first. If it's slow, choose **Low** in **Settings**
+(when the game runs very slowly, it switches to Low by itself).
+
+# On Linux
+
+For 64-bit PCs. Not tried on a real Linux computer yet either.
+
+1. Download **CryptidForest-linux.zip** and unzip it.
+2. Start **CryptidForest.x86_64** in the **Cryptid Forest** folder: double-click it, or type
+   `./CryptidForest.x86_64` in a terminal in that folder. If it won't start, make it runnable first:
+   `chmod +x CryptidForest.x86_64`.
+3. It needs a graphics driver with Vulkan. If your firewall is on, let the game in: UDP ports 24565 and
+   24566, and for Cryptid Forest 2 24575 and 24576.
+
+# Play together
+
+All the computers must be on the **same Wi-Fi** and have the **same version** of the game (it's on the first screen).
+Macs, Windows PCs and Linux computers should all be able to play together (only tried on Macs so far). After an update, install the new version on every
+computer: an old one can't join a new one (it says "a different version").
+
+1. On one computer, click **Host a game for friends**.
+2. On the others, wait a moment for the game to appear under **Games on your network** and click **Join**.
 3. The host picks a difficulty and clicks **Start**.
+
+**It isn't showing up?**
+
+- On a Mac: look in **System Settings > Privacy & Security > Local Network**. The game has to be switched on.
+- On a PC: the Wi-Fi has to be a **Private network** (Settings > Network & internet > Wi-Fi > your network). Windows
+  hides games on a Public one.
+- Not a guest network, and no VPN.
 
 ## Where saves live
 
-Each Mac keeps its own saves in:
+Each computer keeps its own saves, in a folder for each game:
 
-```
-~/Library/Application Support/Godot/app_userdata/Cryptid Forest/
-~/Library/Application Support/Godot/app_userdata/Cryptid Forest 2/
-```
+- **Mac:** `~/Library/Application Support/Godot/app_userdata/Cryptid Forest/` (in Finder, press **Shift-Command-G** and
+  paste it)
+- **Windows:** `%APPDATA%\Godot\app_userdata\Cryptid Forest\` (paste it into the File Explorer address bar)
+- **Linux:** `~/.local/share/godot/app_userdata/Cryptid Forest/`
 
-The host's Mac keeps the shared world (campaign), and each player's character is saved on their own Mac.
-To get there in Finder, press **Shift-Command-G** and paste the path above.
+The host's computer keeps the shared world (campaign), and each player's character is saved on their own computer.
 
 ## Updating
 
-Download (or AirDrop) the new zip and drag the new **Cryptid Forest** into Applications, replacing the
-old one. Your saves are kept. You may need to do the step 3 "Open Anyway" again for the new version.
+Download the new zip. On a Mac (AirDrop works too), drag the new **Cryptid Forest** into Applications, replacing the old
+one; you may need to do the "Open Anyway" step again. On a PC or Linux, replace the old folder. Your saves are kept.

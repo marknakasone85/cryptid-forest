@@ -1,7 +1,7 @@
 # Cryptid Forest
 
 A first-person, co-op survival horror game set in the Appalachian mountains, played over the local
-network. Built with **Godot 4.7** (free, open source) and runs natively on Apple Silicon Macs.
+network. Built with **Godot 4.7** (free, open source) for Mac, with downloads for Windows and Linux too.
 
 See [DESIGN.md](DESIGN.md) for the full vision and the milestone roadmap.
 
@@ -89,9 +89,11 @@ rail spikes), and a secret: Danny. The chapters are in [DESIGN.md](DESIGN.md); t
 `scripts/game/saga.gd`, Cinder Gap in `scripts/game/cinder.gd`, the cave layouts in `scripts/data/caves.gd`.
 Robot: `--part2 --chapter=13 --playthrough --pt-cf2` plays the whole story from "All Aboard" to the end.
 
-**Easiest, on any Mac:** download `CryptidForest-mac.zip` (and `CryptidForest2-mac.zip`) from the
-[Releases page](https://github.com/marknakasone85/cryptid-forest/releases) and follow [INSTALL.md](INSTALL.md).
-No Godot needed.
+**Easiest:** download the game for your computer from the
+[Releases page](https://github.com/marknakasone85/cryptid-forest/releases) and follow [INSTALL.md](INSTALL.md). No Godot
+needed. For Mac it's `CryptidForest-mac.zip` (and `CryptidForest2-mac.zip` for the sequel); for Windows and Linux the
+names end in `-windows.zip` and `-linux.zip`. The game is made and tested on Macs: the
+Windows and Linux versions haven't been tried on a real PC yet, or in a game together with a Mac.
 
 **From this folder:**
 
