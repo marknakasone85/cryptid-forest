@@ -35,6 +35,8 @@ mkdir -p "$OUT"
 touch "$OUT/.gdignore"
 echo "==> Importing assets"
 "$GODOT" --headless --path "$PROJECT" --import
+echo "==> Writing the licences of Godot and everything in it"
+"$GODOT" --headless --path "$PROJECT" -s tools/licences.gd -- "$PROJECT/THIRD_PARTY_LICENSES.txt"
 
 # Each: preset name, system, game folder, program name, zip name.
 for spec in \
@@ -56,6 +58,7 @@ for spec in \
   fi
   chmod +x "$DIR/$FILE"
   cp "$PROJECT/LICENSE" "$DIR/LICENSE.txt"
+  cp "$PROJECT/THIRD_PARTY_LICENSES.txt" "$DIR/THIRD_PARTY_LICENSES.txt"
 
   # a plain zip: keeps Linux's permission to run, no Mac extras
   (cd "$OUT/$SYSTEM" && COPYFILE_DISABLE=1 zip -qrX "$ZIP" "$GAME")

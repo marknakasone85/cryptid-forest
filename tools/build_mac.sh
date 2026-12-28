@@ -36,6 +36,8 @@ touch "$PROJECT/builds/.gdignore"
 
 echo "==> Importing assets"
 "$GODOT" --headless --path "$PROJECT" --import
+echo "==> Writing the licences of Godot and everything in it"
+"$GODOT" --headless --path "$PROJECT" -s tools/licences.gd -- "$PROJECT/THIRD_PARTY_LICENSES.txt"
 
 # Two games from the same code: Cryptid Forest, and Cryptid Forest 2 (the "part2" export feature: its own
 # name, icon, saves and network games). Each: preset name, app name, zip name.
@@ -62,8 +64,13 @@ for spec in "macOS|Cryptid Forest|CryptidForest-mac.zip" "macOS Part 2|Cryptid F
   codesign --force -s - --preserve-metadata=identifier,entitlements,flags,runtime "$APP"
   codesign --verify --deep --strict "$APP"
 
-  echo "==> Zipping"
-  ditto -c -k --keepParent "$APP" "$ZIP"
+  echo "==> Zipping, with the licences beside it (everybody's work in the game has to be named: Godot's, and what's in it)"
+  PACK="$(mktemp -d)"
+  ditto "$APP" "$PACK/$APP_NAME.app"
+  cp "$PROJECT/LICENSE" "$PACK/LICENSE.txt"
+  cp "$PROJECT/THIRD_PARTY_LICENSES.txt" "$PACK/THIRD_PARTY_LICENSES.txt"
+  ditto -c -k "$PACK" "$ZIP"
+  rm -rf "${PACK:?}"
 
   echo
   echo "App: $APP ($(du -sh "$APP" | cut -f1))"

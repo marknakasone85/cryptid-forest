@@ -40,7 +40,8 @@ Either:
 
 ## 2. Install it
 
-1. Double-click **CryptidForest-mac.zip** in Downloads. It unzips into **Cryptid Forest**.
+1. Double-click **CryptidForest-mac.zip** in Downloads. It unzips into a folder with **Cryptid Forest** in it (and two
+   text files with the licences).
 2. Drag **Cryptid Forest** into the **Applications** folder.
 
 ## 3. Open it the first time

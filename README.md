@@ -302,3 +302,10 @@ save), `--hour=H`, `--hour-seconds=S` (faster clock), `--chapter=N`, `--teleport
 
 The people are shaped and dressed from [MakeHuman](https://static.makehumancommunity.org/)'s free human, clothes and hair
 (CC0), with our own faces, colours and movement. Thank you!
+
+## Licences
+
+The games are free and open source: [MIT licence](LICENSE). They're made with [Godot Engine](https://godotengine.org)
+(MIT licence), and the people are made from the MakeHuman project's free CC0 data. Everything else (the monsters, woods,
+sounds and music) is our own, made by the scripts in this project. The licences of Godot and all the parts inside it are in
+[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt), and come with every download.
