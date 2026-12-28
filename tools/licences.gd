@@ -8,7 +8,7 @@ func _initialize() -> void:
 	var v := Engine.get_version_info()
 	var o: PackedStringArray = []
 	var bar := "=".repeat(78)
-	o.append("Cryptid Forest and Cryptid Forest 2: other people's work in these games\n")
+	o.append("Survive Cryptid Forest, Part 1 and Part 2: other people's work in these games\n")
 	o.append("The games themselves are under the MIT licence in LICENSE.txt (LICENSE in the source).\n")
 	o.append(bar + "\nTHE PEOPLE: MakeHuman (CC0 1.0, public domain)\n" + bar)
 	o.append("The people's bodies, skins, eyes, hair and clothes are made by our own scripts from the MakeHuman project's\nfree data, released under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/\nhttp://www.makehumancommunity.org/\n")

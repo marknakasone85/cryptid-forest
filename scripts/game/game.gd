@@ -418,12 +418,12 @@ func _begin() -> void:
 		flags.erase("ride_bigfoot")
 	var ch: Dictionary = Story.chapter_at(chapter)
 	if Settings.part2:
-		hud.big_title("Cryptid Forest 2", "Chapter %d: %s" % [Story.chapter_number(chapter), str(ch["title"])])
+		hud.big_title("Survive Cryptid Forest", "Part 2, chapter %d: %s" % [Story.chapter_number(chapter), str(ch["title"])])
 		hud.narrate(str(ch["intro"]))
 		if bool(ch.get("soon", false)):
-			_later(9.0, func() -> void: hud.message("To be continued! The next chapters of Cryptid Forest 2 are on the way.", Color(0.95, 0.85, 0.45), 10.0))
+			_later(9.0, func() -> void: hud.message("To be continued! The next chapters of Part 2 are on the way.", Color(0.95, 0.85, 0.45), 10.0))
 	elif start_at == "deep":
-		hud.big_title("Cryptid Forest 2", "The Deep Line")
+		hud.big_title("Survive Cryptid Forest", "Part 2: The Deep Line")
 		hud.narrate("Earl's friend Wade went missing in these woods. Inside this old railway tunnel, a little red lamp glows in an iron cage. It's a lift, down to the Deep Line under the mountain. Step in and press E.")
 	else:
 		hud.big_title("Hollow Creek", "Day %d" % day)
@@ -951,7 +951,7 @@ func _chapter() -> Dictionary:
 
 func chapter_title() -> String:
 	var t := "Chapter %d: %s" % [Story.chapter_number(chapter), str(_chapter()["title"])]
-	return ("Cryptid Forest 2  ·  " + t) if Settings.part2 else t
+	return ("Part 2  ·  " + t) if Settings.part2 else t
 
 
 func player_count() -> int:
@@ -1306,7 +1306,7 @@ func _next_step() -> Dictionary:
 			text += "  (%d m)" % int(Vector2(pos.x - lp.x, pos.z - lp.z).length())
 		return {"text": text, "pos": pos}
 	if bool(_chapter().get("soon", false)):
-		return {"text": "To be continued! Explore, hunt, or go back down the Deep Line. More of Cryptid Forest 2 is on the way.", "pos": Vector3.INF}
+		return {"text": "To be continued! Explore, hunt, or go back down the Deep Line. More of Part 2 is on the way.", "pos": Vector3.INF}
 	if bool(_chapter().get("ending", false)):
 		return {"text": "You escaped! Explore, hunt, or replay any chapter: Esc > Save & return to lobby > Chapters.", "pos": Vector3.INF}
 	return {"text": "Explore, hunt and survive.", "pos": Vector3.INF}
@@ -1976,7 +1976,7 @@ func ending_text() -> String:
 	if saga and chapter >= Story.last_chapter(true):
 		return saga.ending_text()
 	if Settings.part2:
-		return "The rockfall is gone, and the Deep Line is open all the way to the main line.\n\nWade is alive, deep under Cinder Gap with the little ones, and he knows Earl is coming. You have Ruth's key to the iron gate. Old Number 9 is ready to go down.\n\nTo be continued in the next chapter of Cryptid Forest 2: Down the Deep Line."
+		return "The rockfall is gone, and the Deep Line is open all the way to the main line.\n\nWade is alive, deep under Cinder Gap with the little ones, and he knows Earl is coming. You have Ruth's key to the iron gate. Old Number 9 is ready to go down.\n\nTo be continued in the next chapter of Part 2: Down the Deep Line."
 	var t := "Old Number 9 roared into the tunnel and out the other side. By morning you rolled into the city, safe.\n\n"
 	t += "Saved: Jo, Earl, Maya, Ben and Leo, Ruth and Dell Hatcher, and everyone from Hollow Creek.\n"
 	if flags.has("wade_cap") or flags.has("deep_note"):

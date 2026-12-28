@@ -7,7 +7,7 @@ extends RefCounted
 ## Any weapon stops all of them except the Hollow Witch.
 const ANY := "Every weapon works."
 
-const GROUPS := [["animal", "Real animals"], ["monster", "Monsters of Hollow Creek"], ["part2", "From Cryptid Forest 2"]]
+const GROUPS := [["animal", "Real animals"], ["monster", "Monsters of Hollow Creek"], ["part2", "From Part 2"]]
 
 ## place: where it stands (a World location), hour: what time it is there, dist: how far off you look at it from,
 ## snd: the noise it makes (and its pitch).

@@ -2672,7 +2672,7 @@ func guide() -> Dictionary:
 	var st := side_step()
 	if st.is_empty():
 		if game.flags.has("earl_told"):
-			return {"text": "Chapter complete! Explore, hunt, or go back down the Deep Line. More of Cryptid Forest 2 is coming.", "pos": Vector3.INF}
+			return {"text": "Chapter complete! Explore, hunt, or go back down the Deep Line. More of Part 2 is coming.", "pos": Vector3.INF}
 		if me and not World.is_deep(me.global_position) and game.flags.has("wade_cap"):
 			return {"text": "Go and tell Earl that Wade is alive. He's waiting at the station (follow the railroad).", "pos": world.locations.get("station", Vector3.INF)}
 		return {"text": "Ride the cage lift in the big tunnel down to the Deep Line.", "pos": top_cage}
@@ -2721,10 +2721,10 @@ func _ride(me: Player, to: Vector3, face: Vector3, down: bool, ent: String = "")
 		await get_tree().create_timer(0.35, true).timeout
 	Sfx.play("door", -2.0, 0.5)
 	if _line and down and not game.flags.has("wade_cap"):
-		game.hud.big_title("The Deep Line", "Cryptid Forest 2" if Settings.part2 else "Under the mountain")
+		game.hud.big_title("The Deep Line", "Part 2" if Settings.part2 else "Under the mountain")
 	elif not _line and down and not _cave_told:
 		_cave_told = true
-		game.hud.big_title(str(_lay.get("title", "The cave under Cinder Gap")), "Cryptid Forest 2")
+		game.hud.big_title(str(_lay.get("title", "The cave under Cinder Gap")), "Part 2")
 	tw = create_tween()
 	tw.tween_property(_fade, "color:a", 0.0, 0.7)
 	await tw.finished

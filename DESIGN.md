@@ -1,4 +1,8 @@
-# Cryptid Forest — Design Document
+# Survive Cryptid Forest — Design Document
+
+*Called "Cryptid Forest" and "Cryptid Forest 2" until 0.17.1. Since 0.17.2 (28 December 2026) the games are Survive
+Cryptid Forest, Part 1 and Part 2. What must keep the old name: `config/name` in project.godot (it names the save folders), the
+bundle IDs, the network tag and this repository. Below, "Cryptid Forest 2" means Part 2.*
 
 A first-person, co-op survival horror game set in the Appalachian mountains. Built in **Godot 4**
 (runs natively on Apple Silicon / M5 MacBook via Metal). Players connect over the **local network**.

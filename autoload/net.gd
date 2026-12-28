@@ -166,7 +166,7 @@ func _on_connected() -> void:
 func _on_connection_failed() -> void:
 	_connecting = 0.0
 	leave(false)
-	status.emit("Couldn't reach that game. Same Wi-Fi? Same game (Cryptid Forest or Cryptid Forest 2)? On a Mac, also look in System Settings > Privacy & Security > Local Network: this game has to be switched on, on both computers.")
+	status.emit("Couldn't reach that game. Same Wi-Fi? Same game (Part 1 or Part 2)? On a Mac, also look in System Settings > Privacy & Security > Local Network: this game has to be switched on, on both computers.")
 
 
 func _on_server_disconnected() -> void:

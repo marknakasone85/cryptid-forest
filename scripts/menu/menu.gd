@@ -44,7 +44,7 @@ var _autostart := 0
 static var _app_menu_done := false
 
 
-## The Mac's menu bar: "Cryptid Forest" > the version, and a link to the downloads page.
+## The Mac's menu bar: the game's name > the version, and a link to the downloads page.
 func _add_app_menu() -> void:
 	if _app_menu_done or not NativeMenu.has_feature(NativeMenu.FEATURE_GLOBAL_MENU):
 		return
@@ -93,7 +93,7 @@ func _ready() -> void:
 	# Command-line test helpers. Engine meta survives scene changes, so a returning host
 	# doesn't auto-start the night again.
 	if Profile.came_along:
-		_on_status("Your character from Cryptid Forest came along (copied once): same name, level, money and guns!")
+		_on_status("Your character from Part 1 came along (copied once): same name, level, money and guns!")
 		Profile.came_along = false   # (once)
 	_autostart = int(Settings.arg("autostart", "0"))
 	if Settings.has_arg("solo"):
@@ -282,11 +282,16 @@ func _build_main() -> void:
 	var left := _vbox(14)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(left)
-	var title := _label(Settings.game_name().to_upper(), 70, ACCENT)
-	title.add_theme_constant_override("outline_size", 12)
-	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	left.add_child(title)
-	left.add_child(_label("The Deep Line: a co-op horror under the mountain" if Settings.part2 else "A co-op survival horror in the hollows of Appalachia", 20, DIM))
+	# the name in two lines, close together: SURVIVE, and under it CRYPTID FOREST
+	var name_box := VBoxContainer.new()
+	name_box.add_theme_constant_override("separation", -20)
+	left.add_child(name_box)
+	for line: Array in [["SURVIVE", 34, TEXT], ["CRYPTID FOREST", 70, ACCENT]]:
+		var title := _label(line[0], line[1], line[2])
+		title.add_theme_constant_override("outline_size", 12)
+		title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		name_box.add_child(title)
+	left.add_child(_label("Part 2, the Deep Line: a co-op horror under the mountain" if Settings.part2 else "Part 1: a co-op survival horror in the hollows of Appalachia", 20, DIM))
 	left.add_child(_label("Version %s" % GameData.GAME_VERSION, 20, ACCENT))
 	var news := _label(GameData.WHATS_NEW_2 if Settings.part2 else GameData.WHATS_NEW, 16, DIM)
 	news.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

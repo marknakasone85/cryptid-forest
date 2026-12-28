@@ -515,7 +515,7 @@ func _cf2() -> bool:
 			return false
 	_check(game.chapter == Story.last_chapter(true), "CF2 reached the last chapter (now %d, %s)" % [Story.chapter_number(game.chapter), str(game._chapter()["title"])])
 	await _wait(2.0)
-	_check(hud._open == "ending" and "THE END of Cryptid Forest 2" in str(hud.ending_text.text), "the ending of Cryptid Forest 2 shows")
+	_check(hud._open == "ending" and "THE END of Survive Cryptid Forest Part 2" in str(hud.ending_text.text), "the ending of Cryptid Forest 2 shows")
 	if hud._open != "":
 		hud.close_all()
 	return true

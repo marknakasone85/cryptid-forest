@@ -1,4 +1,4 @@
-Cryptid Forest and Cryptid Forest 2: other people's work in these games
+Survive Cryptid Forest, Part 1 and Part 2: other people's work in these games
 
 The games themselves are under the MIT licence in LICENSE.txt (LICENSE in the source).
 

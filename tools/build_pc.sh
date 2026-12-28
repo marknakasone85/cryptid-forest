@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Build the Windows and Linux downloads of both games, all from this Mac:
-#   builds/CryptidForest-windows.zip,  builds/CryptidForest2-windows.zip   a folder with "Cryptid Forest.exe"
-#   builds/CryptidForest-linux.zip,    builds/CryptidForest2-linux.zip     a folder with CryptidForest.x86_64
+#   builds/SurviveCryptidForest-Part1-windows.zip, -Part2-windows.zip   a folder with "Survive Cryptid Forest Part 1.exe"
+#   builds/SurviveCryptidForest-Part1-linux.zip,   -Part2-linux.zip     a folder with SurviveCryptidForestPart1.x86_64
 # Each program has its game packed inside it: one file to double-click. (The Mac apps: tools/build_mac.sh.)
 #
 #   tools/build_pc.sh
@@ -40,10 +40,10 @@ echo "==> Writing the licences of Godot and everything in it"
 
 # Each: preset name, system, game folder, program name, zip name.
 for spec in \
-  "Windows|windows|Cryptid Forest|Cryptid Forest.exe|CryptidForest-windows.zip" \
-  "Windows Part 2|windows|Cryptid Forest 2|Cryptid Forest 2.exe|CryptidForest2-windows.zip" \
-  "Linux|linux|Cryptid Forest|CryptidForest.x86_64|CryptidForest-linux.zip" \
-  "Linux Part 2|linux|Cryptid Forest 2|CryptidForest2.x86_64|CryptidForest2-linux.zip"; do
+  "Windows|windows|Survive Cryptid Forest Part 1|Survive Cryptid Forest Part 1.exe|SurviveCryptidForest-Part1-windows.zip" \
+  "Windows Part 2|windows|Survive Cryptid Forest Part 2|Survive Cryptid Forest Part 2.exe|SurviveCryptidForest-Part2-windows.zip" \
+  "Linux|linux|Survive Cryptid Forest Part 1|SurviveCryptidForestPart1.x86_64|SurviveCryptidForest-Part1-linux.zip" \
+  "Linux Part 2|linux|Survive Cryptid Forest Part 2|SurviveCryptidForestPart2.x86_64|SurviveCryptidForest-Part2-linux.zip"; do
   parts=("${(@s:|:)spec}")
   PRESET="$parts[1]"; SYSTEM="$parts[2]"; GAME="$parts[3]"; FILE="$parts[4]"; ZIP="$OUT/$parts[5]"
   DIR="$OUT/$SYSTEM/$GAME"

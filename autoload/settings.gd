@@ -52,6 +52,7 @@ static func drop_app_menu() -> void:
 func _ready() -> void:
 	_parse_args()
 	part2 = OS.has_feature("part2") or has_arg("part2")
+	get_window().title = game_name()
 	_setup_inputs()
 	if has_arg("monkey"):   # (tests: mashes keys and buttons, scripts/dev/monkey.gd)
 		get_tree().root.add_child.call_deferred(load("res://scripts/dev/monkey.gd").new())
@@ -77,9 +78,10 @@ func _parse_args() -> void:
 			args[s] = "true"
 
 
-## "Cryptid Forest" or "Cryptid Forest 2".
+## The name everyone sees. (config/name in project.godot keeps the old one, "Cryptid Forest" and "Cryptid Forest 2":
+## it names the folder the saves are in, so changing it would lose everybody's character and campaign.)
 func game_name() -> String:
-	return "Cryptid Forest 2" if part2 else "Cryptid Forest"
+	return "Survive Cryptid Forest Part 2" if part2 else "Survive Cryptid Forest Part 1"
 
 
 func has_arg(key: String) -> bool:

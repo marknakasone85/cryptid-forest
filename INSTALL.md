@@ -1,22 +1,25 @@
-# Installing Cryptid Forest and Cryptid Forest 2
+# Installing Survive Cryptid Forest, Part 1 and Part 2
 
 Both games are on the [Releases page](https://github.com/marknakasone85/cryptid-forest/releases), under the newest
 release. Pick the file for your computer:
 
-| Your computer | Cryptid Forest | Cryptid Forest 2 |
+| Your computer | Part 1 | Part 2 |
 |---|---|---|
-| Mac (Apple chip or Intel) | `CryptidForest-mac.zip` | `CryptidForest2-mac.zip` |
-| Windows 10 or 11, 64-bit | `CryptidForest-windows.zip` | `CryptidForest2-windows.zip` |
-| Linux, 64-bit | `CryptidForest-linux.zip` | `CryptidForest2-linux.zip` |
+| Mac (Apple chip or Intel) | `SurviveCryptidForest-Part1-mac.zip` | `SurviveCryptidForest-Part2-mac.zip` |
+| Windows 10 or 11, 64-bit | `SurviveCryptidForest-Part1-windows.zip` | `SurviveCryptidForest-Part2-windows.zip` |
+| Linux, 64-bit | `SurviveCryptidForest-Part1-linux.zip` | `SurviveCryptidForest-Part2-linux.zip` |
 
-- **Cryptid Forest**: Hollow Creek, the first game.
-- **Cryptid Forest 2**: the sequel, starting with the Deep Line under the mountain. The first time it opens it brings
-  your character from Cryptid Forest along (name, level, money, guns). After that each game keeps its own character
+- **Part 1**: Hollow Creek, the first game.
+- **Part 2**: the sequel, starting with the Deep Line under the mountain. The first time it opens it brings
+  your character from Part 1 along (name, level, money, guns). After that each game keeps its own character
   and story.
 
-You don't need Godot or anything else. Everything below works the same for both games: where it says "Cryptid Forest", read "Cryptid Forest 2" for the sequel.
-The two games don't see each other's network games: play Cryptid Forest 2 with a friend who also has Cryptid
-Forest 2.
+**Had it when it was still called "Cryptid Forest"?** It's the same game with a new name. Put the new one in your
+Applications folder, then drag the old **Cryptid Forest** to the Trash. Your character and story stay: they're kept in a
+folder of their own, not in the app. Everyone who plays together needs the new version.
+
+You don't need Godot or anything else. Everything below works the same for both games: where it says "Part 1", read "Part 2" for the sequel.
+The two games don't see each other's network games: play Part 2 with a friend who also has Part 2.
 
 **The very first start can take a few minutes** while your computer gets the graphics ready. After that it takes seconds.
 
@@ -34,24 +37,24 @@ It works on Apple Silicon and Intel Macs (macOS 13 or newer on Apple Silicon, ma
 Either:
 
 - **Download it**: open the [Releases page](https://github.com/marknakasone85/cryptid-forest/releases)
-  and click **CryptidForest-mac.zip** under the newest release, or
-- **AirDrop it**: on the Mac that already has it, right-click `CryptidForest-mac.zip` (in the `builds`
+  and click **SurviveCryptidForest-Part1-mac.zip** under the newest release, or
+- **AirDrop it**: on the Mac that already has it, right-click `SurviveCryptidForest-Part1-mac.zip` (in the `builds`
   folder) > **Share** > **AirDrop**, and pick the other Mac.
 
 ## 2. Install it
 
-1. Double-click **CryptidForest-mac.zip** in Downloads. It unzips into a folder with **Cryptid Forest** in it (and two
+1. Double-click **SurviveCryptidForest-Part1-mac.zip** in Downloads. It unzips into a folder with **Survive Cryptid Forest Part 1** in it (and two
    text files with the licences).
-2. Drag **Cryptid Forest** into the **Applications** folder.
+2. Drag **Survive Cryptid Forest Part 1** into the **Applications** folder.
 
 ## 3. Open it the first time
 
 The app isn't from the App Store, so the first time macOS asks you to confirm it's safe:
 
-1. Open **Applications**, **right-click** (or Control-click) **Cryptid Forest** and choose **Open**,
+1. Open **Applications**, **right-click** (or Control-click) **Survive Cryptid Forest Part 1** and choose **Open**,
    then click **Open** again.
 2. On newer macOS (Sequoia and later) you may only see **Done** or **Move to Trash**. Click **Done**, then
-   open **System Settings > Privacy & Security**, scroll down to the message about "Cryptid Forest" and
+   open **System Settings > Privacy & Security**, scroll down to the message about "Survive Cryptid Forest Part 1" and
    click **Open Anyway**. Enter your Mac password if it asks, then click **Open Anyway** once more.
 
 After that it opens with a normal double-click.
@@ -59,15 +62,15 @@ After that it opens with a normal double-click.
 If macOS still won't open it (or says it "is damaged"), open **Terminal** and paste this line, then press Return:
 
 ```
-xattr -dr com.apple.quarantine "/Applications/Cryptid Forest.app"
+xattr -dr com.apple.quarantine "/Applications/Survive Cryptid Forest Part 1.app"
 ```
 
 ## 4. Allow the network prompts
 
 The first time you host or look for games, macOS may ask:
 
-- "Do you want the application Cryptid Forest to accept incoming network connections?" Click **Allow**.
-- "Cryptid Forest would like to find and connect to devices on your local network." Click **Allow**.
+- "Do you want the application Survive Cryptid Forest Part 1 to accept incoming network connections?" Click **Allow**.
+- "Survive Cryptid Forest Part 1 would like to find and connect to devices on your local network." Click **Allow**.
 
 If you clicked "Don't Allow" by mistake, turn it back on in **System Settings > Privacy & Security >
 Local Network** (and **Network > Firewall > Options** for incoming connections).
@@ -77,9 +80,9 @@ Local Network** (and **Network > Firewall > Options** for incoming connections).
 For 64-bit Windows 10 or 11. The game was built and checked on a Mac, and nobody has told us yet how it runs on a real
 PC. If something looks wrong, please [open an issue](https://github.com/marknakasone85/cryptid-forest/issues).
 
-1. Download **CryptidForest-windows.zip**, right-click it and choose **Extract All**. (Don't start the game from inside
+1. Download **SurviveCryptidForest-Part1-windows.zip**, right-click it and choose **Extract All**. (Don't start the game from inside
    the zip.)
-2. Open the **Cryptid Forest** folder and double-click **Cryptid Forest.exe**.
+2. Open the **Survive Cryptid Forest Part 1** folder and double-click **Survive Cryptid Forest Part 1.exe**.
 3. The first time, Windows may say **"Windows protected your PC"**, because the game isn't from a big company. Click
    **More info**, then **Run anyway**.
 4. When Windows Firewall asks, tick **Private networks** and click **Allow**. That's how friends on your Wi-Fi find
@@ -93,12 +96,12 @@ update the graphics driver first. If it's slow, choose **Low** in **Settings**
 
 For 64-bit PCs. Not tried on a real Linux computer yet either.
 
-1. Download **CryptidForest-linux.zip** and unzip it.
-2. Start **CryptidForest.x86_64** in the **Cryptid Forest** folder: double-click it, or type
-   `./CryptidForest.x86_64` in a terminal in that folder. If it won't start, make it runnable first:
-   `chmod +x CryptidForest.x86_64`.
+1. Download **SurviveCryptidForest-Part1-linux.zip** and unzip it.
+2. Start **SurviveCryptidForestPart1.x86_64** in the **Survive Cryptid Forest Part 1** folder: double-click it, or type
+   `./SurviveCryptidForestPart1.x86_64` in a terminal in that folder. If it won't start, make it runnable first:
+   `chmod +x SurviveCryptidForestPart1.x86_64`.
 3. It needs a graphics driver with Vulkan. If your firewall is on, let the game in: UDP ports 24565 and
-   24566, and for Cryptid Forest 2 24575 and 24576.
+   24566, and for Part 2 24575 and 24576.
 
 # Play together
 
@@ -130,5 +133,5 @@ The host's computer keeps the shared world (campaign), and each player's charact
 
 ## Updating
 
-Download the new zip. On a Mac (AirDrop works too), drag the new **Cryptid Forest** into Applications, replacing the old
+Download the new zip. On a Mac (AirDrop works too), drag the new **Survive Cryptid Forest Part 1** into Applications, replacing the old
 one; you may need to do the "Open Anyway" step again. On a PC or Linux, replace the old folder. Your saves are kept.

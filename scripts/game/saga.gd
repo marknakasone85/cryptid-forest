@@ -783,5 +783,5 @@ func ending_text() -> String:
 	else:
 		t += "Somewhere under Cinder Gap, a little lamp still glows where the dancing lights led a boy in 1979. Maybe someone will find him one day.\n"
 	t += "\nThe Snallygaster never chased a train again."
-	t += "\n\nTHE END of Cryptid Forest 2.  (%d days in the mountains.)" % game.day
+	t += "\n\nTHE END of Survive Cryptid Forest Part 2.  (%d days in the mountains.)" % game.day
 	return t
