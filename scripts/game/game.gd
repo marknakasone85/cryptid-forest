@@ -751,6 +751,8 @@ func _update_threat() -> void:
 	_heart.pitch_scale = 1.0 + chase * 0.7 + threat * 0.2
 	var night := 1.0 - daylight
 	_crickets.volume_db = linear_to_db(maxf(0.0005, night * (1.0 - clampf(threat * 2.0, 0.0, 1.0)) * 0.35 * (1.0 - weather.rain) * (1.0 - hush)))
+	for f in world.frogs:
+		f.volume_db = _crickets.volume_db - 2.0
 	_wind.volume_db = -20.0 + fog_amount * 6.0 + (1.0 - daylight) * 2.0 + weather.rain * 5.0 - hush * 22.0
 	if under:   # no wind and no crickets 48 m under the mountain
 		_wind.volume_db = -60.0
@@ -771,11 +773,11 @@ func _ambience(delta: float) -> void:
 	p.y = world.terrain.sample(p.x, p.z) + 4.0
 	if daylight < 0.4:
 		if randf() < 0.5:
-			Sfx.play_at("owl", p, -6.0, randf_range(0.9, 1.1), 80.0)
+			Sfx.play_at("owl" if randf() < 0.55 else "nightbird", p, -6.0, randf_range(0.95, 1.05), 80.0)
 		elif threat > 0.2 or randf() < 0.3:
 			Sfx.play_at("snap", p, -2.0, randf_range(0.8, 1.2), 50.0)
 	else:
-		Sfx.play_at("chirp", p, -14.0, randf_range(1.6, 2.2), 50.0)
+		Sfx.play_at("bird" if randf() < 0.75 else "raven", p, -6.0, randf_range(0.95, 1.05), 70.0)
 
 
 # ------------------------------------------------------------ resting in a cabin bed
@@ -1155,6 +1157,8 @@ func announce(text: String, color: Color = Color.WHITE, secs: float = 5.0) -> vo
 @rpc("authority", "call_local", "reliable")
 func _announce(text: String, color: Color, secs: float = 5.0) -> void:
 	hud.message(text, color, secs)
+	if text.begins_with("Earl: \"Where's Hank?"):
+		Voices.say("earl_hank")
 
 
 @rpc("authority", "call_local", "reliable")
@@ -2426,7 +2430,9 @@ func creature_event(cid: int, ev: String, data: Variant) -> void:
 func _cev(cid: int, ev: String, data: Variant) -> void:
 	var c: Creature = creatures.get(cid)
 	if c:
+		Sfx.who = c.type if ev != "extinguish" else ""   # (its own voice, when there is a recording of it)
 		c.on_event(ev, data)
+		Sfx.who = ""
 
 
 func on_creature_died(c: Creature, attacker: int) -> void:
@@ -2708,6 +2714,7 @@ func on_tailypo_chant(pos: Vector3) -> void:
 		return
 	_chant_at = now + 14.0
 	hud.message("\"Tailypo... tailypo... all I want's my tailypo...\"", TAIL_COL, 4.5)
+	Voices.say_at("tail", pos + Vector3.UP * 0.5, 8.0, 60.0)
 	if not _chant_told and flags.has("tailypo_tail"):
 		_chant_told = true
 		_later(5.0, func() -> void:
@@ -3348,6 +3355,8 @@ func _whisper(src: Vector3, line: int, friend: int) -> void:
 		return
 	var me := local_player.player_name
 	Sfx.play_at("breath", src + Vector3.UP * 1.5, 6.0, 0.55, 60.0)
+	# the words too, but not your name: the lines were recorded long before you came (voices_make.py: EXTRA)
+	Voices.say_at("tree_6" if friend != 0 and players.has(friend) else "tree_%d" % (line % WHISPERS.size()), src + Vector3.UP * 1.5, 8.0, 90.0)
 	if Settings.has_arg("probe"):
 		print("WHISPER line=", line, " friend=", friend, " dist=", snappedf(src.distance_to(local_player.global_position), 0.1))
 	if friend != 0 and players.has(friend):

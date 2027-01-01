@@ -63,6 +63,8 @@ func _ready() -> void:
 		get_tree().create_timer(float(Settings.arg("shot-delay", "4")), true).timeout.connect(func() -> void:
 			get_viewport().get_texture().get_image().save_png(Settings.arg("screenshot"))
 			get_tree().quit())
+	if Settings.has_arg("menu-page"):   # (menu shots: --menu-page=settings)
+		show_screen.call_deferred(Settings.arg("menu-page"))
 	# A solo game paused from its menu must never leave the lobby frozen.
 	get_tree().paused = false
 	Net.hide_loading()
@@ -803,6 +805,13 @@ func _build_settings() -> void:
 	update_mu.call(Settings.music_volume)
 	mu.value_changed.connect(update_mu)
 	v.add_child(mu)
+
+	var talk := CheckBox.new()
+	talk.name = "VoicesBox"
+	talk.text = "Voices: people say their lines out loud (the words are always on the screen)"
+	talk.button_pressed = Settings.voices
+	talk.toggled.connect(func(on: bool): Settings.voices = on)
+	v.add_child(talk)
 
 	var fog := CheckBox.new()
 	fog.text = "Volumetric fog (visible flashlight beams; turn off if the game stutters)"

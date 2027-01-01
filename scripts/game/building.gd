@@ -618,7 +618,7 @@ func set_door(open: bool) -> void:
 	door_open = open
 	var tw := create_tween()
 	tw.tween_property(door_pivot, "rotation:y", 1.8 if open else 0.0, 0.45).set_trans(Tween.TRANS_SINE)
-	Sfx.play_at("door", door_world(), -4.0, randf_range(0.85, 1.1), 30.0)
+	Sfx.play_at("door_open" if open else "door_close", door_world(), -4.0, randf_range(0.92, 1.06), 30.0)
 
 
 func rattle() -> void:

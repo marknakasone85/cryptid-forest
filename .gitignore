@@ -2,3 +2,6 @@
 .godot/
 /builds/
 .DS_Store
+# the recordings the sounds are cut from (sounds and links: CREDITS.md)
+/sound_originals/
+__pycache__/

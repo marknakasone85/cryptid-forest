@@ -1234,6 +1234,14 @@ func _build_pause() -> void:
 		if game and game.has_method("blood_toggled"):
 			game.blood_toggled(on))
 	v.add_child(gore_cb)
+	var talk_cb := CheckBox.new()
+	talk_cb.text = "Voices: people say their lines out loud (the words are always on the screen)"
+	talk_cb.button_pressed = Settings.voices
+	talk_cb.focus_mode = Control.FOCUS_NONE
+	talk_cb.toggled.connect(func(on: bool):
+		Settings.voices = on
+		Settings.save())
+	v.add_child(talk_cb)
 	v.add_child(_slider_row("Volume", 0.0, 1.0, Settings.master_volume, func(x: float):
 		Settings.master_volume = x
 		Settings.apply_audio()))
@@ -1444,6 +1452,8 @@ func _slider_row(title: String, lo: float, hi: float, value: float, cb: Callable
 
 # ================================================================ open / close
 func _hide_panels() -> void:
+	if _open == "dialogue":
+		Voices.hush()   # (they stop when you walk off)
 	for pnl in [dlg_panel, shop_panel, bench_panel, inv_panel, pause_panel, ending_panel]:
 		if pnl:
 			(pnl as Control).visible = false
@@ -1947,7 +1957,7 @@ func _show_node(id: String) -> void:
 	dlg_text.visible_characters = 0
 	_type_chars = 0.0
 	_typing = true
-	_mouth(dlg_text.text.length() / 55.0 + 0.15)
+	_mouth(maxf(Voices.talk(speaker, text), dlg_text.text.length() / 55.0 + 0.15))
 	_clear(dlg_choices)
 	_dlg_choices_shown = []
 	Sfx.play("ui", -10.0)
@@ -1975,7 +1985,7 @@ func _mouth(secs: float) -> void:
 
 func _finish_typing() -> void:
 	_typing = false
-	_mouth(0.25)
+	_mouth(maxf(0.25, Voices.left()))
 	dlg_text.visible_characters = -1
 	_build_choices()
 

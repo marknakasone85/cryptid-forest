@@ -288,7 +288,9 @@ func _screech(at: Vector3) -> void:
 	Sfx.play_at("whistle", at + Vector3(0, 12, 0), 6.0, 0.62, 600.0)
 	game._later(1.6, func() -> void: Sfx.play_at("whistle", at + Vector3(0, 12, 0), 3.0, 0.55, 600.0))
 	game.hud.message("A long, high SCREAM from up on the ridge... It sounds just like a train whistle.", Color(1.0, 0.7, 0.5), 7.0)
-	game._later(6.0, func() -> void: game.hud.message("Earl: \"That's the whistle from the Deep Line! Talk to me, quick!\"", Color(0.95, 0.8, 0.5), 6.0))
+	game._later(6.0, func() -> void:
+		Voices.say("earl_whistle")
+		game.hud.message("Earl: \"That's the whistle from the Deep Line! Talk to me, quick!\"", Color(0.95, 0.8, 0.5), 6.0))
 
 
 # ================================================================ the false lamp on the spur (arrival)
@@ -609,6 +611,7 @@ func _on_spot_pressed(spot: String) -> void:
 	if spot != "danny_lights":
 		return
 	if Profile.count("rail_spike") > 0:
+		Voices.say("danny_hello")
 		game.hud.message("You hold up the cold iron spike. The little lights shy back... and the crack opens wider. A boy's voice: \"Hello?\"", Color(0.75, 0.9, 1.0), 7.0)
 		game.request_flag("danny_open")
 	else:

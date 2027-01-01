@@ -4764,7 +4764,7 @@ func _deep_ch2(outside: Vector3) -> void:
 	_check(await _walk_deep(dp.top_cage, 40.0, 1.2, "back to the cage"), "walked back into the big tunnel to the cage lift")
 	await _tap_e_and_wait(3.5)
 	await _walk_to(dp.points["phone"])
-	await _tap_e_and_wait(25.0)
+	await _tap_e_and_wait(31.0)
 	_check(game.flags.has("wade_phone") and game.progress.get("wade_phone", false) == true and not dp.phone_rings(),
 		"E on the ringing phone: Wade's call (mud soup), and the goal is done")
 	var ns: Dictionary = game.next_step()
@@ -5149,6 +5149,8 @@ func _run() -> void:
 		await _gorge_check()
 	elif Settings.has_arg("pt-map"):   # --pt-map: level buildings, no traps, everything reachable, over the whole valley (scripts/dev/pt_map.gd)
 		await load("res://scripts/dev/pt_map.gd").new().run(self)
+	elif Settings.has_arg("pt-sound"):   # --pt-sound: a voice for every line, a noise for every creature (scripts/dev/pt_sound.gd)
+		await load("res://scripts/dev/pt_sound.gd").new().run(self)
 	elif Settings.has_arg("pt-doors"):   # --pt-doors: really walk in through every building's door (both valleys)
 		await _doors_check()
 	elif Settings.has_arg("pt-death-lan"):   # --pt-death-lan: the same with a friend (another computer running --follow)

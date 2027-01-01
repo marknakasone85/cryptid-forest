@@ -13,6 +13,7 @@ var volumetric_fog := true
 var blood := true   # wounds, blood sprays and blood trails (a parent can turn them off)
 var master_volume := 0.85
 var music_volume := 0.7
+var voices := true   # the people in the story speak out loud (the words are on the screen either way)
 var quality := 2  # 0 = low, 1 = high, 2 = ultra (bounced light, sharper shadows)
 var slow_runs := 0        # how many games in a row were too slow for this computer (go_low)
 var _wanted := -1         # the quality to keep in the file while this one game runs on Low
@@ -61,6 +62,8 @@ func _ready() -> void:
 	_load()
 	if has_arg("no-blood"):   # tests and screenshots with Blood and gore off
 		blood = false
+	if has_arg("no-voices"):
+		voices = false
 	if has_arg("quality"):   # screenshots and tests on another quality (never saved: the menu saves the file)
 		quality = clampi(int(arg("quality")), 0, 2)
 	apply_audio()
@@ -196,6 +199,7 @@ func _load() -> void:
 		quality = 2   # v0.16: everything looks new and the game keeps itself smooth, so Apple chips start at the top once
 	master_volume = float(cfg.get_value("audio", "master", master_volume))
 	music_volume = float(cfg.get_value("audio", "music", music_volume))
+	voices = bool(cfg.get_value("audio", "voices", voices))
 
 
 func save() -> void:
@@ -211,6 +215,7 @@ func save() -> void:
 	cfg.set_value("video", "slow_runs", slow_runs)
 	cfg.set_value("audio", "master", master_volume)
 	cfg.set_value("audio", "music", music_volume)
+	cfg.set_value("audio", "voices", voices)
 	cfg.save(SAVE_PATH)
 
 
@@ -218,4 +223,8 @@ func apply_audio() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(master_volume, 0.001)))
 	var mb := AudioServer.get_bus_index("Music")
 	if mb >= 0:
-		AudioServer.set_bus_volume_db(mb, linear_to_db(maxf(music_volume, 0.001)))
+		AudioServer.set_bus_volume_db(mb, music_db())
+
+
+func music_db() -> float:
+	return linear_to_db(maxf(music_volume, 0.001))

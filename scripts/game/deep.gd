@@ -2444,15 +2444,19 @@ func _wade_call() -> void:
 	var lines := [
 		[0.0, "You lift the old phone. Crackling... then three slow knocks, far down the line. Knock. Knock. Knock."],
 		[4.5, "And a voice, far away: \"...Hello? Is somebody there? Tell Earl it's Wade! Tell him... it's MUD SOUP. He'll know.\""],
-		[11.0, "\"I'm way down under Cinder Gap, with the little ones. I can't get back up the way I came. Bring the old train!\""],
-		[17.0, "\"The tunnel up to the main line is caved in, in a side tunnel just south of the lamp room. Blow it open and the train can come down. Tell Earl... mud soup...\" Click. The line goes dead."],
+		[12.0, "\"I'm way down under Cinder Gap, with the little ones. I can't get back up the way I came. Bring the old train!\""],
+		[19.5, "\"The tunnel up to the main line is caved in, in a side tunnel just south of the lamp room. Blow it open and the train can come down. Tell Earl... mud soup...\" Click. The line goes dead."],
 	]
 	Sfx.play("rain", -22.0, 2.0)
 	for k in range(3):
 		game._later(1.3 + k * 0.8, func() -> void: Sfx.play("knock", -10.0, 0.8))
-	for ln: Array in lines:
-		game._later(maxf(0.01, float(ln[0])), func() -> void: game.hud.message(str(ln[1]), Color(0.95, 0.85, 0.45), 9.0))
-	game._later(23.0, func() -> void:
+	for i in lines.size():
+		var ln: Array = lines[i]
+		game._later(maxf(0.01, float(ln[0])), func() -> void:
+			if i > 0:
+				Voices.say("wade_phone%d" % i)
+			game.hud.message(str(ln[1]), Color(0.95, 0.85, 0.45), 9.0))
+	game._later(29.0, func() -> void:
 		_calling = false
 		game.request_flag("wade_phone"))
 

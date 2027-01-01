@@ -1287,6 +1287,17 @@ with the headlamp, chalk, Pip, cold iron and the Beast of Bladenboro.
 
 ## Notes and decisions
 
+- **Voices and real sounds (v0.18, 2027-01-01, the user: "would improve a lot with audio and sound effects ... audio of animals,
+  maybe people speaking ... keep the subtitles though. The guns seem good").** *People talk:* every line in story.gd is recorded
+  (tools/voices_make.py: Kokoro, and Whisper checks the words) in art/voices.bin, one voice each, played by autoload/voices.gd;
+  the mouth moves as long as they speak and the music steps back. The words stay on the screen. Also out loud: the voices in the
+  trees (your name only in the text), Wade on the phone, Danny, the Tailypo, the witch's laugh. A tick box turns voices off.
+  A changed line without a new recording is only written: run the script again. *(In brackets)* = what they do, never spoken.
+  *Recordings* (tools/sounds_make.py, art/sounds.bin, credits in CREDITS.md): a name there replaces the made-up sound of that
+  name, "bear/growl" only for a bear (`Sfx.who`). Every animal and monster has its own; "attack" and "pain" are short, since they
+  come fast. Left made up on purpose: the guns (the user likes them), thunder right overhead, the Grey's warble, and the Snallygaster's
+  scream, which the story needs to sound like a train whistle. Only public domain and CC0: the repository is public, and Pixabay
+  doesn't allow passing its files on as files. Check: `--playthrough --pt-sound`.
 - **After the user's Part 1 playthrough (v0.17.1, 2026-12-25: "it feels really good").** *Gun smoke* hid the hits and the
   follow-up shot: it's thin now and gone in a third of a second (it hung for a second and a half). *Skinning* (Blood and
   gore on): the body comes apart while the bar fills (scripts/game/butcher.gd): a gash, the hide off, legs, arms, head,

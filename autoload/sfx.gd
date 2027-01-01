@@ -1,16 +1,22 @@
 extends Node
-## Every sound effect is synthesized here (no audio files needed yet).
-## Generated once, then cached in user:// so later launches are instant.
-## Milestone 3 swaps these for recorded sounds: keep the same names and nothing else changes.
+## Every sound effect. Most are synthesized here: made once, then cached in user:// so later launches are instant.
+## A recording of the same name in art/sounds.bin (tools/sounds_make.py) is played instead: "owl" for every owl,
+## "bear/growl" only while a bear is making the noise (`who`). To take a recording out again, just remove it there.
 
 const RATE := 22050
 const CACHE_VERSION := 4   # (sounds missing from the cache are made on their own: no need to bump for new ones)
 
 var streams := {}
+var real: SoundPack     # the recordings
+var who := ""           # the kind of creature making the noise (set around Creature.on_event and the like)
+var heard := {}         # (tests: what was asked for -> what was played, when not null)
+var listening := false
 
 
 func _ready() -> void:
 	_setup_buses()
+	real = SoundPack.new("res://art/sounds.bin")
+	real.make_all()   # (now, so nothing stutters later)
 	var dir := "user://sfx_v%d" % CACHE_VERSION
 	DirAccess.make_dir_recursive_absolute(dir)
 	var gens := {
@@ -75,12 +81,13 @@ func _setup_buses() -> void:
 
 # ------------------------------------------------------------ playback
 func play(key: String, vol_db: float = 0.0, pitch: float = 1.0) -> AudioStreamPlayer:
-	if not streams.has(key):
+	var s := find(key)
+	if s == null:
 		return null
 	var p := AudioStreamPlayer.new()
-	p.stream = streams[key]
+	p.stream = s
 	p.volume_db = vol_db
-	p.pitch_scale = pitch
+	p.pitch_scale = _pitch(key, pitch)
 	add_child(p)
 	p.play()
 	p.finished.connect(p.queue_free)
@@ -88,11 +95,42 @@ func play(key: String, vol_db: float = 0.0, pitch: float = 1.0) -> AudioStreamPl
 
 
 func play_at(key: String, pos: Vector3, vol_db: float = 0.0, pitch: float = 1.0, max_dist: float = 80.0) -> AudioStreamPlayer3D:
+	return place(find(key), pos, vol_db, _pitch(key, pitch), max_dist)
+
+
+## What's played for `key`: this creature's own recording, a recording for everyone, or the made-up sound.
+func find(key: String) -> AudioStream:
+	var name := who + "/" + key
+	var s: AudioStream = null
+	if who != "" and real.has(name):
+		s = real.pick(name)
+	elif real.has(key):
+		name = key
+		s = real.pick(key)
+	else:
+		name = ""
+		s = streams.get(key)
+	if listening:
+		heard[who + "/" + key] = name if name != "" else ("made up" if s else "NOTHING")
+	return s
+
+
+## The short cry a creature has for this, if it was recorded (it's `who`), or else the sound it always made.
+func own(key: String, or_else: String) -> String:
+	return key if real.has(who + "/" + key) else or_else
+
+
+## The made-up sounds are pitched to suit whoever uses them. A creature's own recording is right as it is.
+func _pitch(key: String, pitch: float) -> float:
+	return randf_range(0.95, 1.06) if who != "" and real.has(who + "/" + key) else pitch
+
+
+func place(s: AudioStream, pos: Vector3, vol_db: float, pitch: float, max_dist: float) -> AudioStreamPlayer3D:
 	var scene := get_tree().current_scene
-	if scene == null or not (scene is Node3D) or not streams.has(key):
+	if scene == null or not (scene is Node3D) or s == null:
 		return null
 	var p := AudioStreamPlayer3D.new()
-	p.stream = streams[key]
+	p.stream = s
 	p.volume_db = vol_db
 	p.pitch_scale = pitch
 	p.max_distance = max_dist
@@ -107,23 +145,31 @@ func play_at(key: String, pos: Vector3, vol_db: float = 0.0, pitch: float = 1.0,
 
 func attach_loop(key: String, parent: Node3D, vol_db: float = 0.0, max_dist: float = 40.0) -> AudioStreamPlayer3D:
 	var p := AudioStreamPlayer3D.new()
-	p.stream = streams.get(key)
+	p.stream = _looped(key)
 	p.volume_db = vol_db
 	p.max_distance = max_dist
 	p.unit_size = 6.0
 	p.bus = "World"
 	parent.add_child(p)
-	p.play()
+	p.play(randf() * p.stream.get_length() if p.stream else 0.0)   # (side by side they'd all be in step)
 	return p
 
 
 func loop_2d(key: String, vol_db: float = 0.0) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
-	p.stream = streams.get(key)
+	p.stream = _looped(key)
 	p.volume_db = vol_db
 	add_child(p)
 	p.play()
 	return p
+
+
+func _looped(key: String) -> AudioStream:
+	var s := real.stream(key)
+	if s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = true
+		return s
+	return streams.get(key)
 
 
 func rp() -> float:

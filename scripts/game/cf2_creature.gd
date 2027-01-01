@@ -1011,7 +1011,7 @@ func _sg_event(ev: String, data: Variant, pos: Vector3) -> bool:
 			pose = POSE_ATTACK
 			pose_t = 0.5
 			Sfx.play_at("swing", pos, 6.0, 0.45, 60.0)
-			Sfx.play_at("roar", pos, 2.0, 0.7, 120.0)
+			Sfx.play_at(Sfx.own("attack", "roar"), pos, 2.0, 0.7, 120.0)
 		"dazzled":
 			_sg_scream_t = 1.8
 			Sfx.play_at("cf2_scream", _beak_pos(), 8.0, 1.25, 400.0)
@@ -1068,9 +1068,9 @@ func _sq_event(ev: String, data: Variant, pos: Vector3) -> bool:
 			if game.cf2:
 				game.cf2.tell_near(global_position, 60.0, "sq_ram", "BONK! It ran smack into a tree. Now it's dizzy!", Color(1.0, 0.9, 0.6))
 		"bellow", "attack":
-			Sfx.play_at("cf2_bellow", pos, 6.0, 0.85, 140.0)
+			Sfx.play_at(Sfx.own("attack", "cf2_bellow") if ev == "attack" else "cf2_bellow", pos, 6.0, 0.85, 140.0)
 		"bleat":
-			Sfx.play_at("cf2_bellow", pos, -2.0, 1.2, 90.0)
+			Sfx.play_at(Sfx.own("pain", "cf2_bellow"), pos, -2.0, 1.2, 90.0)
 		"shriek", "burnscream":
 			Sfx.play_at("cf2_bellow", pos, 6.0, 1.45, 140.0)
 		"ignite":

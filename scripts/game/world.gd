@@ -34,6 +34,7 @@ var _cabin_spots: Array = []
 var npc_places := {}             # place name -> [Vector3, yaw] where a story NPC can stand
 var story_props := {}            # location name -> Node3D shown only while a goal needs it
 # the old Big Laurel railway and Old Number 9
+var frogs: Array[AudioStreamPlayer3D] = []
 var track_pts := PackedVector3Array()   # rail-top centre line every ~2 m, then a straight run into the tunnel
 var track_s := PackedFloat32Array()     # distance along the track at each point
 var tunnel_s := 0.0                     # the tunnel mouth
@@ -2061,6 +2062,8 @@ func _river_sounds() -> void:
 			add_child(node)
 			node.global_position = Vector3(p.x, Terrain.WATER + 0.3, p.z)
 			Sfx.attach_loop("river", node, -10.0, 32.0)
+			if int((v + 260.0) / 45.0) % 2 == 0:   # (every other one) frogs on the bank: game.gd turns them up at night
+				frogs.append(Sfx.attach_loop("frogs", node, -80.0, 45.0))
 		v += 45.0
 
 

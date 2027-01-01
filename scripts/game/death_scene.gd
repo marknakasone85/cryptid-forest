@@ -164,7 +164,9 @@ func _ready() -> void:
 		special.start()
 	if mine:
 		_build_view()
+	Sfx.who = beast.type
 	Sfx.play_at("growl", beast.global_position + Vector3.UP, 4.0, 0.8, 60.0)
+	Sfx.who = ""
 
 
 func _build_doll() -> void:

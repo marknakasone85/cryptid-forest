@@ -19,6 +19,7 @@ config/icon.part2="res://icon2.svg"
 Settings="*res://autoload/settings.gd"
 Profile="*res://autoload/profile.gd"
 Sfx="*res://autoload/sfx.gd"
+Voices="*res://autoload/voices.gd"
 Music="*res://autoload/music.gd"
 Net="*res://autoload/net.gd"
 

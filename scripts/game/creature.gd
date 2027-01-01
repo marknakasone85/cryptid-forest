@@ -1884,23 +1884,23 @@ func on_event(ev: String, data: Variant) -> void:
 			pose = POSE_ATTACK
 			pose_t = 0.5
 			match type:
-				"bear", "bigfoot": Sfx.play_at("roar", pos, 2.0, randf_range(1.3, 1.5) if type == "bear" else 1.0, 60.0)
-				"bobcat": Sfx.play_at("hiss", pos, 0.0, 1.2, 30.0)
+				"bear", "bigfoot": Sfx.play_at(Sfx.own("attack", "roar"), pos, 2.0, randf_range(1.3, 1.5) if type == "bear" else 1.0, 60.0)
+				"bobcat": Sfx.play_at(Sfx.own("attack", "hiss"), pos, 0.0, 1.2, 30.0)
 				"bladenboro":
-					Sfx.play_at("hiss", pos, 3.0, 0.75, 40.0)
+					Sfx.play_at(Sfx.own("attack", "hiss"), pos, 3.0, 0.75, 40.0)
 					Sfx.play_at("growl", pos, 0.0, 1.1, 40.0)
-				"coyote": Sfx.play_at("growl", pos, -3.0, 1.6, 30.0)
+				"coyote": Sfx.play_at(Sfx.own("attack", "growl"), pos, -3.0, 1.6, 30.0)
 				"chupacabra":
-					Sfx.play_at("hiss", pos, 3.0, 0.7, 40.0)
+					Sfx.play_at(Sfx.own("attack", "hiss"), pos, 3.0, 0.7, 40.0)
 					Sfx.play_at("growl", pos, 0.0, 1.25, 40.0)
-				"wendigo": Sfx.play_at("shriek", pos, 0.0, 0.6, 60.0)
-				"dwarf": Sfx.play_at("cackle", pos, -2.0, randf_range(0.8, 1.0), 30.0)
+				"wendigo": Sfx.play_at(Sfx.own("attack", "shriek"), pos, 0.0, 0.6, 60.0)
+				"dwarf": Sfx.play_at(Sfx.own("attack", "cackle"), pos, -2.0, randf_range(0.8, 1.0), 30.0)
 				"fairy": Sfx.play_at("chime", pos, -6.0, randf_range(1.2, 1.6), 20.0)
-				"grey": Sfx.play_at("grey_warble", pos, -1.0, randf_range(1.35, 1.6), 30.0)
+				"grey": Sfx.play_at(Sfx.own("attack", "grey_warble"), pos, -1.0, randf_range(1.35, 1.6), 30.0)
 				"mothman":
 					Sfx.play_at("swing", pos, 4.0, 0.55, 40.0)
-					Sfx.play_at("moth_screech", pos, 2.0, randf_range(1.15, 1.3), 120.0)
-				_: Sfx.play_at("growl", pos, 0.0, 1.0, 40.0)
+					Sfx.play_at(Sfx.own("attack", "moth_screech"), pos, 2.0, randf_range(1.15, 1.3), 120.0)
+				_: Sfx.play_at(Sfx.own("attack", "growl"), pos, 0.0, 1.0, 40.0)
 		"shriek":
 			pose = POSE_COWER
 			pose_t = 0.8
@@ -1929,7 +1929,8 @@ func on_event(ev: String, data: Variant) -> void:
 			if type == "grey":
 				Sfx.play_at("grey_warble", pos, 0.0, randf_range(0.9, 1.15), 50.0)
 			elif type == "witch":   # an old woman's laugh from the trees
-				Sfx.play_at("cackle", pos, 2.0, randf_range(1.25, 1.4), 70.0)
+				if not Voices.say_at("witch_%d" % (randi() % 2), pos, 6.0, 80.0):
+					Sfx.play_at("cackle", pos, 2.0, randf_range(1.25, 1.4), 70.0)
 			else:
 				Sfx.play_at("cackle", pos, 0.0, randf_range(0.8, 1.1), 50.0)
 		"chitter":
@@ -2020,9 +2021,9 @@ func on_event(ev: String, data: Variant) -> void:
 			if voice_cd <= 0.0:
 				voice_cd = 0.6
 				match type:
-					"grey": Sfx.play_at("grey_warble", pos, 0.0, randf_range(1.5, 1.8), 40.0)
-					"mothman": Sfx.play_at("hiss", pos, 2.0, randf_range(0.55, 0.7), 50.0)
-					_: Sfx.play_at("growl" if group != "prey" else "snort", pos, -2.0, randf_range(1.1, 1.4), 40.0)
+					"grey": Sfx.play_at(Sfx.own("pain", "grey_warble"), pos, 0.0, randf_range(1.5, 1.8), 40.0)
+					"mothman": Sfx.play_at(Sfx.own("pain", "hiss"), pos, 2.0, randf_range(0.55, 0.7), 50.0)
+					_: Sfx.play_at(Sfx.own("pain", "growl" if group != "prey" else "snort"), pos, -2.0, randf_range(1.1, 1.4), 40.0)
 			if type != "fairy" and Settings.blood:
 				var spray: Vector3 = data if data is Vector3 else Vector3.ZERO
 				var wounded := false
@@ -3653,7 +3654,7 @@ func _grafton_event(ev: String, data: Variant, pos: Vector3) -> bool:
 		"hurt":
 			if voice_cd <= 0.0:
 				voice_cd = 0.6   # its own voice; the wounds and blood still go on as usual
-				Sfx.play_at("growl", pos, 0.0, randf_range(0.5, 0.6), 40.0)
+				Sfx.play_at(Sfx.own("pain", "growl"), pos, 0.0, randf_range(0.5, 0.6), 40.0)
 		"shriek", "die", "burnscream":
 			Sfx.play_at("howl", pos, 4.0, randf_range(0.5, 0.56), 120.0)   # a deep moan under the scream
 	return false

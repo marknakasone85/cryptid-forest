@@ -421,7 +421,9 @@ func _frame() -> void:
 
 
 func _sound(e: Dictionary) -> void:
+	Sfx.who = str(e["kind"])
 	Sfx.play_at(str(e["snd"]), _spot + Vector3.UP, 0.0, float(e["pitch"]), 60.0)
+	Sfx.who = ""
 
 
 func _wait(s: float) -> void:

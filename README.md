@@ -262,7 +262,9 @@ the main campaign.
   them with V, or press E with a torch to set a thicket alight. Burning monsters run screaming (the
   wendigo's heart of ice makes fire hurt it twice as much). Dry brush spreads the flames, which keeps
   monsters back but burns you too. Jump in the creek to put yourself out.
-- **At night the trees may call your name**, sometimes in a friend's voice. It isn't them.
+- **At night the trees may call to you**, out loud, sometimes in a friend's voice. It isn't them.
+- **Everyone in the story speaks.** The words are always on the screen too. To switch the voices off: Settings (or Esc), then
+  untick Voices. Listen in the woods: every animal and monster has its own sound, so you can hear what's coming.
 - **Monsters fear light and fire.** Hold your flashlight beam on their face, carry a torch, throw a
   flare, or stay near the town's lights and lit signal fires.
 - **Fool the big ones.** They hunt by sight, sound and scent. Turn your light off, crouch, hide in the
@@ -275,7 +277,8 @@ the main campaign.
 ## Project layout
 
 ```
-autoload/       always-loaded systems: settings, player profile, sounds, music, LAN networking
+autoload/       always-loaded systems: settings, player profile, sounds, voices, music, LAN networking
+art/            woods, people and monsters, and the recordings (sounds.bin, voices.bin: made by tools/)
 scenes/         menu.tscn (main menu & lobby) and game.tscn (the world)
 scripts/data/   game_data.gd (all numbers: weapons, items, prices, creatures...), story.gd (dialogue)
 scripts/game/   world building, terrain, buildings, player, creatures, HUD, models
@@ -306,6 +309,7 @@ The people are shaped and dressed from [MakeHuman](https://static.makehumancommu
 ## Licences
 
 The games are free and open source: [MIT licence](LICENSE). They're made with [Godot Engine](https://godotengine.org)
-(MIT licence), and the people are made from the MakeHuman project's free CC0 data. Everything else (the monsters, woods,
-sounds and music) is our own, made by the scripts in this project. The licences of Godot and all the parts inside it are in
+(MIT licence), and the people are made from the MakeHuman project's free CC0 data. Many sounds are cut from free recordings of
+real animals and weather (public domain and CC0), and the voices are made by a computer with Kokoro: [CREDITS.md](CREDITS.md)
+thanks everyone. Everything else (the monsters, woods, music and guns) is our own, made by the scripts in this project. The licences of Godot and all the parts inside it are in
 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt), and come with every download.

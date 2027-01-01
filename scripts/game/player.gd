@@ -1956,10 +1956,24 @@ func _footsteps(delta: float) -> void:
 		step_acc = 0.0
 		var vol := -14.0 if crouching else (-6.0 if spd > 5.0 else -10.0)
 		var pitch_s := rng.randf_range(0.85, 1.15) * (0.6 if in_water else 1.0)
+		var ground := _step_sound()
 		if is_local:
-			Sfx.play("step", vol, pitch_s)
+			Sfx.play(ground, vol, pitch_s)
 		else:
-			Sfx.play_at("step", global_position, vol + 6.0, pitch_s, 25.0)
+			Sfx.play_at(ground, global_position, vol + 6.0, pitch_s, 25.0)
+
+
+## What's underfoot: boards, rock, mud, the town's gravel or grass.
+func _step_sound() -> String:
+	if in_water:
+		return "step_mud"
+	if World.is_deep(global_position):
+		return "step_stone"
+	if in_building:
+		return "step_wood"
+	if game.world.in_town(global_position):
+		return "step_gravel"
+	return "step_mud" if game.weather and game.weather.rain > 0.5 else "step_grass"
 
 
 # ------------------------------------------------------------ first-person view
