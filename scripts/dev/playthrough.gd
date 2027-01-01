@@ -999,6 +999,8 @@ func _gorge_check() -> void:
 			await _wait(1.5)   # (let it slide to where it stops)
 			var dmg := me.max_hp - me.hp
 			worst_dmg = maxf(worst_dmg, dmg)
+			if dmg > float(Player.GORGE_FALL.get(game.diff_id, 25.0)) + 0.5:
+				_say("  a hard fall at v=%.0f side %+d: -%.0f hp, landed at %s" % [v, int(side), dmg, str(Vector3i(me.global_position))])
 			var was_down: bool = me.downed
 			if was_down:
 				downs += 1
@@ -1034,6 +1036,19 @@ func _gorge_check() -> void:
 			elif near_landing:
 				ok = true
 				why = "by the landing: the path is the way out"
+			elif game.world.cinder.more.on_trail(where):
+				# landed on the creek trail: walk up it
+				var tr: PackedVector3Array = game.world.cinder.more.trail
+				var k := 0
+				for i in range(tr.size()):
+					if tr[i].distance_to(where) < tr[k].distance_to(where):
+						k = i
+				ok = true
+				for i in range(k, -1, -1):
+					var to := tr[i]
+					ok = ok and await _walk_until(to, func() -> bool: return Vector2(me.global_position.x - to.x, me.global_position.z - to.z).length() < 1.0, 5.0)
+				ok = ok and me.global_position.y > Terrain.CINDER_LIFT
+				why = "on the creek trail, and walking up it ends at %s" % str(Vector3i(me.global_position))
 			else:
 				why = "stopped at %s, %.1f m up, in the gorge=%s, prompt '%s'" % [str(Vector3i(where)), where.y - Terrain.WATER, in_g, prompt]
 			if not ok:
@@ -3437,6 +3452,22 @@ func _follow() -> void:
 					"follower: %s death scene plays here too (%s)" % ["my" if ds.mine else "the host's", "torn apart" if ds.full else "mauled"])
 				_check(is_instance_valid(ds.beast) and ds.beast.global_position.distance_to(ds._start) < 5.0 and ds._toward.dot(((ds.beast.finish_at - ds._start) * Vector3(1, 0, 1)).normalized()) > 0.7,
 					"follower: the %s is right there, facing them (%.1f m, at %s, them %s, %.1f s in)" % [str(ds.beast.type), ds.beast.global_position.distance_to(ds._start), str(ds.beast.finish_at.round()), str(ds._start.round()), ds.t] if is_instance_valid(ds.beast) else "follower: the monster is still there")
+		# Cinder Gap's newer places (the host's --pt-gap): the same here as there
+		if game.world.cinder:
+			var gm = game.world.cinder.more
+			if game.flags.has("tower_lamp") and not scenes_seen.has("lamp"):
+				scenes_seen["lamp"] = true
+				_check(gm.tower["globe"].visible, "follower: the fire tower's lamp burns here too")
+			if int(game.flags.get("bag_sheepsquatch", 0)) >= 2 and not scenes_seen.has("board"):
+				scenes_seen["board"] = true
+				_check("Sheepsquatch   2" in gm.board.text, "follower: the board in the hunting cabin says the same ('%s')" % gm.board.text.replace("\n", ", "))
+			if game.flags.has("snally_dead") and not scenes_seen.has("home"):
+				scenes_seen["home"] = true
+				_check(gm.alive and game.world.npcs["ida"].visible and game.world.in_town(game.world.locations["company_town"]), "follower: the people of Cinder Gap are home here too, and the town is safe")
+			for gid in game.creatures:
+				if (game.creatures[gid] as Creature).type == "mothman" and not scenes_seen.has("moth"):
+					scenes_seen["moth"] = true
+					_check(true, "follower: Mothman is here too")
 		# the cave under Cinder Gap (the host's --pt-cave): its lights, bridge and boat, here too (joining late too)
 		var cdp = game.world.deep
 		if cdp and cdp.layout_id == "cinder" and not cave["told"]:
@@ -5149,6 +5180,8 @@ func _run() -> void:
 		await _gorge_check()
 	elif Settings.has_arg("pt-rim"):   # --pt-rim: shots off the bridges, monsters and the gorge, bullet holes, people who walk with you (scripts/dev/pt_rim.gd)
 		await load("res://scripts/dev/pt_rim.gd").new().run(self)
+	elif Settings.has_arg("pt-gap"):   # --pt-gap --part2 --chapter=15: Ramshorn Woods, Mothman, the creek trail, the people back (scripts/dev/pt_gap.gd)
+		await load("res://scripts/dev/pt_gap.gd").new().run(self)
 	elif Settings.has_arg("pt-map"):   # --pt-map: level buildings, no traps, everything reachable, over the whole valley (scripts/dev/pt_map.gd)
 		await load("res://scripts/dev/pt_map.gd").new().run(self)
 	elif Settings.has_arg("pt-sound"):   # --pt-sound: a voice for every line, a noise for every creature (scripts/dev/pt_sound.gd)

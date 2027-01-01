@@ -252,6 +252,8 @@ func height(x: float, z: float) -> float:
 	# graded paths round bends: the height comes from the nearest stretch, so the climb stays steady through
 	# each bend (two separate ramps would leave a flat landing there with a steep step just before it)
 	for pth in paths:
+		if not (pth[3] as Rect2).has_point(p2):
+			continue   # (nowhere near it)
 		var pts: PackedVector3Array = pth[0]
 		var best := INF
 		var ph := 0.0
@@ -281,12 +283,15 @@ func add_pad(center: Vector3, radius: float, falloff: float = 10.0, at_height: f
 
 
 var ramps: Array = []   # [a, b (Vector2), height at a, height at b, half width, falloff]
-var paths: Array = []   # [PackedVector3Array (x, height, z), half width, falloff]
+var paths: Array = []   # [PackedVector3Array (x, height, z), half width, falloff, the box it lies in]
 
 
 ## Grade the ground along a path through several points (each point's y is the height there).
 func add_path(pts: PackedVector3Array, half_width: float, falloff: float) -> void:
-	paths.append([pts, half_width, falloff])
+	var box := Rect2(pts[0].x, pts[0].z, 0.0, 0.0)
+	for p in pts:
+		box = box.expand(Vector2(p.x, p.z))
+	paths.append([pts, half_width, falloff, box.grow(half_width + falloff + 0.1)])
 
 
 ## Grade the ground along a→b into a straight slope from height ha to hb (applied after the river is cut).

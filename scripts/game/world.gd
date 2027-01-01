@@ -19,7 +19,9 @@ var buildings: Array = []
 var beacons: Array = []          # {pos, node, fire, lit}
 var locations := {}              # name -> Vector3
 var ladders: Array = []          # {bottom, top, deck, out}: ladders players can climb (the water tower's)
+var below := 0.0                 # how far down in Cinder Gap's gorge you are (0 at the rim, 1 near the creek)
 var town_center := Vector3.ZERO
+var homes: Array = []            # [middle, radius] of other places that are safe like town (people live there again)
 var bush_grid := {}              # Vector2i -> Array[[Vector2, radius]]  (radius 0 once burnt)
 var bush_cells: Array = []       # fuel for brush fires: {pos, r, chunk, idx, entry}
 var bush_mmis := {}              # chunk key -> [MultiMeshInstance3D near, far] of thickets (to char them)
@@ -122,6 +124,7 @@ func _build_cinder() -> void:
 	_scatter_spots()
 	_stumps()
 	_river_sounds()
+	cinder.more.late()
 	cinder.build_deep(self)
 
 
@@ -1068,6 +1071,7 @@ func set_time(hour: float, fog_amount: float) -> void:
 	var lit := Color(0.09, 0.1, 0.13).lerp(Color(0.97, 0.96, 0.95).lerp(Color(1.0, 0.62, 0.42), dusk), day)   # moonlit at night
 	sky_mat.set_shader_parameter("cloud_lit", lit)
 	sky_mat.set_shader_parameter("cloud_dark", Color(0.015, 0.018, 0.025).lerp(Color(0.5, 0.53, 0.6).lerp(Color(0.45, 0.32, 0.36), dusk), day))
+	Building.window_light(day)
 	env.adjustment_saturation = lerpf(1.0, 1.1, day)   # colour in the day; night stays as it was
 	env.adjustment_contrast = lerpf(1.0, 1.06, day)     # (more contrast at night would hide what's in the dark)
 	sky_mat.set_shader_parameter("moon", 1.0 if day < 0.05 else 0.0)
@@ -1091,6 +1095,8 @@ func set_time(hour: float, fog_amount: float) -> void:
 	# down in the Deep Line: no sun, no moon, no sky, nearly no light at all but your own (the goggles help
 	# a little: there's hardly any light down there for them to amplify)
 	env.fog_height = (7.0 + (Terrain.CINDER_LIFT if map == "cinder" else 0.0)) if dark_k < 0.5 else DEEP_Y - 30.0   # (the valley's low-lying fog would fill the tunnels)
+	if map == "cinder" and below > 0.0 and dark_k < 0.5:   # (from the rim the gorge is full of mist; climb down into it and you can see)
+		env.fog_height = lerpf(env.fog_height, Terrain.WATER + 3.0, below)
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG if dark_k < 0.5 else Environment.REFLECTION_SOURCE_DISABLED
 	if dark_k > 0.0:
 		var k := dark_k
@@ -1488,7 +1494,7 @@ func _story_npcs() -> void:
 		_npc_place("mine_" + hid, p, p + out)
 		k += 1
 	for id in Story.NPCS:
-		if not npcs.has(id):
+		if not npcs.has(id) and not Story.NPCS[id].has("gap"):   # (Cinder Gap's own people are never here)
 			_spawn_npc(str(id), town_center, 0.0)
 			place_npc(str(id), "")
 
@@ -2102,7 +2108,27 @@ func ground_y(p: Vector3) -> float:
 func in_town(p: Vector3, margin: float = 0.0) -> bool:
 	if is_deep(p):
 		return false
-	return Vector2(p.x, p.z).distance_to(Vector2(town_center.x, town_center.z)) < TOWN_RADIUS + margin
+	var q := Vector2(p.x, p.z)
+	if q.distance_to(Vector2(town_center.x, town_center.z)) < TOWN_RADIUS + margin:
+		return true
+	for h: Array in homes:
+		if q.distance_to(Vector2(h[0].x, h[0].z)) < float(h[1]) + margin:
+			return true
+	return false
+
+
+## The town (or the other safe place) nearest `p`: [its middle, its radius].
+func town_near(p: Vector3) -> Array:
+	var best := [town_center, TOWN_RADIUS]
+	for h: Array in homes:
+		if p.distance_to(h[0]) - float(h[1]) < p.distance_to(best[0]) - float(best[1]):
+			best = h
+	return best
+
+
+## Under a roof that isn't a building's (the fire tower's cab): nothing that flies gets at you.
+func under_cover(p: Vector3) -> bool:
+	return cinder != null and cinder.more != null and cinder.more.in_cab(p)
 
 
 ## True if p is at least `margin` metres outside every building's walls.

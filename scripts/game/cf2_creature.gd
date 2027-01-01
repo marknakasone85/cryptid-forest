@@ -189,7 +189,7 @@ func _ai(delta: float) -> void:
 		if state == STALK:
 			_event("call")
 	var can_dive := tp != null and tp.alive() and not tp.in_building and not game.world.in_town(tp.global_position) \
-		and game.fire_zone_at(tp.global_position, 1.0).is_empty()
+		and game.fire_zone_at(tp.global_position, 1.0).is_empty() and not game.world.under_cover(tp.global_position)
 	match state:
 		FLEE:
 			_sg_flee_tick(delta)

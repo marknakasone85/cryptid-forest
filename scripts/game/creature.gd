@@ -49,6 +49,8 @@ var head_hit: Area3D   # the head, for head shots (see _add_head_hitbox)
 var head_r := 0.0      # the head hitbox's radius
 var skull: MeshInstance3D   # two-legged monsters and the mothman: head shots are checked against this
 var skull_mean := 0.0       # its average half-size: Easy's aim help pulls near-misses into the head
+var lure := Vector3.INF   # (host) somewhere it walks to first, when it has nothing better to do
+var _lure_t := 0.0
 var seek_id := 0   # a night prowler walks toward this player until someone is close enough to chase
 var awareness := {}
 var last_known := Vector3.ZERO
@@ -617,11 +619,12 @@ func _ai(delta: float) -> void:
 			_start_flee(fz["pos"], 3.5)
 		elif game.world.in_town(global_position, 2.0):
 			# run all the way out past the edge of town, not just a few steps
-			var tc := game.world.town_center
+			var tn: Array = game.world.town_near(global_position)
+			var tc: Vector3 = tn[0]
 			var out := global_position - tc
 			out.y = 0.0
 			_start_flee(tc, 12.0)
-			goal = tc + out.normalized() * (World.TOWN_RADIUS + 16.0)
+			goal = tc + out.normalized() * (float(tn[1]) + 16.0)
 	# a flashlight in the eyes
 	var fear := float(cfg.get("light_fear", 0.0)) * float(game.diff.get("light_fear", 1.0))
 	if tailless:
@@ -826,6 +829,16 @@ func _seek() -> bool:
 func _wander_tick(rmin: float, rmax: float) -> void:
 	if state != WANDER and state != IDLE:
 		_set_state(WANDER, randf_range(6.0, 12.0))
+	if lure != Vector3.INF:   # something drew it this way (hunt.gd): it comes to have a look, then wanders as ever
+		_lure_t += 0.2   # (it thinks five times a second)
+		if _flat_dist(lure) < 5.0 or _lure_t > 80.0:
+			lure = Vector3.INF
+		else:
+			if state != WANDER:
+				_set_state(WANDER, 12.0)
+			st = minf(st, state_len * 0.5)
+			goal = lure
+			return
 	if st > state_len or _flat_dist(goal) < 1.5 or goal == Vector3.ZERO:
 		_set_state(WANDER, randf_range(6.0, 12.0))
 		var p := game.world.random_point(global_position, rmin, rmax)
@@ -1021,7 +1034,7 @@ func _act(delta: float) -> void:
 			want_speed = 0.0
 			goal = global_position
 		WANDER:
-			want_speed = float(cfg["walk"]) * (3.5 if _hurry else 1.0)
+			want_speed = float(cfg["walk"]) * (3.5 if _hurry else (2.0 if lure != Vector3.INF else 1.0))
 		FLEE:
 			want_speed = float(cfg["run"]) * 1.05
 			if stagger_t <= 0.0:
@@ -3221,7 +3234,7 @@ func _moth_ai(delta: float) -> void:
 		if state == STALK:
 			_event("call")
 	var can_dive := tp != null and tp.alive() and not tp.in_building and not game.world.in_town(tp.global_position) \
-		and game.fire_zone_at(tp.global_position, 1.0).is_empty()
+		and game.fire_zone_at(tp.global_position, 1.0).is_empty() and not game.world.under_cover(tp.global_position)
 	match state:
 		FLEE:
 			_moth_flee_tick(delta)

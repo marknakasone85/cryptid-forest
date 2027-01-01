@@ -211,6 +211,8 @@ func _pockets() -> void:
 		var p: Vector3 = s["pos"]
 		if World.is_deep(p) or w.building_at(p + Vector3.UP * 0.5) != null or (game.saga and game.saga.gorge_floor(p)):
 			continue
+		if s.get("high", false):
+			continue   # (up the fire tower: --pt-gap climbs it)
 		seen += 1
 		if _near(p, 2.2, [reach, back]) < 0:
 			far.append("%s spot %s (%s)" % [s["kind"], str(Vector3i(p)), _what(p)])

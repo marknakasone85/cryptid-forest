@@ -43,6 +43,24 @@ const SHOTS := {
 	"gap_lodge": ["cinder", ["lodge_door", 5, 9], "lodge", 17.0, false, 5.0, 1.65],
 	"gap_night": ["cinder", ["hank_lost", 9, 6], 250.0, 23.0, true, 1.0, 1.65],
 	"gap_store": ["cinder", ["company_store_front", 8, -9], "company_store", 11.0, false, 3.0, 1.65],
+	"ram_tower": ["cinder", "hunt_cabin", "fire_tower_deck", 16.0, false, -3.0, 1.65],
+	"ram_foot": ["cinder", ["fire_tower", 7, 7], "fire_tower_deck", 11.0, false, -10.0, 1.65],
+	"ram_view": ["cinder", "fire_tower_deck", "company_town", 17.6, false, -3.0, 1.65],
+	"ram_cab": ["cinder", "fire_tower_deck", "fire_tower_cab", 15.0, false, -6.0, 1.65],
+	"ram_cabin": ["cinder", "hunt_cabin_view", "hunt_cabin_face", 16.5, false, 0.0, 1.65],
+	"ram_board": ["cinder", "hunt_cabin_in", "hunt_board", 20.0, false, -6.0, 1.65],
+	"ram_sign": ["cinder", "footbridge_a", "ramshorn_sign", 15.0, false, 0.0, 1.65],
+	"ram_stand": ["cinder", ["deer_stand_1", 7, -6], "deer_stand_1", 13.0, false, 8.0, 1.65],
+	"trail_top": ["cinder", "creek_trail_top", "creek_trail_foot", 14.0, false, 14.0, 1.65],
+	"trail_mid": ["cinder", "creek_trail_mid", "creek_trail_foot", 13.0, false, 6.0, 1.65],
+	"trail_foot": ["cinder", "creek_trail_foot", "fishing_camp", 15.0, false, -6.0, 1.65],
+	"trail_over": ["cinder", "creek_trail_over", "creek_trail_mid", 13.0, false, 0.0, 1.65],
+	"home_row": ["cinder", "row_1_view", "row_1", 15.0, false, 0.0, 1.65],
+	"home_tour": ["cinder", "tour_cabin_2_view", "tour_cabin_2", 16.0, false, 0.0, 1.65],
+	"home_creek": ["cinder", "creek_cabin_1_view", "creek_cabin_1", 11.0, false, 0.0, 1.65],
+	"home_farm": ["cinder", "gap_farm_view", "gap_farm", 16.5, false, 0.0, 3.0],
+	"town_back": ["cinder", "town_view", "company_store_front", 20.3, false, 2.0, 1.65],
+	"town_day": ["cinder", "town_view", "school", 10.0, false, 2.0, 1.65],
 	"ballroom": ["cinder", "cave_ballroom", "cave_longhall", 12.0, true, 4.0, 1.65],
 	"cave": ["cinder", "cave_entry", "cave_stairs", 12.0, true, 0.0, 1.65],
 }
@@ -90,6 +108,8 @@ func _run() -> void:
 		_dump(Settings.arg("dump"))
 		get_tree().quit()
 		return
+	if map == "cinder":
+		_more_places()
 	if not world.bush_cells.is_empty():
 		var c := 0      # the biggest thicket, from the inside
 		for i in range(world.bush_cells.size()):
@@ -107,6 +127,32 @@ func _run() -> void:
 			continue
 		await _shot(n, s, rid)
 	get_tree().quit()
+
+
+## Where to stand for a good look at Cinder Gap's newer places. --back: as if its people were home.
+func _more_places() -> void:
+	var m = world.cinder.more
+	var l: Dictionary = world.locations
+	l["fire_tower_cab"] = m.tower["cab"]
+	l["hunt_cabin_view"] = m.cabin.to_global(Vector3(3.5, 0, m.cabin.d * 0.5 + 9.5))
+	l["hunt_cabin_face"] = m.cabin.to_global(Vector3(-0.5, 0, m.cabin.d * 0.5))
+	l["hunt_cabin_in"] = m.cabin.to_global(Vector3(-0.4, 0, m.cabin.d * 0.5 - 1.2))
+	l["creek_trail_mid"] = m.trail[6]
+	var across: Vector3 = (world.terrain.from_uv(-1.0, 0.0) - world.terrain.from_uv(0.0, 0.0)).normalized()
+	l["creek_trail_over"] = m.trail[6] + across * 34.0 + Vector3(0, 1.0, 0)
+	l["creek_trail_over"].y = world.terrain.sample(l["creek_trail_over"].x, l["creek_trail_over"].z)
+	for b in world.buildings:
+		for h: Dictionary in m.homes:
+			if Vector2(b.global_position.x - h["at"].x, b.global_position.z - h["at"].z).length() < 0.5 and h["key"] != "hunt_cabin":
+				var v: Vector3 = b.to_global(Vector3(4.5, 0, b.d * 0.5 + 9.0))
+				v.y = world.terrain.sample(v.x, v.z)
+				l[h["key"] + "_view"] = v
+				l[h["key"]] = b.to_global(Vector3(0, 0, b.d * 0.5))
+	var along: Vector3 = (world.terrain.from_uv(0.0, 1.0) - world.terrain.from_uv(0.0, 0.0)).normalized()
+	l["town_view"] = l["company_town"] - along * 20.0
+	if Settings.has_arg("back"):
+		m.light_up()
+		m.board.text = "Sheepsquatch   3\nMothman   1\nBigfoot   2\nDeer   11"
 
 
 ## Milliseconds a frame, from frames drawn without showing them, so the screen's own pace doesn't count. The
@@ -178,6 +224,7 @@ func _shot(n: String, s: Array, rid: RID) -> void:
 		cam.rotation = Vector3(deg_to_rad(float(s[5])), deg_to_rad(float(s[2])), 0)
 	torch.visible = bool(s[4])
 	world.dark_k = 1.0 if W.is_deep(at) else 0.0
+	world.below = smoothstep(Terrain.CINDER_LIFT, Terrain.CINDER_LIFT - 10.0, at.y) if world.gorge and world.gorge.inside(at.x, at.z) else 0.0
 	world.set_time(float(s[3]), 0.0)
 	if world.grass:
 		world.grass.update_around(at, 400)

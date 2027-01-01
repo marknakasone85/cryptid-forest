@@ -715,6 +715,11 @@ func _update_env(force: bool) -> void:
 	weather.update_env(force)   # a storm, from the seed, the day and the hour like the fog (sets world.storm)
 	world.dark_k = 1.0 if local_player != null and World.is_deep(local_player.global_position) else 0.0
 	world.dark_floor = 0.035 if diff_id == "easy" else 0.01
+	world.below = 0.0
+	if world.gorge and local_player:
+		var eye := local_player.global_position
+		if world.gorge.inside(eye.x, eye.z, 2.0):
+			world.below = smoothstep(Terrain.CINDER_LIFT, Terrain.CINDER_LIFT - 10.0, eye.y)
 	world.set_time(hour, fog_amount)
 	if started and fog_amount > 0.5 and not _fog_warned:
 		_fog_warned = true
@@ -1312,6 +1317,8 @@ func _next_step() -> Dictionary:
 	if bool(_chapter().get("soon", false)):
 		return {"text": "To be continued! Explore, hunt, or go back down the Deep Line. More of Part 2 is on the way.", "pos": Vector3.INF}
 	if bool(_chapter().get("ending", false)):
+		if world.map == "cinder":
+			return {"text": "Cinder Gap is alive again! Visit the people in town, or hunt cryptids in Ramshorn Woods, over the footbridge.", "pos": Vector3.INF}
 		return {"text": "You escaped! Explore, hunt, or replay any chapter: Esc > Save & return to lobby > Chapters.", "pos": Vector3.INF}
 	return {"text": "Explore, hunt and survive.", "pos": Vector3.INF}
 
@@ -2298,14 +2305,15 @@ func _prowl_tick(dt: float, living: Array) -> void:
 ## Just past the edge of town on this player's side, and never close to anyone (nobody walking home
 ## gets a pack popping up in front of them).
 func _edge_point(p: Player) -> Vector3:
-	var out := p.global_position - world.town_center
+	var tn: Array = world.town_near(p.global_position)
+	var out := p.global_position - (tn[0] as Vector3)
 	out.y = 0.0
 	if out.length() < 2.0:
 		out = Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0))
 	out = out.normalized()
 	for attempt in range(8):
 		var dir := out.rotated(Vector3.UP, randf_range(-0.6, 0.6) * (1.0 + attempt * 0.35))
-		var at := world.random_point(world.town_center + dir * (World.TOWN_RADIUS + 16.0), 0.0, 6.0)
+		var at := world.random_point((tn[0] as Vector3) + dir * (float(tn[1]) + 16.0), 0.0, 6.0)
 		if at == Vector3.INF:
 			continue
 		var clear := true
@@ -2445,6 +2453,8 @@ func on_creature_died(c: Creature, attacker: int) -> void:
 		flags["witch_back"] = day + 2   # she doesn't come back for a couple of days
 		announce("The Hollow Witch is dead! A white doe lies where she fell. Her hide is worth a fortune at Mae's.", Color(0.85, 0.92, 1.0))
 	if attacker > 0 and players.has(attacker):
+		if saga:
+			saga.hunt.killed(c)
 		_award.rpc_id(attacker, int(c.cfg["xp"]), "Killed: %s" % str(c.cfg["name"]))
 		var bounty := roundi(float(c.cfg.get("bounty", 0)) * float(diff.get("bounty", 1.0)))
 		if bounty > 0:

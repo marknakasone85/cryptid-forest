@@ -583,7 +583,7 @@ func _local_physics(delta: float) -> void:
 			var v := minf(fall_speed, sqrt(2.0 * GRAVITY * drop))
 			if v > 12.5:
 				var fdmg := (v - 12.5) * 9.0
-				if game.saga and game.saga.gorge_floor(global_position):
+				if game.saga and (game.saga.gorge_floor(global_position) or game.saga.gorge_wall(global_position)):
 					# Cinder Gap's gorge: the creek and its gravel break the fall. It hurts, but you stay on your
 					# feet to climb out (knocked down at the bottom, nobody could reach you)
 					fdmg = minf(minf(fdmg, float(GORGE_FALL.get(game.diff_id, 25.0))), maxf(hp - 5.0, 0.0))

@@ -17,6 +17,7 @@ extends RefCounted
 ## Never uses world.rng (that would move Hollow Creek's trees around too): its own RandomNumberGenerator.
 
 const P := preload("res://scripts/game/props.gd")
+const MORE := preload("res://scripts/game/cinder_more.gd")   # Ramshorn Woods, more homes, the creek trail
 
 var w: World
 var t: Terrain
@@ -33,6 +34,7 @@ var spike_dark := false
 var lamps: Array = []          # the station yard's three lamps: {pos, light, glass, lit}
 var sinkholes: Array = []      # [Vector3 bottom, radius]
 var nest: Node3D
+var more                       # cinder_more.gd
 
 
 func _uv(u: float, v: float) -> Vector3:
@@ -166,6 +168,8 @@ func plan(world) -> void:
 		var hr := Vector2(float(hs[2]) * 0.5, float(hs[3]) * 0.5 + 1.8).length() + 0.3
 		t.add_pad(hc, hr + 2.0, 6.0, float(hs[4]), 10.0)   # (2 m more: the ground is drawn in 2 m squares)
 		w._pad_list.append([hc, hr + 1.0])
+	more = MORE.new()
+	more.plan(self)
 
 
 const STAIR_AT := Vector3(-11.0 * 0.5 - 6.0, 0.0, -6.0)   # the stair house, in the lodge's frame (11 x 8 m)
@@ -227,6 +231,7 @@ func build(world) -> void:
 	_wool_fence()
 	_map_pieces()
 	_npcs()
+	more.build()
 
 
 ## The Deep Line's tunnel at the north end, where Number 9 came out of the mountain.
@@ -796,12 +801,16 @@ func _gorge_fence() -> void:
 			var muv := t.to_uv(mid.x, mid.z)
 			if muv.y < Terrain.SINK_V + 1.0 and absf(muv.x - t.river_u(Terrain.SINK_V)) < 4.0:
 				continue   # the path down to the landing
+			if more.trail_gap(mid) < 3.2:
+				continue   # the creek trail
 			if not t.in_bounds(mid.x, mid.z, 30.0):
 				continue
 			a3.y = t.sample(a3.x, a3.z)
 			b3.y = t.sample(b3.x, b3.z)
 			if a3.y < Terrain.CINDER_LIFT - 6.0 or b3.y < Terrain.CINDER_LIFT - 6.0:
 				continue   # (it would hang in the air)
+			if more.trail_gap(mid) < 9.0 and absf(a3.y - b3.y) > 0.9 * Vector2(a3.x - b3.x, a3.z - b3.z).length():
+				continue   # (nor down the side of the creek trail's cutting)
 			var dir := b3 - a3
 			var len := dir.length()
 			var basis := Basis.looking_at(dir.normalized(), Vector3.UP)
@@ -1004,7 +1013,7 @@ func _npcs() -> void:
 		var p := fire + clear.rotated(Vector3.UP, (float(i) - 1.0) * 1.05) * 2.6
 		p.y = t.sample(p.x, p.z) + 0.02
 		w._npc_place("fire_" + ring[i], p, fire)
-	w._npc_place("hank_lost", w.locations["hank_lost"], w.locations["hank_lost"] + Vector3(1, 0, 0))
+	w._npc_place("hank_lost", _flat(w.locations["hank_lost"]), w.locations["hank_lost"] + Vector3(1, 0, 0))
 	var home: Vector3 = w.town_center - w.track_side(w.park_s) * -9.0 + w.track_dir(w.park_s) * 6.0
 	for id in Story.NPCS:
 		if not w.npcs.has(id):

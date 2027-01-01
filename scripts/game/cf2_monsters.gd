@@ -710,5 +710,6 @@ func on_killed(c: Creature, attacker: int) -> void:
 	var who := Net.player_name(attacker) if game.players.has(attacker) else "Number 9"
 	if c.type == "snallygaster":
 		game.announce("The Snallygaster is down! %s stopped it!" % who, Color(1.0, 0.85, 0.4), 7.0)
+		game.set_flag("snally_dead", 0)   # (the people of Cinder Gap come home: cinder_more.gd)
 	elif c.type == "sheepsquatch" and game.players.has(attacker):
 		game.announce("%s stopped the Sheepsquatch! Skin it for its wool." % who, Color(1.0, 0.9, 0.7))

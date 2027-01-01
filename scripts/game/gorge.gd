@@ -32,6 +32,7 @@ func _plan() -> void:
 	_way([fa + out, fb - out], 0.95, true, true)
 	var top: Vector3 = w.locations["gorge_path_top"]
 	_way([top, w.locations["boat_landing"]], 3.0, true, false)
+	_way(Array(w.cinder.more.trail) + [w.locations["creek_trail_foot"]], 1.9, true, false)   # the creek trail
 	south = top + _dir_v() * -6.0
 	_fixed = w.cinder.gap_node != null and w.cinder.gap_node.visible
 	var s0: float = w.cinder.trestle_s0 - 5.0
@@ -129,6 +130,8 @@ func _on(p: Vector3) -> Array:
 	var land: Vector3 = w.locations["boat_landing"]
 	if p.y < Terrain.CINDER_LIFT - 7.0 and p.distance_to(land) < LANDING:
 		return [ways[1], ways[1]["len"]]
+	if p.y < Terrain.CINDER_LIFT - 7.0 and p.distance_to(w.locations["creek_trail_foot"]) < LANDING:
+		return [ways[2], ways[2]["len"]]
 	return []
 
 

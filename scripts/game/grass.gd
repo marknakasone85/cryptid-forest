@@ -258,7 +258,7 @@ func _grows(x: float, z: float, t: Terrain) -> bool:
 		if p2.distance_to(e[0]) < float(e[1]):
 			return false
 	var p := Vector3(x, g, z)
-	if world.in_town(p, -6.0):
+	if Vector2(p.x - world.town_center.x, p.z - world.town_center.z).length() < World.TOWN_RADIUS - 6.0:
 		return false
 	for b in _job.get("near_b", []):
 		if (b as Building).contains(p + Vector3.UP * 0.5):

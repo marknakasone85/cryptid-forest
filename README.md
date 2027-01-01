@@ -61,6 +61,14 @@ See [DESIGN.md](DESIGN.md) for the full vision and the milestone roadmap.
     <td align="center"><sub>The old trestle into Cinder Gap</sub></td>
     <td align="center"><sub>The Deep Line, by searchlight</sub></td>
   </tr>
+  <tr>
+    <td><img src="docs/screenshots/mothman-on-the-fire-tower.jpg" alt="Mothman's red eyes on the roof of the fire watch tower at dusk"></td>
+    <td><img src="docs/screenshots/cinder-gap-school.jpg" alt="Junie and Danny outside the red school in Cinder Gap"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Ramshorn Woods: somebody's on the fire tower</sub></td>
+    <td align="center"><sub>Once the Snallygaster is dead, the people come home</sub></td>
+  </tr>
 </table>
 
 <table>
@@ -85,8 +93,10 @@ dynamite), the ride down the Deep Line, and **Cinder Gap**, a dead coal town ove
 old trestle, Opal Fenwick's Cavern Tours lodge and a big cave underneath (the tour lights, the Pit, a boat on the
 river under the hill, the burning coal workings and the knockers' hall). New monsters (the Sheepsquatch, the
 Rawhead, the Snallygaster), new gear (crossbow, lever-action, miner's pick, glow sticks, gas mask, searchlight,
-rail spikes), and a secret: Danny. The chapters are in [DESIGN.md](DESIGN.md); the story events live in
-`scripts/game/saga.gd`, Cinder Gap in `scripts/game/cinder.gd`, the cave layouts in `scripts/data/caves.gd`.
+rail spikes), and a secret: Danny. Over the gorge lie **Ramshorn Woods**, a hunting ground with a fire watch tower,
+deer stands and a hunting cabin, where Sheepsquatch are common and Mothman hunts at night; a trail leads from there
+down to the creek. Bring down the Snallygaster and the town's people come home. The chapters are in [DESIGN.md](DESIGN.md); the story events live in
+`scripts/game/saga.gd`, Cinder Gap in `scripts/game/cinder.gd` and `cinder_more.gd`, the hunting in `hunt.gd`, the cave layouts in `scripts/data/caves.gd`.
 Robot: `--part2 --chapter=13 --playthrough --pt-cf2` plays the whole story from "All Aboard" to the end.
 
 **Easiest:** download the game for your computer from the

@@ -6,6 +6,10 @@ extends Control
 const PLACES := {"town": "Hollow Creek", "station": "Big Laurel Station", "farm": "Pike Hollow Farm",
 	"mine": "Old mine", "wreck": "Crash site", "hiker_camp": "Hikers' camp", "silas": "Silas's shack",
 	"tunnel": "Tunnel", "tower_deck": "Water tower"}
+const PLACES_GAP := {"town": "Cinder Gap Station", "company_town": "Company town", "mine": "No. 3 mine", "tipple": "Coal tipple", "lodge": "Opal's lodge",
+	"fire_tower": "Fire tower", "hunt_cabin": "Hunting cabin", "ramshorn_sign": "Ramshorn Woods", "gap_farm": "Farm", "trapper": "Trapper's shack", "section_house": "Section house",
+	"creek_trail_top": "Creek trail", "tunnel": "Tunnel", "far_tunnel": "Way home"}
+const STANDS := "Deer stand"
 const GOLD := Color(1.0, 0.82, 0.25)
 
 var game
@@ -122,9 +126,14 @@ func _draw() -> void:
 		pts.append(pts[0])
 		draw_polyline(pts, Color(0.1, 0.06, 0.04), 1.0)
 	# named places and cabins
-	for id in PLACES:
+	var places: Dictionary = PLACES_GAP if w.map == "cinder" else PLACES
+	for id in places:
 		if w.locations.has(id):
-			_text(_px(w.locations[id]) + Vector2(0, -8), str(PLACES[id]), 15, Color(1.0, 0.96, 0.86))
+			_text(_px(w.locations[id]) + Vector2(0, -8), str(places[id]), 15, Color(1.0, 0.96, 0.86))
+	for i in range(1, 4):
+		for q: Array in [["creek_cabin_%d" % i, "Cabin"], ["tour_cabin_%d" % i, "Cabin"], ["deer_stand_%d" % i, STANDS]]:
+			if w.map == "cinder" and w.locations.has(q[0]):
+				_text(_px(w.locations[q[0]]) + Vector2(0, -8), q[1], 12, Color(0.95, 0.88, 0.75))
 	for i in range(8):
 		var cid := "cabin_%d" % i
 		if w.locations.has(cid):

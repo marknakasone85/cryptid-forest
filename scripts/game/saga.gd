@@ -15,6 +15,7 @@ const IRON_WAIT := 30.0         # how long the dancing lights go at the train be
 const LAMP_SPUR := 30.0         # the false lamp's spur leaves the line this far past the Deep Line's tunnel mouth
 const HOLD_AHEAD := 34.0        # the engine stops this far past it, so the flatcar (the last car) is right by it
 const SPUR_LEN := 26.0
+const HUNT := preload("res://scripts/game/hunt.gd")
 
 var game                        # Game
 var world: World
@@ -33,12 +34,15 @@ var _hall_spawn := 0.0
 var _danny_spot := false
 var _cave_t := 0.0
 var _steam_at := 0.0            # host: the next steam blast is ready then
+var hunt                        # hunt.gd: Ramshorn Woods and Mothman (host)
 
 
 func setup(g) -> void:
 	name = "Saga"
 	game = g
 	world = g.world
+	hunt = HUNT.new()
+	hunt.setup(g)
 	if world.map == "cinder":
 		_build_spur()
 		# the little light Hank follows into the woods, calling for Danny
@@ -94,6 +98,7 @@ func story_world() -> void:
 		_lamp_node.visible = not game.flags.has("lamp_broken")
 	if _wisp:
 		_wisp.visible = game.flags.has("hank_wander") and not game.flags.has("hank_back")
+	c.more.story_world(game)
 
 
 ## Host, in the new chapter: on to the other valley if that's where it happens. True if we're moving.
@@ -239,6 +244,7 @@ func _start_arrival() -> void:
 func host_tick(delta: float) -> void:
 	if _map_change:
 		return
+	hunt.tick(delta)
 	_cave_t -= delta
 	if _cave_t <= 0.0:
 		_cave_t = 1.0
@@ -351,6 +357,7 @@ func tick(delta: float) -> void:
 			_search_light.look_at(boss.global_position + Vector3.UP * 1.5, Vector3.UP)
 	if _wisp and _wisp.visible:
 		_wisp.position.y = 1.6 + 0.3 * sin(game.now * 3.0)
+	hunt.local_tick()
 	# down in the gorge: tell them how to get out
 	if cinder() and _in_gorge(me.global_position):
 		_gorge_hint_t -= delta
@@ -389,6 +396,9 @@ func interact_at(pos: Vector3) -> Dictionary:
 		var lp: Vector3 = world.locations["yard_lamp_%d" % (i + 1)]
 		if not game.flags.has("yard_lamp_%d" % (i + 1)) and game.chapter <= Story.P2 + 3 and pos.distance_to(lp) < 2.6:
 			return {"key": "lamp%d" % i, "kind": "saga", "what": "lamp_%d" % (i + 1), "text": "Press E  Light the lamp", "hold": 1.0}
+	# the fire tower's lamp: lit, it shows over the whole valley
+	if not game.flags.has("tower_lamp") and pos.distance_to(c.more.tower["lamp_at"]) < 1.9:
+		return {"key": "tower_lamp", "kind": "saga", "what": "tower_lamp", "text": "Press E  Light the tower lamp", "hold": 0.8}
 	# the doors down into the cave (the cave itself takes you down: World.deep; these only keep them shut)
 	if pos.distance_to(world.locations["tour_door"]) < 2.6 and not (Profile.count("tour_key") > 0 or game.flags.has("tour_open")):
 		return {"key": "tour_l", "kind": "none", "text": "Locked. Opal has the key."}
@@ -429,12 +439,19 @@ func gorge_floor(p: Vector3) -> bool:
 	return t.cinder() and not World.is_deep(p) and p.y < Terrain.CINDER_LIFT - 7.0 and t.river_dist(p.x, p.z) < Terrain.GORGE_OUT + 1.0
 
 
+## Fallen off the rim onto something part of the way down (the creek trail, a ledge, a log): softened too.
+func gorge_wall(p: Vector3) -> bool:
+	return cinder() and not World.is_deep(p) and p.y < Terrain.CINDER_LIFT + 1.0 and world.terrain.river_dist(p.x, p.z) < Terrain.GORGE_OUT + 1.0
+
+
 func _in_gorge(p: Vector3) -> bool:
 	var t: Terrain = world.terrain
 	if not t.cinder() or World.is_deep(p) or p.y > Terrain.CINDER_LIFT - 7.0:
 		return false
 	if world.locations.has("boat_landing") and p.distance_to(world.locations["boat_landing"]) < 26.0:
 		return false   # (the path down to the landing is the way out there)
+	if world.cinder.more.on_trail(p):
+		return false   # (and so is the creek trail)
 	return t.river_dist(p.x, p.z) < Terrain.GORGE_OUT + 1.0
 
 
@@ -464,6 +481,10 @@ func _use_req(what: String) -> void:
 			_lamp_lit_fx.rpc(int(what.substr(5)) - 1)
 		return
 	match what:
+		"tower_lamp":
+			if not game.flags.has("tower_lamp"):
+				game.set_flag("tower_lamp", by)
+				game.announce("The fire tower's lamp is burning! You can see it from all over Cinder Gap.", Color(1.0, 0.85, 0.5), 6.0)
 		"boat":
 			_push_off(by)
 		"steam":
@@ -737,7 +758,10 @@ func _snallygaster_attack() -> void:
 		if c:
 			game._boss_cid = c.cid
 	_screech.rpc(at)
-	game.announce("It heard the whistle! The Snallygaster is coming for the train!", Color(1.0, 0.5, 0.4), 6.0)
+	if game.flags.has("snally_dead"):
+		game.announce("It had a MATE! Another Snallygaster is coming for the train!", Color(1.0, 0.5, 0.4), 6.0)
+	else:
+		game.announce("It heard the whistle! The Snallygaster is coming for the train!", Color(1.0, 0.5, 0.4), 6.0)
 
 
 ## Host: a blast of steam from Number 9 at the Snallygaster (the monster's own steam_blast, if it has one).
@@ -785,6 +809,6 @@ func ending_text() -> String:
 		t += "And Danny Pruitt, nine years old after all this time, sat between Hank and the window, asking questions the whole way home.\n"
 	else:
 		t += "Somewhere under Cinder Gap, a little lamp still glows where the dancing lights led a boy in 1979. Maybe someone will find him one day.\n"
-	t += "\nThe Snallygaster never chased a train again."
-	t += "\n\nTHE END of Survive Cryptid Forest Part 2.  (%d days in the mountains.)" % game.day
+	t += "\nThe Snallygaster never chased a train again. And a week later Number 9 came back over the trestle with every seat full: the people of Cinder Gap were coming home.\n"
+	t += "\nTHE END of Survive Cryptid Forest Part 2.  (%d days in the mountains.)" % game.day
 	return t

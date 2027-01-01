@@ -750,6 +750,29 @@ then the monster tearing them apart, kind of like Dead Space."
 - Robot checks: `--pt-guns`, `--pt-death` (every monster), `--pt-death-lan` with a `--follow` friend. Speed:
   `--bench=SECS`. Pictures: scenes/gun_test.tscn, scenes/people_test.tscn, `--death=KIND --death-sheet=FILE`.
 
+### v0.19 — "Ramshorn Woods" (Part 2, built 2027-01-01)
+The user: "version 2 needs more houses and cabins. the people should come back after the dragon thing is killed. that
+wooded part of the map can be a cryptid hunting ground where you have a fire watch tower and cabin to hunt animals and
+cryptids. the sheep saquatch and others can be common there. another way down into the gorge too." And: "can bring moth
+man back for version 2 as well."
+- **The hunting ground:** the empty woods across the gorge are Ramshorn Woods. A fire watch tower you climb (the walkway
+  sees over the trees, the cab is safe from everything), two deer stands, and a hunting cabin with a bed, a workbench and
+  a board that counts what you brought down. Deer all day. Sheepsquatch day and night, and after dark the rest of them.
+  `scripts/game/hunt.gd` brings them (the host), and only for people who are in those woods.
+- **Mothman:** hunts at night all over Part 2, often in Ramshorn Woods, now and then a pair of red eyes on the tower.
+  A light held on him drives him off, he never comes into a town or the tower's cab, and he's gone by morning.
+- **More houses and cabins:** a miners' row on the road up to the company town, Opal's three tour cabins, a section
+  house by the tunnel, and over the gorge three creek cabins, a farm with a barn, a trapper's shack and the hunting cabin.
+- **The people come home:** once the Snallygaster is dead the company town's windows light up and its people are back:
+  Ida (the company store trades), Amos, Miss Cora, Reverend Boone, Junie, and Clay at the hunting cabin. The town is then
+  a safe place like the station. After the ending the search party spreads out there too.
+- **The creek trail:** a second way down into the gorge, cut into its east wall by the hunting ground, with a rope to hold
+  and a fishing camp on the gravel at the bottom. The Grafton Monster is down there.
+- **Also:** the gorge's mist thins out as you climb down into it, falls onto its walls are softened like falls to the
+  bottom, the Snallygaster killed on its nest means the one that chases the train is its mate, and the map names Cinder
+  Gap's own places (it used to say Hollow Creek).
+- `--pt-gap` (with `--playthrough --part2 --chapter=15`) tries all of it. Nothing in Hollow Creek moves.
+
 ### Milestone 3 — "Realism pass"
 Replace placeholder shapes with real 3D models, textures and animations (free CC0 asset libraries or
 commissioned art), recorded sound effects and music, realistic weapon models and animations, and

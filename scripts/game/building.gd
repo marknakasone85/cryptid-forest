@@ -26,6 +26,8 @@ var door_pivot: Node3D
 var windows: Array = []
 var door_center_local := Vector3.ZERO
 var light: OmniLight3D
+var lamp: MeshInstance3D
+var _glow: MultiMeshInstance3D      # the lit windows, from outside
 var light_energy := 1.4
 var has_workbench := false
 var has_bed := false
@@ -151,8 +153,9 @@ func build() -> void:
 	light.omni_attenuation = 1.2
 	light.shadow_enabled = bool(opts.get("shadows", false)) and Settings.quality >= 1
 	light.position = Vector3(0, h - 0.5, 0)
+	light.visible = light_energy > 0.0
 	add_child(light)
-	var lamp := Mats.cyl(self, 0.08, 0.12, 0.25, light.position + Vector3(0, 0.05, 0), Mats.glow(Color(1.0, 0.75, 0.4), 3.0))
+	lamp = Mats.cyl(self, 0.08, 0.12, 0.25, light.position + Vector3(0, 0.05, 0), Mats.glow(Color(1.0, 0.75, 0.4), 3.0) if light_energy > 0.0 else Mats.solid(Color(0.2, 0.18, 0.15), 0.4))
 	lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# sign
 	if opts.has("sign"):
@@ -540,6 +543,59 @@ func _furnish() -> void:
 		_look.box(Mats.solid(Color(0.55, 0.1, 0.08)), Vector3(0.3, 0.1, 0.12), workbench_local + Vector3(-0.1, 0.95, -0.3))
 		supply_local = Vector3(-w * 0.5 + 0.6, 0, d * 0.25)
 		_solid(Vector3(0.7, 0.5, 0.5), supply_local + Vector3(0, 0.25, 0), Mats.wood(Color(0.45, 0.33, 0.2)))
+
+
+## Its lamp on (somebody lives here again) or out. Lit from inside, the windows glow: drawn from outside only, so
+## you still look out through clear glass.
+func set_lit(energy: float) -> void:
+	if energy > 0.0 and _glow == null:
+		_glow = MultiMeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(WIN_W - 0.04, WIN_Y1 - WIN_Y0 - 0.04)
+		q.material = _window_glow()
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = q
+		mm.instance_count = windows.size()
+		for i in range(windows.size()):
+			var out: Vector3 = windows[i]["normal"]
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP.cross(out), Vector3.UP, out), (windows[i]["center"] as Vector3) - out * 0.03))
+		_glow.multimesh = mm
+		_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_glow)
+	if _glow:
+		_glow.visible = energy > 0.0
+	light_energy = energy
+	light.visible = energy > 0.0
+	lamp.material_override = Mats.glow(Color(1.0, 0.75, 0.4), 3.0) if energy > 0.0 else Mats.solid(Color(0.2, 0.18, 0.15), 0.4)
+
+
+## Lamplight behind a curtain: brightest in the middle, where the lamp is.
+static var _glow_mat: StandardMaterial3D
+static func _window_glow() -> StandardMaterial3D:
+	if _glow_mat == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1.0, 0.82, 0.5))
+		g.set_color(1, Color(0.62, 0.3, 0.1))
+		var tx := GradientTexture2D.new()
+		tx.gradient = g
+		tx.fill = GradientTexture2D.FILL_RADIAL
+		tx.fill_from = Vector2(0.5, 0.35)
+		tx.fill_to = Vector2(1.05, 0.9)
+		tx.width = 64
+		tx.height = 64
+		_glow_mat = StandardMaterial3D.new()
+		_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_glow_mat.albedo_texture = tx
+		_glow_mat.albedo_color = Color(1.5, 1.35, 1.2, 0.82)
+	return _glow_mat
+
+
+## By day you hardly see it (World.set_time).
+static func window_light(day: float) -> void:
+	if _glow_mat:
+		_glow_mat.albedo_color.a = lerpf(0.84, 0.1, day)
 
 
 var _scare := 0.0

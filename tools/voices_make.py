@@ -30,6 +30,8 @@ VOICES = {
     "trees": ("af_nicole", 0.8, 0.0), "trees2": ("am_onyx+am_santa", 0.8, 0.0), "tail": ("am_santa+af_nicole", 0.72, 2.0),
     "twitch": ("bf_isabella+af_nicole", 1.1, 2.5),
     "wade_phone": ("am_eric+am_michael", 1.03, -0.5),
+    "ida": ("af_sarah+af_bella", 1.02, -1.0), "amos": ("am_santa+am_adam", 0.9, -1.5), "cora": ("af_heart+af_nova", 1.0, -0.5), "boone": ("am_michael+am_onyx", 0.94, -2.0),
+    "junie": ("af_sky+af_heart", 1.08, 4.0), "clay": ("am_fenrir+am_michael", 1.0, -1.0),
 }
 PHONE = "highpass=f=420,lowpass=f=2800,acompressor=threshold=-26dB:ratio=8:makeup=4,acrusher=bits=9:mode=log:aa=1:mix=0.3,"
 TREES = ("[0]asplit[a][b];[a]asetrate=20600,aresample=24000[a1];[b]asetrate=19200,aresample=24000,volume=0.7[b1];[a1][b1]amix=2:duration=longest,"

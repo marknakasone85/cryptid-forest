@@ -38,6 +38,18 @@ FOLK = {
     'wade': P(1, 45, 'middleage_caucasian_male', 'short02', '#3f2a19', SUIT3, dict(top=('plaid', '#2f4a34', '#14160f', '#a08a4c'), legs=('tint', '#4b4434', .8)), 'eyebrow001', 'brownlight', 'shoes02', muscle=.5, weight=.4,
               height=.52, tweaks={'cheek/cheek-volume-decr': .5}, beard='#46301d', beard_len=1.2, hat='cap', cap='#7a1c14', tan=.2),
     'danny': P(1, 9, 'young_caucasian_male', 'short02', '#7a5230', SUIT2, dict(top=('stripe', '#c8742a', '#e8c878'), legs=DENIM), 'eyebrow010', 'blue', 'shoes05', muscle=.45, weight=.45),
+    # Cinder Gap's own people, home again once the Snallygaster is dead
+    'ida': P(0, 54, 'middleage_caucasian_female', 'ponytail01', '#8c7a68', SKIRT, dict(top=('check', '#d8e2d4', '#4d7a66'), skirt=('check', '#cdbf9c', '#7a5a3a')), 'eyebrow006', 'green', weight=.6, height=.48,
+             tweaks={'cheek/cheek-volume-incr': .3, 'mouth/mouth-angles-up': .5}, tan=.25),
+    'amos': P(1, 74, 'old_caucasian_male', 'short01', '#c9c4ba', WORK, dict(top=('plaid', '#5a2420', '#1b1412', '#b79a5a'), legs=('tint', '#39435a', .85)), 'eyebrow012', 'grey', 'shoes02', muscle=.45, weight=.44, height=.46,
+              tweaks={'nose/nose-hump-incr': .35, 'cheek/cheek-volume-decr': .35}, beard='#cfcac0', beard_len=1.0, hat='cap', cap='#2e2b28', tan=.3),
+    'cora': P(0, 32, 'young_african_female', 'afro01', '#1a120e', SUIT5, dict(coat=('plain', '#8c2f3c'), top=('knit', '#e4d9c2'), legs=('tint', '#3a3550', .9)), 'eyebrow012', 'brown', 'shoes02', muscle=.48, weight=.46, height=.58,
+              race={'african': 1}, tweaks={'mouth/mouth-angles-up': .5}),
+    'boone': P(1, 58, 'middleage_african_male', 'short01', '#8a8580', SUIT5, dict(coat=('plain', '#22242a'), top=('plain', '#d8d4c8'), legs=('tint', '#23242a', .95)), 'eyebrow009', 'brown', 'shoes02', muscle=.55, weight=.6, height=.62,
+               race={'african': 1}, beard='#8f8a84', beard_len=.5),
+    'junie': P(0, 8, 'young_caucasian_female', 'braid01', '#a8702e', SUIT2, dict(top=('stripe', '#d9b23c', '#f0e6c8'), legs=DENIM), 'eyebrow010', 'bluegreen', 'shoes05', muscle=.42, weight=.44),
+    'clay': P(1, 41, 'middleage_caucasian_male', 'short04', '#2c2019', SUIT5, dict(coat=('plain', '#4d5a34'), top=('plaid', '#a5521c', '#1c1510', '#d8b25a'), legs=('tint', '#4a4030', .9)), 'eyebrow001', 'bluegreen', 'shoes02',
+              muscle=.7, weight=.55, height=.66, tweaks={'chin/chin-prominent-incr': .3, 'head/head-square': .3}, beard='#33251b', beard_len=.7, hat='cap', cap='#b8551a', tan=.5),
     # you and your friends: four faces, the coat dyed by what you wear
     'you0': P(1, 31, 'young_caucasian_male', 'short02', '#3a2718', SUIT5, dict(coat=('armor',), top=('knit', '#55504a'), legs=DENIM), 'eyebrow001', 'brown', 'shoes02', muscle=.6, weight=.48, height=.55, hat='beanie', stubble=.5),
     'you1': P(0, 29, 'young_caucasian_female', 'ponytail01', '#5b3a20', SUIT5, dict(coat=('armor',), top=('knit', '#55504a'), legs=DENIM), 'eyebrow006', 'green', 'shoes02', muscle=.58, weight=.46, height=.6, hat='beanie'),
