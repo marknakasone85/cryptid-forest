@@ -425,7 +425,7 @@ func _hitbox_off() -> void:
 
 func _ready() -> void:
 	collision_layer = GameData.L_CREATURE
-	collision_mask = GameData.L_WORLD | GameData.L_BARRIER | GameData.L_GLASS | GameData.L_DOOR
+	collision_mask = GameData.L_WORLD | GameData.L_BARRIER | GameData.L_GLASS | GameData.L_DOOR | (0 if flying else GameData.L_RAIL)
 	floor_max_angle = deg_to_rad(55.0)
 	floor_snap_length = 0.5
 	var cs := CollisionShape3D.new()
@@ -684,6 +684,8 @@ func _start_flee(from: Vector3, duration: float) -> void:
 			var fp: Vector3 = dp.flee_point(global_position, from)
 			if fp != Vector3.INF:
 				goal = fp
+	elif game.world.gorge and not flying and type != "grafton" and game.world.gorge.blocked(global_position, goal):
+		goal = game.world.gorge.away(global_position, from, 28.0)   # (not over the edge)
 	if type == "deer" or type == "squirrel":
 		_event("bolt")
 
@@ -1452,6 +1454,8 @@ func _move(delta: float) -> void:
 		_duck_t -= delta
 		if _duck_t <= 0.0:
 			_size_cap()
+	if game.world.gorge and _climb_out(delta):
+		return
 	var spd := want_speed * (0.35 if lit else 1.0)
 	if type == "grafton" and global_position.y < Terrain.WATER + 0.3:
 		spd *= 0.6   # it wades slowly too: a kid running through the river keeps ahead
@@ -1462,7 +1466,7 @@ func _move(delta: float) -> void:
 		unstick_t -= delta
 		dest = unstick
 	else:
-		dest = game.world.route_around(global_position, goal) if not (deep_born and game.world.deep) \
+		dest = game.world.route_around(global_position, _past_gorge(delta)) if not (deep_born and game.world.deep) \
 			else game.world.deep.route(global_position, goal, float(cfg["radius"]) >= game.world.deep.BIG_R or float(cfg["height"]) > game.world.deep.BIG_H)
 	var to := dest - global_position
 	to.y = 0.0
@@ -1478,6 +1482,8 @@ func _move(delta: float) -> void:
 	velocity.z = hv.z
 	if flying:
 		var ground := _floor_y()
+		if game.world.gorge and not deep_born and game.world.gorge.inside(global_position.x, global_position.z) and not game.world.gorge.down_in(goal):
+			ground = game.world.gorge.rim(game.world.terrain.to_uv(global_position.x, global_position.z).y, game.world.gorge.side_of(global_position)).y   # (straight across)
 		var want_y := (ground if deep_born else maxf(ground, Terrain.WATER)) + 1.4 + sin(t * 1.7 + cid) * 0.4
 		velocity.y = (want_y - global_position.y) * 3.0
 	elif is_on_floor():
@@ -1526,6 +1532,63 @@ func _move(delta: float) -> void:
 		last_pos = global_position
 
 
+# ---------- Cinder Gap's gorge (gorge.gd)
+var _past := Vector3.INF      # where it's heading next...
+var _past_goal := Vector3.INF # ... to get to this
+var _past_t := 0.0
+var _down_t := 0.0            # how long it's been down in the gorge
+var _climb_to := Vector3.INF  # climbing out: the spot on the rim it's making for
+
+
+## `goal`, or the next step of the way there when the gorge is in between (worked out four times a second).
+func _past_gorge(delta: float) -> Vector3:
+	if game.world.gorge == null or flying or type == "grafton":   # (the creek down there is the Grafton Monster's)
+		return goal
+	_past_t -= delta
+	if _past_t <= 0.0 or _past_goal.distance_squared_to(goal) > 9.0:
+		_past_t = randf_range(0.2, 0.3)
+		_past_goal = goal
+		_past = game.world.gorge.route(global_position, goal)
+		if _past == goal:
+			_past = Vector3.INF
+	return goal if _past == Vector3.INF else _past
+
+
+## Something that did end up down in the gorge (knocked off, or it was there before you) climbs back up the rocks on
+## its own side, hand over hand. True while it's at it.
+func _climb_out(delta: float) -> bool:
+	if deep_born or flying or type == "grafton":
+		return false
+	if _climb_to == Vector3.INF:
+		var g = game.world.gorge
+		if not is_on_floor() or not g.down_in(global_position) or not g._on(global_position).is_empty() or stagger_t > 0.0:
+			_down_t = 0.0
+			return false
+		_down_t += delta
+		if _down_t < 0.7:
+			return false
+		_down_t = 0.0
+		_climb_to = game.saga._rim_near(global_position) if game.saga else g.rim(game.world.terrain.to_uv(global_position.x, global_position.z).y, g.side_of(global_position))
+	var t2: Terrain = game.world.terrain
+	var to := Vector3(_climb_to.x - global_position.x, 0.0, _climb_to.z - global_position.z)
+	if to.length() < 0.3:
+		_climb_to = Vector3.INF
+		velocity = Vector3.ZERO
+		return false
+	if stagger_t > 0.0:
+		return true   # (shot: it clings on)
+	var d := to.normalized()
+	var here := t2.sample(global_position.x, global_position.z)
+	var rise := (t2.sample(global_position.x + d.x * 0.4, global_position.z + d.z * 0.4) - here) / 0.4
+	var step := clampf(float(cfg["run"]) * 0.6, 2.5, 4.5) * delta / sqrt(1.0 + rise * rise)
+	var p := global_position + d * minf(step, to.length())
+	p.y = lerpf(global_position.y, maxf(t2.sample(p.x, p.z), Terrain.WATER - 0.7), 1.0 - exp(-14.0 * delta))
+	global_position = p
+	velocity = Vector3.ZERO
+	_face(delta, d * 2.0)
+	return true
+
+
 var _slope := 0.0          # how the ground lies where it died
 var _slope_cd := 0.0
 
@@ -1560,7 +1623,7 @@ func _floor_y() -> float:
 func _avoid(dir: Vector3) -> Vector3:
 	var space := get_world_3d().direct_space_state
 	var origin := global_position + Vector3(0, 0.5, 0)
-	var mask := GameData.L_WORLD | GameData.L_BARRIER | GameData.L_GLASS
+	var mask := GameData.L_WORLD | GameData.L_BARRIER | GameData.L_GLASS | (0 if flying else GameData.L_RAIL)
 	var look := 1.6 + float(cfg["radius"])
 	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * look, mask)
 	q.exclude = [get_rid()]
@@ -2918,7 +2981,7 @@ func _hb_slip(rmin: float, rmax: float) -> void:
 			if not t.in_bounds(c.x, c.z, 30.0):
 				continue
 			c.y = t.sample(c.x, c.z)
-			if c.y < Terrain.WATER + 0.3 or game.world.in_town(c, 10.0) or game.world.building_at(c + Vector3.UP) != null or _hb_seen_at(c):
+			if c.y < Terrain.WATER + 0.3 or (game.world.gorge and game.world.gorge.inside(c.x, c.z, 3.0)) or game.world.in_town(c, 10.0) or game.world.building_at(c + Vector3.UP) != null or _hb_seen_at(c):
 				continue
 			spot = c
 			break
@@ -3562,7 +3625,7 @@ func _grafton_patrol() -> void:
 	goal = global_position
 	for i in range(10):
 		var v := river_v + randf_range(-GRAFTON_BEAT, GRAFTON_BEAT)
-		var at := ter.from_uv(ter.river_u(v) + randf_range(3.0, 11.0) * (1.0 if randf() < 0.5 else -1.0), v)
+		var at := ter.from_uv(ter.river_u(v) + (randf_range(3.0, 11.0) if not ter.cinder() else randf_range(0.0, 4.0)) * (1.0 if randf() < 0.5 else -1.0), v)
 		if not ter.in_bounds(at.x, at.z, 35.0) or game.world.in_town(at, 25.0):
 			continue
 		var near_crossing := false   # (it keeps clear of the footbridge and Silas's place, as it spawns)

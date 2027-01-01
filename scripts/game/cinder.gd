@@ -279,6 +279,14 @@ func _trestle() -> void:
 	gap_body.collision_layer = 0
 	gap_body.name = "GapBody"
 	gap_node.add_child(gap_body)
+	# its guard rails: you can't walk off the side, but you can shoot down into the gorge between them
+	var rail_body := StaticBody3D.new()
+	rail_body.collision_layer = GameData.L_RAIL
+	root.add_child(rail_body)
+	var gap_rails := StaticBody3D.new()
+	gap_rails.collision_layer = 0
+	gap_rails.name = "GapRails"
+	gap_node.add_child(gap_rails)
 	# the deck: planks across, in 2 m pieces (each its own solid, following the track)
 	var k := trestle_s0
 	while k < trestle_s1:
@@ -300,13 +308,14 @@ func _trestle() -> void:
 		cs.global_transform = Transform3D(basis, c)
 		# side rails: a low guard each side (you can't fall off the edge by walking)
 		for sx: float in [-2.05, 2.05]:
-			var g := Mats.box(parent, Vector3(0.14, 0.9, 2.05), Vector3.ZERO, dark)
-			g.global_transform = Transform3D(basis, c + basis.x * sx + Vector3(0, 0.55, 0))
+			for g: Array in [[Vector3(0.14, 0.12, 2.05), 1.0, 0.0], [Vector3(0.09, 0.1, 2.05), 0.55, 0.0], [Vector3(0.14, 1.0, 0.14), 0.5, 0.95]]:
+				var gm := Mats.box(parent, g[0], Vector3.ZERO, dark)
+				gm.global_transform = Transform3D(basis, c + basis.x * sx + Vector3(0, float(g[1]), 0) + basis.z * float(g[2]))
 			var gcs := CollisionShape3D.new()
 			var gbs := BoxShape3D.new()
 			gbs.size = Vector3(0.14, 1.2, 2.05)
 			gcs.shape = gbs
-			bd.add_child(gcs)
+			(gap_rails if in_gap else rail_body).add_child(gcs)
 			gcs.global_transform = Transform3D(basis, c + basis.x * sx + Vector3(0, 0.7, 0))
 		k += 2.0
 	# the bents: pairs of tall legs with cross braces, every 4 m, down to the gorge floor
@@ -345,7 +354,7 @@ func _trestle() -> void:
 			var leg := Mats.box(gap_block, Vector3(0.12, 1.1, 0.12), Vector3.ZERO, timber)
 			leg.global_transform = Transform3D(bb, bp + bb.x * sx + Vector3(0, 0.55, 0))
 		var bsb := StaticBody3D.new()
-		bsb.collision_layer = GameData.L_WORLD
+		bsb.collision_layer = GameData.L_RAIL   # (only a bar to look at: shots go over and under it)
 		gap_block.add_child(bsb)
 		var bcs := CollisionShape3D.new()
 		var bbs := BoxShape3D.new()
@@ -374,6 +383,7 @@ func fix_trestle() -> void:
 		return
 	gap_node.visible = true
 	(gap_node.get_node("GapBody") as StaticBody3D).collision_layer = GameData.L_WORLD
+	(gap_node.get_node("GapRails") as StaticBody3D).collision_layer = GameData.L_RAIL
 	if gap_block:
 		gap_block.queue_free()
 		gap_block = null
@@ -408,7 +418,10 @@ func fix_rails() -> void:
 ## The yard: a fire barrel (the safe place's fire), three lamps to light, and lanterns on the platform.
 func _yard() -> void:
 	var yard: Vector3 = w.town_center
-	var fp := _flat(yard + (w.track_side(w.park_s) * -4.0))
+	# (past the end of the platform, in the open: it used to stand half in the platform's edge, and so did everyone
+	# round it)
+	var fs := w.park_s - 47.0
+	var fp := _flat(w.track_at(fs) + w.track_side(fs) * 5.5)
 	var barrel := Node3D.new()
 	w.add_child(barrel)
 	barrel.global_position = fp
@@ -417,7 +430,7 @@ func _yard() -> void:
 	w.town_fire.position = Vector3(0, 0.95, 0)
 	Sfx.attach_loop("fire", barrel, -8.0, 18.0)
 	w.locations["town_fire"] = fp
-	w.town_spawn = _flat(fp + w.track_dir(w.park_s) * 5.0) + Vector3(0, 0.3, 0)
+	w.town_spawn = _flat(fp + w.track_side(fs) * 5.0) + Vector3(0, 0.3, 0)
 	# three tall yard lamps the story asks you to light (chapter "Down the Deep Line")
 	var mid_s := w.park_s - 28.0
 	for i in range(3):
@@ -706,13 +719,18 @@ func _footbridge() -> void:
 		cs.position = Vector3(0, (y0 + y1) * 0.5, (z0 + z1) * 0.5)
 		cs.rotation.x = -atan2(y1 - y0, z1 - z0)
 		body.add_child(cs)
+	# (the ropes stop you, not your shots: these used to be solid to both, higher than the rope, and every shot down
+	# into the gorge hit thin air)
+	var sides := StaticBody3D.new()
+	sides.collision_layer = GameData.L_RAIL
+	root.add_child(sides)
 	for sx: float in [-1.0, 1.0]:
 		var ws := CollisionShape3D.new()
 		var wb := BoxShape3D.new()
 		wb.size = Vector3(0.2, 1.6, len)
 		ws.shape = wb
 		ws.position = Vector3(sx, 0.6, 0)
-		body.add_child(ws)
+		sides.add_child(ws)
 	for e: float in [-1.0, 1.0]:
 		for sx: float in [-1.0, 1.0]:
 			Mats.cyl(root, 0.12, 0.14, 1.6, Vector3(sx, 0.5, e * (len * 0.5 + 0.2)), Mats.wood(Color(0.3, 0.22, 0.15)))
@@ -730,13 +748,15 @@ func _bridge_top(z: float) -> float:
 
 
 ## A split-rail fence along both rims of the gorge (a fall in from up there is a long way down), with gaps
-## for the footbridge, the trestle and the path down to the boat landing. Solid, so nobody walks off the edge.
+## for the path down to the boat landing. It runs right up to the sides of the footbridge and the trestle (it used
+## to stop 3 m short of them, and everything that came at you over there walked off the edge). Nobody can walk
+## through it, but shots go between its rails.
 func _gorge_fence() -> void:
 	var root := Node3D.new()
 	root.name = "GorgeFence"
 	w.add_child(root)
 	var body := StaticBody3D.new()
-	body.collision_layer = GameData.L_WORLD
+	body.collision_layer = GameData.L_RAIL
 	root.add_child(body)
 	var posts: Array[Transform3D] = []
 	var rails: Array[Transform3D] = []
@@ -746,8 +766,17 @@ func _gorge_fence() -> void:
 	for side: float in [-1.0, 1.0]:
 		var line := []
 		var v := Terrain.SINK_V
+		var last_off := 0.0
 		while v < 300.0:
-			var q := t.from_uv(t.river_u(v) + side * (Terrain.GORGE_OUT + 1.2), v)
+			var off := Terrain.GORGE_OUT + 1.2
+			var ru := (t.rail_u(v) - t.river_u(v)) * side
+			if ru > Terrain.GORGE_OUT + 2.0 and ru < off + 2.1:
+				off = ru - 2.1   # where the railway runs right along the rim, it goes between the track and the edge
+			var q := t.from_uv(t.river_u(v) + side * off, v)
+			if not line.is_empty() and absf(off - last_off) > 1.0:   # (from there on, the trestle's own rails)
+				pts.append(line)
+				line = []
+			last_off = off
 			line.append(q)
 			v += 3.0
 		pts.append(line)
@@ -760,15 +789,11 @@ func _gorge_fence() -> void:
 	pts.append(end_line)
 	var bot: Vector3 = w.locations["gorge_path_top"]
 	for line in pts:
-		for i in range(line.size() - 1):
-			var a3: Vector3 = line[i]
-			var b3: Vector3 = line[i + 1]
+		for seg: Array in _up_to_bridges(line, fv):
+			var a3: Vector3 = seg[0]
+			var b3: Vector3 = seg[1]
 			var mid := (a3 + b3) * 0.5
 			var muv := t.to_uv(mid.x, mid.z)
-			if absf(muv.y - fv) < 4.0:
-				continue   # the footbridge
-			if t.rail_dist(mid.x, mid.z) < Terrain.RAIL_HALF + 3.0:
-				continue   # the trestle
 			if muv.y < Terrain.SINK_V + 1.0 and absf(muv.x - t.river_u(Terrain.SINK_V)) < 4.0:
 				continue   # the path down to the landing
 			if not t.in_bounds(mid.x, mid.z, 30.0):
@@ -788,12 +813,48 @@ func _gorge_fence() -> void:
 			bs.size = Vector3(0.3, 1.6, len + 0.2)
 			cs.shape = bs
 			body.add_child(cs)
-			var flat := dir
-			flat.y = 0.0
-			cs.global_transform = Transform3D(Basis.looking_at(flat.normalized(), Vector3.UP), (a3 + b3) * 0.5 + Vector3(0, 0.8, 0))
+			cs.global_transform = Transform3D(basis, (a3 + b3) * 0.5 + Vector3(0, 0.8, 0))   # (sloping with the ground)
 	var wood := Mats.wood(Color(0.34, 0.25, 0.17))
 	P._multi(root, P._box_mesh(Vector3(0.13, 1.1, 0.13)), wood, posts, PackedColorArray(), false)
 	P._multi(root, P._box_mesh(Vector3(0.07, 0.09, 1.0)), wood, rails, PackedColorArray(), false)
+
+
+## How far `p` is from the middle of the track (Terrain.rail_dist measures straight across the valley, which is further
+## where the line crosses it at a slant).
+func _track_gap(p: Vector3) -> float:
+	var s: float = w._s_at_v(t.to_uv(p.x, p.z).y)
+	var best := INF
+	for k in range(-16, 17):
+		var q: Vector3 = w.track_at(s + k * 0.5)
+		best = minf(best, Vector2(q.x - p.x, q.z - p.z).length())
+	return best
+
+
+## The pieces of fence along `line`, cut off where the footbridge and the trestle stand in the way.
+func _up_to_bridges(line: Array, fv: float) -> Array:
+	var open := func(p: Vector3) -> bool:
+		return absf(t.to_uv(p.x, p.z).y - fv) < 1.05 or (t.rail_dist(p.x, p.z) < 8.0 and _track_gap(p) < 2.0)
+	var out := []
+	for i in range(line.size() - 1):
+		var a: Vector3 = line[i]
+		var b: Vector3 = line[i + 1]
+		var mid := (a + b) * 0.5
+		if absf(t.to_uv(mid.x, mid.z).y - fv) > 6.0 and t.rail_dist(mid.x, mid.z) > 7.0:
+			out.append([a, b])
+			continue
+		var from := Vector3.INF   # where this piece of it starts
+		var n := 30
+		for k in range(n + 1):
+			var p := a.lerp(b, float(k) / n)
+			if not open.call(p):
+				if from == Vector3.INF:
+					from = p
+				if k == n and from.distance_to(p) > 0.05:
+					out.append([from, p])
+			elif from != Vector3.INF:
+				out.append([from, p])
+				from = Vector3.INF
+	return out
 
 
 ## Pale limestone: boulders and broken ledges along the gorge's rims and round the sinkholes, the bones of the
@@ -804,6 +865,7 @@ func _limestone() -> void:
 	w.add_child(root)
 	var body := StaticBody3D.new()
 	body.collision_layer = GameData.L_WORLD
+	body.set_meta("surf", "stone")
 	root.add_child(body)
 	var stone := P._stone(Color(0.78, 0.76, 0.7))
 	var spots := []
@@ -935,10 +997,11 @@ func _npcs() -> void:
 		w._npc_place("st_" + st_ids[i], p, p - side)
 	# by the fire barrel (later chapters: Wade by Earl, the kids' friends round the fire)
 	var fire: Vector3 = w.locations["town_fire"]
+	# (on the side away from the station platform: round the whole fire, Danny stood in it up to his waist)
 	var ring := ["wade", "danny", "opal"]
+	var clear := side * (1.0 if (fire - plat).dot(side) > 0.0 else -1.0)
 	for i in range(ring.size()):
-		var a := TAU * float(i) / ring.size() + 0.4
-		var p := fire + Vector3(cos(a) * 3.2, 0, sin(a) * 3.2)
+		var p := fire + clear.rotated(Vector3.UP, (float(i) - 1.0) * 1.05) * 2.6
 		p.y = t.sample(p.x, p.z) + 0.02
 		w._npc_place("fire_" + ring[i], p, fire)
 	w._npc_place("hank_lost", w.locations["hank_lost"], w.locations["hank_lost"] + Vector3(1, 0, 0))
@@ -980,6 +1043,7 @@ func build_deep(world) -> void:
 	w.locations["cave_exit_mine"] = ents["mine"][0]
 	var wade_at: Vector3 = d.points["wade"]
 	w._npc_place("cave_wade", wade_at + Vector3(0.8, 0.0, -0.8), d.points["bread_table"])
+	w._npc_place("lead_wade", wade_at + Vector3(0.8, 0.0, -0.8), d.points["bread_table"])   # (ready to be led out: escort.gd)
 	var dn: Vector3 = w.locations.get("cave_danny", CAVE_ORIGIN + Vector3(90.0, -18.0, 136.0))
 	w._npc_place("cave_danny", dn, dn + Vector3(-4.0, 0.0, 0.0))
 

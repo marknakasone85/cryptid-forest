@@ -19,7 +19,7 @@ const HITS := [1.72, 2.18, 2.66, 2.98]   # each wrench and bite
 const CHEST := 1.35      # how high a standing person's chest is
 const SKIP_AFTER := 1.0
 const KINDS := preload("res://scripts/game/death_kinds.gd")   # the witch, the dwarf and the Grey have their own ways
-const BODY_MASK := GameData.L_WORLD | GameData.L_DOOR
+const BODY_MASK := GameData.L_WORLD | GameData.L_DOOR | GameData.L_RAIL
 
 ## Blood on the lens: drops that splash, run down and join up, thick and dark in the middle.
 const LENS := """

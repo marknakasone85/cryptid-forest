@@ -160,9 +160,10 @@ func setup(id: int, g: Game) -> void:
 
 func _ready() -> void:
 	add_to_group("players")
+	GUN_FX.warm()
 	rng.randomize()
 	collision_layer = GameData.L_PLAYER
-	collision_mask = GameData.L_WORLD | GameData.L_GLASS | GameData.L_DOOR
+	collision_mask = GameData.L_WORLD | GameData.L_GLASS | GameData.L_DOOR | GameData.L_RAIL
 	floor_max_angle = deg_to_rad(50.0)
 	floor_snap_length = 0.6
 	var cs := CollisionShape3D.new()
@@ -1028,8 +1029,11 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 					# puts them on the same part of its own copy
 					var inv := c.global_transform.affine_inverse()
 					(rays[c.cid] as Array).append([inv * origin, inv.basis * dir])
-			elif i < 3:
-				GUN_FX.impact(game, end, hit["normal"])
+			else:
+				if i < 3:
+					GUN_FX.impact(game, end, hit["normal"])
+				if kind == "gun":
+					GUN_FX.hole(hit["collider"], end, hit["normal"], weapon_id)
 		ends.append(end)
 	if bool(w.get("bolt", false)) and not ends.is_empty():
 		_bolt_lands(origin, ends[0])   # (Cryptid Forest 2's glow bolts stick and glow; before the hit, while it still stands)
@@ -1058,7 +1062,7 @@ func _shoot(w: Dictionary, power: float = 1.0) -> void:
 	for i in range(mini(ends.size(), 3)):
 		Mats.tracer(game, muzzle, ends[i])
 	game.make_noise(global_position, float(w["noise"]))
-	_shot_fx.rpc(muzzle, ends.slice(0, 3), weapon_id)
+	_shot_fx.rpc(muzzle, ends, weapon_id)
 
 
 ## Easy mode aim help: if the aim is within `deg` degrees of a creature it can see (a wider cone up
@@ -1309,7 +1313,19 @@ func _set_target(t: Dictionary, text: String) -> void:
 	interact_text = text
 
 
+## What E would do here. Someone walking along with you (escort.gd) comes last: they're always at your heels, and must
+## never be what E picks over a door, a find or an animal to skin.
 func _scan() -> void:
+	_heel = ""
+	_scan_all()
+	if target.is_empty() and interact_text == "" and _heel != "":
+		_set_target({"key": "npc" + _heel, "kind": "npc", "id": _heel}, "E  Talk to %s" % Story.NPCS[_heel]["name"])
+
+
+var _heel := ""
+
+
+func _scan_all() -> void:
 	target = {}
 	interact_text = ""
 	if downed or not game.started:
@@ -1330,6 +1346,10 @@ func _scan() -> void:
 		var d := n.global_position.distance_to(pos)
 		if n.visible and d < 2.8:
 			var to := (n.global_position + Vector3.UP * 1.4 - eye_pos()).normalized()
+			if n.escort:
+				if look.dot(to) > 0.75:
+					_heel = str(nid)
+				continue
 			var score := d + (1.0 - look.dot(to)) * 4.0
 			if score < best_score:
 				best_score = score
@@ -1872,8 +1892,13 @@ func _shot_fx(muzzle: Vector3, ends: Array, wid: String) -> void:
 		Sfx.play_at("gun_" + wid, muzzle, 2.0, rng.randf_range(0.96, 1.04), 300.0)
 		var aim: Vector3 = ((ends[0] as Vector3) - muzzle) if not ends.is_empty() else -global_basis.z
 		GUN_FX.shot(game, wid, muzzle, aim.normalized() if aim.length() > 0.05 else -global_basis.z)
-	for e in ends:
-		Mats.tracer(game, muzzle, e)
+	for i in range(mini(ends.size(), 12)):   # (a shotgun has nine pellets)
+		if not ends[i] is Vector3:
+			continue
+		if i < 3:
+			Mats.tracer(game, muzzle, ends[i])
+		if wid != "bow" and wid != "crossbow":
+			GUN_FX.friend_hit(game, muzzle, ends[i], wid, i < 3)
 
 
 @rpc("authority", "call_remote", "unreliable")

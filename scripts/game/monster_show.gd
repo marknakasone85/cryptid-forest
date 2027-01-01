@@ -472,7 +472,7 @@ func _roomy(q: Vector3) -> bool:
 	ball.radius = 2.3
 	var s := PhysicsShapeQueryParameters3D.new()
 	s.shape = ball
-	s.collision_mask = GameData.L_WORLD | GameData.L_DOOR
+	s.collision_mask = GameData.L_WORLD | GameData.L_DOOR | GameData.L_RAIL
 	s.transform = Transform3D(Basis.IDENTITY, q + Vector3.UP * 3.4)
 	return game.get_world_3d().direct_space_state.intersect_shape(s, 1).is_empty()
 

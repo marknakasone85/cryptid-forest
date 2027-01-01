@@ -2982,7 +2982,7 @@ func _range_lane() -> bool:
 					cap.radius = 1.0
 					cap.height = 3.4
 					room.shape = cap
-					room.collision_mask = GameData.L_WORLD | GameData.L_DOOR
+					room.collision_mask = GameData.L_WORLD | GameData.L_DOOR | GameData.L_RAIL
 					room.transform = Transform3D(Basis(), t + Vector3.UP * 2.2)
 					if not space.intersect_ray(qh).is_empty() or not space.intersect_shape(room, 1).is_empty():
 						ok = false
@@ -2993,7 +2993,7 @@ func _range_lane() -> bool:
 					var ball := SphereShape3D.new()
 					ball.radius = 0.65
 					sweep.shape = ball
-					sweep.collision_mask = GameData.L_WORLD | GameData.L_DOOR
+					sweep.collision_mask = GameData.L_WORLD | GameData.L_DOOR | GameData.L_RAIL
 					sweep.exclude = [me.get_rid()]
 					sweep.transform = Transform3D(Basis(), base + Vector3.UP * 1.9)
 					sweep.motion = (t + Vector3.UP * 1.9) - (base + Vector3.UP * 1.9)
@@ -5147,6 +5147,8 @@ func _run() -> void:
 			_check(bumps.is_empty(), "running and jumping into the parked train never traps you (%d traps)" % bumps.size())
 	elif Settings.has_arg("pt-gorge"):   # --pt-gorge --part2 (Cinder Gap): fall into the gorge all along it, and get out
 		await _gorge_check()
+	elif Settings.has_arg("pt-rim"):   # --pt-rim: shots off the bridges, monsters and the gorge, bullet holes, people who walk with you (scripts/dev/pt_rim.gd)
+		await load("res://scripts/dev/pt_rim.gd").new().run(self)
 	elif Settings.has_arg("pt-map"):   # --pt-map: level buildings, no traps, everything reachable, over the whole valley (scripts/dev/pt_map.gd)
 		await load("res://scripts/dev/pt_map.gd").new().run(self)
 	elif Settings.has_arg("pt-sound"):   # --pt-sound: a voice for every line, a noise for every creature (scripts/dev/pt_sound.gd)

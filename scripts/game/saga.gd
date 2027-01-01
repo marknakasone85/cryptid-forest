@@ -493,7 +493,7 @@ func _rim_near(p: Vector3) -> Vector3:
 	cap.height = 1.7
 	var qp := PhysicsShapeQueryParameters3D.new()
 	qp.shape = cap
-	qp.collision_mask = GameData.L_WORLD | GameData.L_DOOR
+	qp.collision_mask = GameData.L_WORLD | GameData.L_DOOR | GameData.L_RAIL
 	var first := Vector3.INF
 	for back: float in [3.5, 5.5, 8.0]:
 		for along: float in [0.0, 2.5, -2.5, 5.0, -5.0, 8.0, -8.0]:

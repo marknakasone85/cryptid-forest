@@ -1304,6 +1304,20 @@ with the headlamp, chalk, Pip, cold iron and the Beast of Bladenboro.
   with the knife in your hand; the same 1.5 s as before, on every computer that has Blood on. Stop half-way and it
   stays half done. What's left lies there 8 s. With Blood off it's as it always was. The Sheepsquatch's haze is soft now
   (its puffs were hard dark balls), and blood on the ground is no longer painted onto smoke.
+- **The gorge, bullet holes and people who walk with you** (v0.18.1; the user, 2027-01-01, playing Part 2: "you can't shoot off the
+  bridge", "monsters seem to just drop down into the gorge", "no bullet holes outside of the animals and monsters",
+  "Danny Pruitt sinks into the platform, no one really follows you"). *Rails* are on their own layer now
+  (`GameData.L_RAIL`): they stop people, animals and monsters, while shots, throws and looks go through; the trestle's solid
+  side boards became open rails. *The rim fence* runs right up to both bridges, and between the railway and the edge where
+  the track runs along it (each was a gap 6 m or more wide). *Monsters know the gorge* (scripts/game/gorge.gd,
+  `Creature._past_gorge`): they come over the footbridge, the mended trestle or round the south end, wait on the rim
+  above someone who's down in it, never spawn in it, and climb out if they land there. Only the Grafton Monster lives down
+  there, in the creek. *Bullet holes* (gun_fx.gd) in wood, dirt, stone and metal, on every computer, 70 at most. *The
+  station's fire* moved into the open past the platform's end: it stood half in the platform, and so did everyone round
+  it. *Walking with you* (scripts/game/escort.gd): Danny, Wade, Hank, the hikers, Jo and the Hatchers walk in your own
+  footsteps, run when you run, come through doors after you, and go the last bit home by themselves; if you go somewhere
+  else for 2.5 minutes they make their own way while you're not looking. Each computer moves its own copy. E picks them
+  last. Checked by `--pt-rim`.
 - **The whole map, checked** (scripts/dev/pt_map.gd, v0.16.3; the user, 2026-12-25: "no places people get stuck ...
   buildings that are like not at the right level of the floor"). `--playthrough --pt-map --seed=N` (Cinder Gap: add
   `--part2 --chapter=16`; Godot's `--fixed-fps 60` before `--` makes it quicker): every building's floor against the

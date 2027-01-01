@@ -4,7 +4,7 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.18.0"   # both computers need the same version to play together
+const GAME_VERSION := "0.18.1"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
 const WHATS_NEW := "New name: Survive Cryptid Forest! It's the same game, and your character and story are still here."
 const WHATS_NEW_2 := "New name: Survive Cryptid Forest! It's the same game, and your character and story are still here."
@@ -16,6 +16,7 @@ const L_BARRIER := 4   # invisible walls only creatures bump into (doorways, tow
 const L_CREATURE := 8
 const L_GLASS := 16
 const L_DOOR := 32
+const L_RAIL := 64   # rope rails, rail fences: you can't walk through them, but shots, throws and looks go through
 
 const PLAYER_COLORS := [
 	Color(0.91, 0.77, 0.28), Color(0.37, 0.72, 0.9), Color(0.9, 0.4, 0.37), Color(0.48, 0.88, 0.48),

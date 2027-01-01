@@ -297,7 +297,7 @@ func _move(delta: float) -> void:
 		var col := get_slide_collision(i)
 		var hit := col.get_collider()
 		if _sq_t > 0.3 and col.get_normal().dot(-_sq_dir) > 0.55 and hit is CollisionObject3D \
-				and (hit as CollisionObject3D).collision_layer & GameData.L_WORLD != 0:
+				and (hit as CollisionObject3D).collision_layer & (GameData.L_WORLD | GameData.L_RAIL) != 0:
 			_ram()
 			return
 	_sq_check_t += delta

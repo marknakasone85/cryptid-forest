@@ -163,6 +163,120 @@ static func impact(scene: Node3D, at: Vector3, normal: Vector3) -> void:
 	Mats.spark(scene, at, Color(1.0, 0.8, 0.5), 3)
 
 
+# ------------------------------------------------------------ bullet holes
+const MAX_HOLES := 70        # the oldest goes when there are more
+const HOLE := {"shotgun": 0.085, "revolver": 0.135, "derringer": 0.12, "lever": 0.15, "rifle": 0.165}   # bigger than real ones: you can see them from where you stood
+static var _holes: Array = []
+
+
+## The hole a shot leaves in a tree, a wall, a door, rock or the ground. It stays on what it hit (`on`): a door swings
+## open with its holes in it.
+static func hole(on: Object, at: Vector3, normal: Vector3, wid: String) -> void:
+	if not on is Node3D or not HOLE.has(wid):
+		return
+	var kind := "wood"
+	var n: Node = on
+	for k in range(4):
+		if n == null:
+			break
+		if n.has_meta("surf"):
+			kind = str(n.get_meta("surf"))
+			break
+		n = n.get_parent()
+	var tex := hole_textures(kind)
+	var d := Decal.new()
+	d.texture_albedo = tex[0]
+	d.texture_normal = tex[1]
+	var s := float(HOLE[wid]) * randf_range(0.85, 1.15) * (2.3 if kind == "dirt" else 1.0)
+	d.size = Vector3(s, 0.4, s)
+	d.normal_fade = 0.35      # (not on the far side of a thin wall)
+	d.upper_fade = 0.02
+	d.lower_fade = 0.02
+	d.cull_mask = 1           # (never on people, animals or smoke)
+	d.distance_fade_enabled = true
+	d.distance_fade_begin = 38.0
+	d.distance_fade_length = 8.0
+	(on as Node3D).add_child(d)
+	var up := normal.normalized()
+	var ref := Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT
+	var side := ref.cross(up).normalized()
+	var b := Basis(side, up, side.cross(up))      # (upright: wood splits along its grain)
+	if kind != "wood":
+		b = b.rotated(up, randf() * TAU)
+	d.global_transform = Transform3D(b, at)
+	_holes = _holes.filter(func(x: Variant) -> bool: return is_instance_valid(x))
+	_holes.append(d)
+	while _holes.size() > MAX_HOLES:
+		(_holes.pop_front() as Node).queue_free()
+
+
+## Drawn before the first shot, so that one doesn't stutter.
+static func warm() -> void:
+	for k: String in ["wood", "dirt", "stone", "metal"]:
+		hole_textures(k)
+
+
+## What a hole in `kind` (wood, dirt, stone, metal) looks like: [colour, normal map], drawn once.
+static func hole_textures(kind: String) -> Array:
+	var key := "hole_" + kind
+	if _cache.has(key):
+		return _cache[key]
+	var px := 64
+	var rn := RandomNumberGenerator.new()
+	rn.seed = hash(key)
+	var wob := PackedFloat32Array()      # how ragged the edge is, all the way round
+	var ph := [rn.randf() * TAU, rn.randf() * TAU, rn.randf() * TAU, rn.randf() * TAU]
+	for i in range(96):
+		var a := TAU * i / 96.0
+		wob.append(0.5 * sin(a * 2.0 + ph[0]) + 0.35 * sin(a * 5.0 + ph[1]) + 0.3 * sin(a * 11.0 + ph[2]) + 0.25 * sin(a * 19.0 + ph[3]) + rn.randf_range(-0.25, 0.25))
+	# [the hole's radius, the torn rim's, how ragged, colour of the rim, of the deep]
+	var look: Array = {
+		"wood": [0.4, 0.66, 0.2, Color(0.46, 0.37, 0.26), Color(0.012, 0.009, 0.007)],
+		"dirt": [0.34, 0.8, 0.22, Color(0.2, 0.15, 0.1), Color(0.035, 0.026, 0.018)],
+		"stone": [0.22, 0.72, 0.26, Color(0.62, 0.6, 0.56), Color(0.07, 0.065, 0.06)],
+		"metal": [0.34, 0.56, 0.05, Color(0.66, 0.64, 0.6), Color(0.01, 0.01, 0.01)]}.get(kind, [0.4, 0.66, 0.2, Color(0.46, 0.37, 0.26), Color(0.012, 0.009, 0.007)])
+	var img := Image.create(px, px, false, Image.FORMAT_RGBA8)
+	var high := Image.create(px, px, false, Image.FORMAT_RGBA8)
+	for y in range(px):
+		for x in range(px):
+			var p := Vector2(x + 0.5, y + 0.5) / px * 2.0 - Vector2.ONE
+			var a := fposmod(atan2(p.y, p.x) / TAU, 1.0) * 96.0
+			var i := int(a) % 96
+			var rag := lerpf(wob[i], wob[(i + 1) % 96], a - floorf(a)) * float(look[2])
+			var r := p.length()
+			if kind == "wood":      # split up and down the grain
+				r = Vector2(p.x * 1.18, p.y * 0.86).length()
+			var inner := float(look[0]) * (1.0 + rag * 0.6)
+			var outer := float(look[1]) * (1.0 + rag)
+			var deep := 1.0 - smoothstep(inner * 0.72, inner, r)
+			var rim := 1.0 - smoothstep(outer * 0.72, outer, r)
+			var shade := 0.78 + 0.22 * wob[(i * 7 + int(r * 40.0)) % 96]
+			var c: Color = (look[3] as Color) * shade
+			c = c.lerp(look[4], deep)
+			c.a = maxf(deep, rim * (0.8 if kind != "dirt" else 0.7))
+			img.set_pixel(x, y, c)
+			var h := 0.5 - 0.45 * deep + 0.22 * rim * (1.0 - deep) * smoothstep(outer, inner, r)
+			high.set_pixel(x, y, Color(h, h, h))
+	img.generate_mipmaps()
+	high.bump_map_to_normal_map(5.0)
+	high.generate_mipmaps()
+	_cache[key] = [ImageTexture.create_from_image(img), ImageTexture.create_from_image(high)]
+	return _cache[key]
+
+
+## A friend's shot: their computer sends where it ended, this one finds what's there (a creature's wounds come with
+## the hit itself).
+static func friend_hit(scene: Node3D, from: Vector3, end: Vector3, wid: String, dust: bool) -> void:
+	var dir := (end - from).normalized()
+	var hit := scene.get_world_3d().direct_space_state.intersect_ray(
+		PhysicsRayQueryParameters3D.create(end - dir * minf(1.0, from.distance_to(end) * 0.5), end + dir * 0.25, GameData.L_WORLD | GameData.L_DOOR))
+	if hit.is_empty() or (hit["position"] as Vector3).distance_to(end) > 0.3:
+		return
+	if dust:
+		impact(scene, hit["position"], hit["normal"])
+	hole(hit["collider"], hit["position"], hit["normal"], wid)
+
+
 ## An empty case (or six) thrown out of the gun `id` at `at`; `right` and `up` are the way it flies.
 static func eject(scene: Node3D, id: String, at: Vector3, right: Vector3, up: Vector3, carry: Vector3, n: int = 1) -> void:
 	for i in range(n):

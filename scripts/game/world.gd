@@ -57,8 +57,11 @@ var _pad_list: Array = []        # [Vector3, radius] keep-clear areas
 ## Which valley this is: "hollow" (Hollow Creek) or "cinder" (Cinder Gap, Cryptid Forest 2 from its third chapter).
 ## It comes from the chapter (Story.map_of), never stored on its own, so every computer builds the same one.
 var map := "hollow"
+const ESCORT := preload("res://scripts/game/escort.gd")   # people you found walk along with you
+const GORGE := preload("res://scripts/game/gorge.gd")
 const CINDER := preload("res://scripts/game/cinder.gd")   # Cinder Gap's places (preloaded: exports miss class names)
 var cinder                       # its builder, while that's the map
+var gorge                        # the gorge, as the monsters know it (scripts/game/gorge.gd)
 var side_sign := 1.0             # which side of the track the station is on (Cinder Gap's track runs the other way)
 
 
@@ -113,6 +116,8 @@ func _build_cinder() -> void:
 	_grass()
 	_environment()
 	cinder.build(self)
+	gorge = GORGE.new()
+	gorge.setup(self)
 	_forest()
 	_scatter_spots()
 	_stumps()
@@ -773,6 +778,7 @@ func _ground() -> void:
 	var body := StaticBody3D.new()
 	body.collision_layer = GameData.L_WORLD
 	body.collision_mask = 0
+	body.set_meta("surf", "dirt")
 	add_child(body)
 	var cs := CollisionShape3D.new()
 	cs.shape = mesh.create_trimesh_shape()
@@ -1401,16 +1407,29 @@ func place_npc(id: String, place: String) -> void:
 	var n: Npc = npcs.get(id)
 	if n == null:
 		return
+	var was := str(n.get_meta("place", "-"))
+	if n.escort and not n.escort.done and place != was:
+		if place != "" and ESCORT.leads(id, str(ESCORT.WHO[id][0][0]), place):
+			n.escort.key = place      # (on their way with you already: only where to has changed)
+			n.set_meta("place", place)
+			return
+		n.escort = null
 	if place == "":
 		n.visible = false
 		n.process_mode = Node.PROCESS_MODE_DISABLED
 		n.set_meta("place", "")
 		return
-	n.visible = true
 	n.process_mode = Node.PROCESS_MODE_INHERIT
-	if str(n.get_meta("place", "-")) == place:
+	if was == place:
 		return
+	n.visible = true
 	n.set_meta("place", place)
+	if ESCORT.leads(id, was, place) or (place == "lead_wade" and was != "fire_wade"):
+		if was == "-" or was == "":   # (a loaded game: they wait where you left them)
+			n.move_to(npc_places[place][0], float(npc_places[place][1]))
+		n.escort = ESCORT.new()
+		n.escort.setup(n, self, place)
+		return
 	if place == "seat" and not train_seats.is_empty():
 		var i := 0
 		for other in npcs:
@@ -1455,7 +1474,7 @@ func _story_npcs() -> void:
 	var plat := track_at(mid_s) + side * 4.4
 	var top := track_at(mid_s).y - Terrain.RAIL_TOP + 0.92
 	for i in range(st_ids.size()):
-		var p := plat + along * (float(i) * 2.3 - 11.5) + side * (0.7 if i % 2 == 0 else -0.4)
+		var p := plat + along * (float(i) * 2.3 - 11.5) + side * (0.7 if i % 2 == 0 and i != 2 else -0.4)   # (Hank would stand in the bench)
 		p.y = top
 		_npc_place("st_" + st_ids[i], p, p - side)
 	# the hikers by the mine door once the knockers let them out
@@ -1464,7 +1483,7 @@ func _story_npcs() -> void:
 	var lat := Vector3.UP.cross(out).normalized()
 	var k := 0
 	for hid: String in ["maya", "ben", "leo"]:
-		var p := m + out * 3.5 + lat * (float(k) - 1.0) * 1.6
+		var p := m + out * 5.6 + lat * (float(k) - 1.0) * 1.6
 		p.y = terrain.sample(p.x, p.z) + 0.02
 		_npc_place("mine_" + hid, p, p + out)
 		k += 1
@@ -2151,7 +2170,7 @@ func random_point(around: Vector3, rmin: float, rmax: float, avoid_town: bool = 
 		if not terrain.in_bounds(x, z, 30.0):
 			continue
 		var p := Vector3(x, terrain.sample(x, z), z)
-		if p.y < Terrain.WATER + 0.3:
+		if p.y < Terrain.WATER + 0.3 or (gorge and gorge.inside(x, z, 3.0)):
 			continue
 		if avoid_town and in_town(p, 12.0):
 			continue

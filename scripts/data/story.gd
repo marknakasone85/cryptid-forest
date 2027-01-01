@@ -62,7 +62,7 @@ const NPC_PLACES := {
 	"dell": [["flag:aboard", "seat"], ["ch>=9", "st_dell"], ["ch>=8", "town_dell"], ["ch=7", "dell_farm"], ["", ""]],
 	"nell": [["p2&ch>=14", ""], ["flag:witch_skin&!flag:witch_free", ""]],
 	"opal": [["!p2", ""], ["ch>=15&flag:aboard", "seat"], ["ch>=15", "lodge"], ["", ""]],
-	"wade": [["!p2", ""], ["ch>=21&flag:aboard", "seat"], ["ch>=21", "fire_wade"], ["ch=20&done:bs_earl", "fire_wade"], ["ch=20&flag:wade_up", "fire_wade"], ["ch=20", "cave_wade"], ["", ""]],
+	"wade": [["!p2", ""], ["ch>=21&flag:aboard", "seat"], ["ch>=21", "fire_wade"], ["ch=20&done:bs_earl", "fire_wade"], ["ch=20&flag:wade_up", "fire_wade"], ["ch=20&flag:lights_beaten", "lead_wade"], ["ch=20", "cave_wade"], ["", ""]],
 	"danny": [["!p2", ""], ["flag:danny_found&flag:aboard", "seat"], ["flag:danny_found", "fire_danny"], ["ch>=18", "cave_danny"], ["", ""]],
 }
 

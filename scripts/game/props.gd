@@ -868,6 +868,7 @@ static func locomotive(parent: Node3D) -> Dictionary:
 
 	# colliders
 	var sb := _body(parent)
+	sb.set_meta("surf", "metal")
 	_shape(sb, Vector3(2.6, 1.45, 6.3), Vector3(0, 0.82, -0.7))
 	_shape(sb, Vector3(1.6, 1.6, 6.25), Vector3(0, 2.25, -0.68))
 	_shape(sb, Vector3(0.62, 1.4, 0.62), Vector3(0, 3.7, -2.95))
@@ -985,6 +986,7 @@ static func tender(parent: Node3D) -> Dictionary:
 	heap.visible = false
 
 	var sb := _body(parent)
+	sb.set_meta("surf", "metal")
 	_shape(sb, Vector3(2.6, 2.55, 2.3), Vector3(0, 1.375, 1.4))
 	for s: float in [-1.0, 1.0]:
 		_shape(sb, Vector3(0.45, 2.55, 2.8), Vector3(s * 1.075, 1.375, -1.15))

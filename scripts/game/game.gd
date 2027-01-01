@@ -2342,11 +2342,11 @@ func grafton_spot(near: Vector3) -> Vector3:
 	var v0 := ter.to_uv(near.x, near.z).y
 	for i in range(40):
 		var v := v0 + randf_range(50.0, 120.0) * (1.0 if randf() < 0.5 else -1.0)
-		var at := ter.from_uv(ter.river_u(v) + randf_range(8.0, 12.0) * (1.0 if randf() < 0.5 else -1.0), v)
+		var at := ter.from_uv(ter.river_u(v) + (randf_range(8.0, 12.0) if not ter.cinder() else randf_range(0.0, 4.0)) * (1.0 if randf() < 0.5 else -1.0), v)
 		if not ter.in_bounds(at.x, at.z, 40.0):
 			continue
 		at.y = ter.sample(at.x, at.z)
-		if at.y < Terrain.WATER + 0.3 or world.in_town(at, 40.0) or world.building_at(at + Vector3.UP) != null:
+		if (at.y < Terrain.WATER + 0.3 and not ter.cinder()) or world.in_town(at, 40.0) or world.building_at(at + Vector3.UP) != null:
 			continue
 		var clear := true
 		for loc in ["bridge", "silas"]:
@@ -2365,6 +2365,8 @@ func spawn_creature(kind: String, pos: Vector3) -> Creature:
 	var cid := next_cid
 	next_cid += 1
 	var hp_mult := 1.0 if GameData.is_animal(kind) else hp_scale
+	if world.gorge and not World.is_deep(pos) and kind not in ["grafton", "fairy", "mothman", "snallygaster"] and world.gorge.inside(pos.x, pos.z, 1.0):
+		pos = world.gorge.rim(world.terrain.to_uv(pos.x, pos.z).y, world.gorge.side_of(pos), 4.0)   # (never in the gorge)
 	pos.y = world.ground_y(pos) + (1.5 if kind == "fairy" else 0.3)
 	_spawn_c.rpc(cid, kind, pos, hp_mult)
 	return creatures.get(cid)

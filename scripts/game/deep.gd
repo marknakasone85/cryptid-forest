@@ -913,6 +913,7 @@ func _build_shell() -> void:
 	var batch := PROPS.Batch.new()
 	var sb := PROPS._body(self)
 	sb.name = "DeepSolid"
+	sb.set_meta("surf", "stone")
 	for i in range(_box.size()):
 		var b: AABB = _box[i]
 		var k := _kind[i]
@@ -1448,6 +1449,7 @@ func _ex(i: int) -> Dictionary:
 func _build_cave() -> void:
 	_cave_sb = PROPS._body(self)
 	_cave_sb.name = "CaveSolid"
+	_cave_sb.set_meta("surf", "stone")
 	for i in range(_box.size()):
 		_cave_piece(i)
 	_cave_edges()
@@ -1774,6 +1776,7 @@ func _cave_plugs() -> void:
 			if _kind[shut_i] == "bridge":
 				# no planks yet: a rope across the end of the bridge, and a warning (an invisible wall behind it)
 				var sz := Vector3(0.1, hi - lo, w) if along_z else Vector3(w, hi - lo, 0.1)
+				body.collision_layer = GameData.L_RAIL   # (you can shoot across)
 				PROPS._shape(body, sz, Vector3(mid.x, (lo + hi) * 0.5, mid.z))
 				var pb := PROPS.Batch.new()
 				var half := Vector3(0, 0, w * 0.5) if along_z else Vector3(w * 0.5, 0, 0)

@@ -116,7 +116,7 @@ func _pockets() -> void:
 	cap.radius = 0.33
 	cap.height = 1.76
 	shape.shape = cap
-	shape.collision_mask = GameData.L_WORLD | GameData.L_GLASS   # (doors open)
+	shape.collision_mask = GameData.L_WORLD | GameData.L_GLASS | GameData.L_RAIL   # (doors open)
 	var ex: Array[RID] = [me.get_rid()]
 	shape.exclude = ex
 	var ray := PhysicsRayQueryParameters3D.new()

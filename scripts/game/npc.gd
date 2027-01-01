@@ -49,6 +49,10 @@ var life: Node3D                  # their eyes, lids and mouth (folk_rig.gd)
 var _near: Node3D                 # who they're looking at
 var bandage_region := ""          # Granny Nell: where she's wearing a bandage ("" = none)
 var bandage_nodes: Array = []
+var escort                        # walking along with someone (escort.gd)
+var _stride := 0.0
+var _gait := 0.0                  # 0: standing, 1: walking
+var _rest: Array = []             # knees and elbows as they stand
 var _t := 0.0
 var _base_yaw := 0.0
 
@@ -157,6 +161,12 @@ func move_to(pos: Vector3, yaw: float) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	var pace := 0.0
+	if escort:
+		escort.tick(delta)
+		pace = escort.speed
+		if escort.done:
+			escort = null
 	var target_yaw := _base_yaw
 	var best := 9.0
 	for p in get_tree().get_nodes_in_group("players"):
@@ -170,7 +180,10 @@ func _process(delta: float) -> void:
 	if best >= 9.0:
 		_near = null
 	# world-space turning, so it also works for townsfolk sitting in the moving train
-	global_rotation.y = lerp_angle(global_rotation.y, target_yaw, 1.0 - exp(-3.0 * delta))
+	if pace > 0.25:   # walking: they look where they're going
+		target_yaw = atan2(-escort.dir.x, -escort.dir.z)
+		_base_yaw = target_yaw
+	global_rotation.y = lerp_angle(global_rotation.y, target_yaw, 1.0 - exp((-9.0 if pace > 0.25 else -3.0) * delta))
 	var torso: Node3D = rig["torso"]
 	torso.scale.y = 1.0 + sin(_t * 1.8) * 0.012
 	var head: Node3D = rig["head"]
@@ -187,5 +200,35 @@ func _process(delta: float) -> void:
 	head.rotation.x = lerpf(head.rotation.x, nod.x, 1.0 - exp(-6.0 * delta))
 	head.rotation.y = lerpf(head.rotation.y, nod.y if life else 0.0, 1.0 - exp(-6.0 * delta))
 	var arms: Array = rig["arms"]
+	_gait = lerpf(_gait, 1.0 if pace > 0.1 else 0.0, 1.0 - exp(-8.0 * delta))
+	if _gait > 0.01:
+		_walk(delta, pace)
+		return
+	if not _rest.is_empty():
+		for i in range(2):
+			(rig["legs"][i] as Node3D).rotation.x = 0.0
+			(rig["knees"][i] as Node3D).rotation.x = _rest[i]
+			(rig["elbows"][i] as Node3D).rotation.x = _rest[2 + i]
+		(rig["root"] as Node3D).position.y = 0.0
+		_rest = []
 	(arms[0] as Node3D).rotation.x = sin(_t * 0.9) * 0.05
 	(arms[1] as Node3D).rotation.x = sin(_t * 0.9 + 1.0) * 0.05
+
+
+## Legs and arms as they walk or run with you (the same steps as the players', shorter legs taking more of them).
+func _walk(delta: float, pace: float) -> void:
+	if _rest.is_empty():
+		for part: String in ["knees", "elbows"]:
+			for i in range(2):
+				_rest.append((rig[part][i] as Node3D).rotation.x)
+	var size := (float(FOLK.info(npc_id)["top"]) if life else 1.78) / 1.78
+	_stride += pace * delta * 2.4 / size
+	Models.animate_human(rig, _stride, minf(pace / size, 3.4), 0.0, _t)
+	# (legs apart don't reach as far down: without this they'd float at the widest of each step)
+	(rig["root"] as Node3D).position.y -= 0.85 * size * (1.0 - cos((rig["legs"][0] as Node3D).rotation.x))
+	if _gait < 0.99:
+		for i in range(2):
+			(rig["legs"][i] as Node3D).rotation.x *= _gait
+			(rig["arms"][i] as Node3D).rotation.x *= _gait
+			(rig["knees"][i] as Node3D).rotation.x = lerpf(_rest[i], (rig["knees"][i] as Node3D).rotation.x, _gait)
+			(rig["elbows"][i] as Node3D).rotation.x = lerpf(_rest[2 + i], (rig["elbows"][i] as Node3D).rotation.x, _gait)
