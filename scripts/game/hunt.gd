@@ -58,11 +58,16 @@ func tick(delta: float) -> void:
 	_moth_tick()
 	_stragglers()
 	var here := hunters()
-	if here.is_empty() or game.creatures.size() > 60:
-		return
+	if here.is_empty() or game.creatures.values().filter(func(c: Creature) -> bool: return c.state != Creature.DEAD).size() > 50:
+		return   # (bodies waiting to be skinned don't count: a good night's hunting mustn't stop it)
 	_game_tick(here)
 	if _next <= 0.0:
 		_next = float(WAIT.get(game.diff_id, 17.0)) * randf_range(0.8, 1.3) if _cryptid(here) else 5.0
+
+
+## The fire tower's siren: whatever is about in the woods comes sooner.
+func called() -> void:
+	_next = minf(_next, 5.0)
 
 
 ## Every computer: a word as you walk in.

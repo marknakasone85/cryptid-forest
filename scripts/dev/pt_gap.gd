@@ -50,6 +50,123 @@ func _press_up(secs: float, done: Callable) -> bool:
 	return done.call()
 
 
+## In the cab: stand there, look at it, and see what E offers.
+func _look_in_cab(at: Vector3, to: Vector3) -> String:
+	await pt._walk_to(at)
+	pt._look_at(to)
+	await pt._wait(0.3)
+	return me.interact_text
+
+
+# ------------------------------------------------------------ the fire tower's light, searchlight, siren and bed
+func _switches() -> void:
+	var cab: Vector3 = m.tower["cab"]
+	game.hour = 23.0
+	game._advance_time(0.0)
+	for q: Array in [["lamp", "switch", "tower light"], ["search", "lever", "searchlight"], ["siren", "button", "siren"]]:
+		var at: Vector3 = m.tower[q[1]]
+		var stand := at.lerp(Vector3(cab.x, at.y, cab.z), 0.4)
+		stand.y = cab.y
+		var flag: String = "tower_" + q[0]
+		game.flags.erase(flag)
+		game._story.rpc(game.chapter, game.progress, game.flags)
+		var says: String = await _look_in_cab(stand, at)
+		pt._check(says == "E  Switch the %s on" % q[2], "look at it and E switches the %s on ('%s')" % [q[2], says])
+		await pt._press("interact", 0.5)      # (a long press is still one press)
+		await pt._wait(0.3)
+		pt._check(game.flags.has(flag) and _is_on(q[0]), "the %s is on" % q[2])
+		if q[0] == "search":
+			await _beam_follows()
+		elif q[0] == "siren":
+			await _siren_calls(stand, at)
+		says = await _look_in_cab(stand, at)
+		pt._check(says == "E  Switch the %s off" % q[2], "and off again ('%s')" % says)
+		await pt._press("interact")
+		await pt._wait(0.3 if q[0] != "siren" else 4.0)
+		pt._check(not game.flags.has(flag) and not _is_on(q[0]), "the %s is off" % q[2])
+	# a siren left on winds down by itself
+	game.saga._use_req("tower_siren")
+	await pt._wait(94.0)
+	pt._check(not game.flags.has("tower_siren"), "a siren left on winds down by itself")
+	# the bed
+	var bed: Vector3 = m.tower["bed"]
+	game.hour = 22.5
+	var b: String = await _look_in_cab(bed.lerp(Vector3(cab.x, bed.y, cab.z), 0.55) - Vector3.UP * 0.45, bed)
+	pt._check("sleep until morning" in b, "the bed up there can be slept in ('%s')" % b)
+	var d0: int = game.day
+	await pt._press("interact")
+	await pt._wait(1.0)
+	pt._check(game.hud.dlg_role.text == "Up in the fire tower", "E opens it (%s)" % game.hud.dlg_role.text)
+	game.hud.close_all()
+	game.request_rest("morning")
+	await pt._wait(5.0)
+	pt._check(game.day == d0 + 1 and game.hour > 5.9 and game.hour < 7.0, "and you wake up there in the morning (day %d, %.1f)" % [game.day, game.hour])
+	await pt._walk_to(m.tower["deck"])
+	game.hour = 22.5
+	game.request_rest("morning")
+	await pt._wait(3.0)
+	pt._check(game.hour > 22.0, "but not out on the deck")
+
+
+func _is_on(k: String) -> bool:
+	match k:
+		"lamp": return m.tower["globe"].visible and m.tower["lamp"].visible
+		"search": return m.tower["shine"].visible
+	return is_instance_valid(m._siren) and m._siren.playing
+
+
+## The searchlight points at what you look at, and Mothman can't stand it.
+func _beam_follows() -> void:
+	var beam: Node3D = m.tower["beam"]
+	var cab: Vector3 = m.tower["cab"]
+	var worst := 0.0
+	for k in range(8):
+		var a := TAU * k / 8.0
+		var to := cab + Vector3(cos(a) * 45.0, 0, sin(a) * 45.0)
+		to.y = t.sample(to.x, to.z) + 0.4
+		pt._look_at(to)
+		await pt._wait(1.2)
+		worst = maxf(worst, rad_to_deg((-beam.global_basis.z).angle_to(to - beam.global_position)))
+	pt._check(worst < 7.0, "the searchlight shines where you look, all the way round (%.1f degrees off at worst)" % worst)
+	var moth: Creature = game.saga.hunt.moth_hunt(me)
+	var fled := false
+	for i in range(160):
+		if not is_instance_valid(moth):
+			break
+		pt._look_at(moth.global_position + Vector3.UP * 1.2)
+		await pt._wait(0.1)
+		if moth.state == Creature.FLEE:
+			fled = true
+			break
+	pt._check(fled, "Mothman flies off when it's on him")
+	await pt._clear_creatures()
+	var deer: Creature = game.spawn_creature("deer", w.random_point(cab, 30.0, 45.0))
+	deer.frozen = true
+	pt._look_at(deer.global_position + Vector3.UP)
+	await pt._wait(2.0)
+	pt._check(deer.state != Creature.FLEE and deer.state != Creature.DEAD, "a deer in the beam doesn't run from it")
+	await pt._clear_creatures()
+
+
+## Monsters come to see what it is, deer run.
+func _siren_calls(stand: Vector3, at: Vector3) -> void:
+	await pt._clear_creatures()
+	var big: Creature = game.spawn_creature("bigfoot", game.saga.hunt._spot(me, 55.0, 80.0))
+	var deer: Creature = game.spawn_creature("deer", w.random_point(m.tower["cab"], 50.0, 70.0))
+	var d0 := big.global_position.distance_to(m.tower["cab"])
+	var ran := false
+	var near := d0
+	for i in range(200):
+		await pt._wait(0.1)
+		if is_instance_valid(deer):
+			ran = ran or deer.state == Creature.FLEE
+		if is_instance_valid(big):
+			near = minf(near, big.global_position.distance_to(m.tower["cab"]))
+	pt._check(ran, "deer run from the siren")
+	pt._check(near < d0 - 15.0, "and a monster comes to see what it is (from %.0f m to %.0f m)" % [d0, near])
+	await pt._clear_creatures()
+
+
 # ------------------------------------------------------------ houses, tower, stands, board
 func _places() -> void:
 	var beds := 0
@@ -113,17 +230,7 @@ func _places() -> void:
 	pt._look_at((m.tower["cab"] as Vector3) + Vector3.UP * 1.6)
 	var got_in := await _press_up(3.0, func() -> bool: return m.in_cab(me.global_position))
 	pt._check(got_in and w.under_cover(me.global_position), "straight ahead off the ladder you're in the cab, out of the Mothman's reach")
-	await pt._walk_to(m.tower["lamp_at"])
-	await pt._wait(0.3)
-	pt._check("tower lamp" in me.interact_text and not m.tower["globe"].visible, "E lights the tower's lamp ('%s')" % me.interact_text)
-	Input.action_press("interact")
-	for i in range(60):      # (let go as it lights: longer, and E goes straight on to the crate beside it)
-		await pt._wait(0.05)
-		if game.flags.has("tower_lamp"):
-			break
-	Input.action_release("interact")
-	await pt._wait(0.5)
-	pt._check(game.flags.has("tower_lamp") and m.tower["globe"].visible and m.tower["lamp"].visible, "and it burns, for everyone")
+	await _switches()
 	await pt._walk_to((m.tower["cab"] as Vector3).lerp(m.tower["crate"], 0.55))
 	pt._look_at(m.tower["crate"])
 	await pt._wait(0.3)
@@ -520,6 +627,34 @@ func _pics() -> void:
 	var want := func(n: String) -> bool: return only.is_empty() or n in only
 	var tw: Node3D = m.tower["node"]
 	var top: Vector3 = m.tower["top"]
+	if want.call("tower"):
+		var cab: Vector3 = m.tower["cab"]
+		var bz := tw.global_basis
+		game.flags["tower_search"] = 1
+		game._story.rpc(Story.P2 + 12, game.progress, game.flags)
+		await pt._walk_to(cab + bz * Vector3(-0.3, 0, -1.0))
+		var aim := cab + bz * Vector3(-24, 0, -52)
+		aim.y = t.sample(aim.x, aim.z)
+		me.flashlight_on = false
+		pt._look_at(aim)
+		await pt._wait(2.0)
+		await snap.call("tower_front", cab + bz * Vector3(-0.35, 1.62, 1.0), cab + bz * Vector3(-0.1, 1.45, -1.85), 78.0, 22.5)
+		await snap.call("tower_siren", cab + bz * Vector3(-0.2, 1.6, -0.2), cab + bz * Vector3(1.85, 1.2, -0.5), 75.0, 22.5)
+		await snap.call("tower_bed", cab + bz * Vector3(0.9, 1.65, -1.2), cab + bz * Vector3(-0.8, 0.5, 1.6), 72.0, 22.5)
+		var deer: Creature = game.spawn_creature("sheepsquatch", aim)
+		deer.frozen = true
+		await pt._walk_to(cab + bz * Vector3(-1.6, 0, -2.4))
+		pt._look_at(aim)
+		await pt._wait(2.0)
+		await snap.call("tower_view", cab + bz * Vector3(-1.6, 1.75, -2.75), aim + Vector3.UP * 3.0, 50.0, 22.5)
+		await pt._walk_to(cab + bz * Vector3(-0.3, 0, -1.0))
+		await snap.call("tower_day", cab + bz * Vector3(-0.35, 1.62, 1.0), cab + bz * Vector3(-0.1, 1.45, -1.85), 78.0, 12.0)
+		torch.light_energy = 0.0
+		var far := cab + bz * Vector3(26, 0, -30)
+		far.y = t.sample(far.x, far.z) + 1.7
+		await snap.call("tower_far", far, cab + bz * Vector3(-4, 1.0, -8), 62.0, 22.5)
+		await snap.call("tower_roof", cab + bz * Vector3(5.0, 3.6, -7.0), cab + bz * Vector3(0, 3.0, -0.5), 55.0, 17.5)
+		torch.light_energy = 7.0
 	if want.call("moth"):
 		await pt._walk_to(tw.to_global(Vector3(0, 0, -34.0)) * Vector3(1, 0, 1) + Vector3(0, w.ground_y(tw.to_global(Vector3(0, 0, -34.0))), 0))
 		me.flashlight_on = false

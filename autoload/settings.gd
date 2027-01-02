@@ -40,6 +40,46 @@ func open_downloads(_tag: Variant) -> void:
 	OS.shell_open("https://github.com/marknakasone85/cryptid-forest/releases/latest")
 
 
+## A save file, written so that it can't be lost: a new file first, then it takes the old one's place, and the old one
+## stays beside it (.bak). A crash, a flat battery or a full disk in the middle leaves one of them whole.
+static func write_safely(path: String, text: String) -> bool:
+	var f := FileAccess.open(path + ".new", FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(text)
+	var ok := f.get_error() == OK
+	f.close()
+	if not ok or FileAccess.get_file_as_string(path + ".new") != text:
+		return false
+	if not read_dict(path).is_empty():      # (a broken one never pushes out the last good one)
+		if FileAccess.file_exists(path + ".bak"):
+			DirAccess.remove_absolute(path + ".bak")
+		DirAccess.rename_absolute(path, path + ".bak")
+	elif FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+	return DirAccess.rename_absolute(path + ".new", path) == OK
+
+
+## What's in a save file ({} if it's missing or broken).
+static func read_dict(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var j := JSON.new()
+	if j.parse(FileAccess.get_file_as_string(path)) != OK or not j.data is Dictionary:
+		return {}
+	return j.data
+
+
+## The same, or the one saved just before it if that's broken.
+static func read_safely(path: String) -> Dictionary:
+	var d := read_dict(path)
+	if d.is_empty():
+		d = read_dict(path + ".bak")
+		if not d.is_empty():
+			push_warning("%s was broken: carried on from the save before it" % path)
+	return d
+
+
 static func drop_app_menu() -> void:
 	if not NativeMenu.has_feature(NativeMenu.FEATURE_GLOBAL_MENU):
 		return

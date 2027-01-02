@@ -278,7 +278,7 @@ func _build_tower() -> void:
 	n.name = "FireTower"
 	tower = G.fire_tower(n)
 	_ladder(n, tower)
-	for k: String in ["deck", "cab", "lamp_at", "crate", "top", "perch"]:
+	for k: String in ["deck", "cab", "lamp_at", "crate", "top", "perch", "switch", "lever", "button", "bed", "horn"]:
 		tower[k] = n.to_global(tower[k])
 	tower["node"] = n
 	w.locations["fire_tower_deck"] = tower["deck"]
@@ -529,9 +529,7 @@ func trail_gap(p: Vector3) -> float:
 # ================================================================ the story moves on
 ## Everyone: after every change in the story, a load or a late join.
 func story_world(game) -> void:
-	if game.flags.has("tower_lamp"):
-		(tower["lamp"] as Node3D).visible = true
-		(tower["globe"] as Node3D).visible = true
+	_tower_switches(game)
 	var lines := PackedStringArray()
 	for kind: String in GameData.CREATURES:
 		var n := int(game.flags.get("bag_" + kind, 0))
@@ -540,6 +538,140 @@ func story_world(game) -> void:
 	board.text = "Nothing yet. Good hunting!" if lines.is_empty() else "\n".join(lines.slice(0, 9))
 	if home(game) and not alive:
 		_come_home(game)
+
+
+# ---------------------------------------------------------------- the fire tower's light, searchlight, siren and bed
+var _siren: AudioStreamPlayer3D
+var _siren_tw: Tween
+var _was := {}              # what was on a moment ago
+var _aim := Vector3.ZERO    # where the searchlight points
+
+
+## On or off, as the story's flags say: "tower_lamp", "tower_search" (who switched it on), "tower_siren".
+func _tower_switches(game) -> void:
+	for k: String in ["lamp", "search", "siren"]:
+		var on: bool = game.flags.has("tower_" + k)
+		if on == bool(_was.get(k, false)):
+			continue
+		var knob: Node3D = tower["knobs"][k]
+		if k == "siren":
+			knob.position.z = 0.055 if on else 0.07
+		else:
+			knob.rotation.x = -0.6 if on else 0.6
+		if _was.has(k) or game.started:
+			Sfx.play_at("click", knob.global_position, 2.0, 0.8, 20.0)
+		_was[k] = on
+		match k:
+			"lamp":
+				(tower["lamp"] as Node3D).visible = on
+				(tower["globe"] as Node3D).visible = on
+			"search":
+				(tower["shine"] as Node3D).visible = on
+				if on:
+					(tower["beam"] as Node3D).add_to_group("searchlight")      # (it dazzles whatever hates searchlights)
+				else:
+					(tower["beam"] as Node3D).remove_from_group("searchlight")
+			"siren":
+				_wail(on)
+
+
+## A hand-cranked siren: it winds up from a groan, and dies away as slowly.
+func _wail(on: bool) -> void:
+	var node: Node3D = tower["node"]
+	if _siren_tw:
+		_siren_tw.kill()
+	_siren_tw = node.create_tween()
+	if on:
+		if not is_instance_valid(_siren):
+			_siren = Sfx.attach_loop("siren", node, -14.0, 420.0)
+			_siren.unit_size = 26.0
+			_siren.global_position = tower["horn"]
+			_siren.pitch_scale = 0.3
+		_siren_tw.tween_property(_siren, "pitch_scale", 1.0, 2.6).set_trans(Tween.TRANS_SINE)
+		_siren_tw.parallel().tween_property(_siren, "volume_db", 3.0, 1.6)
+	elif is_instance_valid(_siren):
+		_siren_tw.tween_property(_siren, "pitch_scale", 0.28, 3.4).set_trans(Tween.TRANS_SINE)
+		_siren_tw.parallel().tween_property(_siren, "volume_db", -24.0, 3.4)
+		_siren_tw.tween_callback(_siren.queue_free)
+
+
+## Up on the fire tower (its deck or the cab).
+func on_tower(p: Vector3) -> bool:
+	if tower.is_empty() or absf(p.y - (tower["cab"] as Vector3).y - 0.8) > 1.8:
+		return false
+	return _xz(p).distance_to(_xz(tower["cab"])) < G.WALK * 1.45
+
+
+## Every computer, every frame: the searchlight turns to where its man looks. That's who switched it on, or else
+## whoever is up there. With nobody up there it stays as it was.
+func aim_light(game, delta: float) -> void:
+	if not bool(_was.get("search", false)):
+		return
+	var who: Player = null
+	for id in game.players:
+		var p: Player = game.players[id]
+		if p.alive() and on_tower(p.global_position) and (who == null or int(id) == int(game.flags.get("tower_search", 0))):
+			who = p
+	var beam: Node3D = tower["beam"]
+	if _aim == Vector3.ZERO:
+		_aim = -beam.global_basis.z - Vector3.UP * 0.18
+	if who:
+		# at what they look at, not just the same way: the lamp is on the roof, above them
+		var eye := who.eye_pos()
+		var look := who.look_dir()
+		var far := 60.0
+		var hit := eye + look * far
+		for i in range(1, 27):
+			var q := eye + look * (i * 5.0)
+			if q.y < t.sample(q.x, q.z) + 0.4:
+				hit = q
+				break
+			hit = q
+		_aim = _aim.normalized().slerp((hit - beam.global_position).normalized(), 1.0 - exp(-9.0 * delta))
+	var d := _aim.normalized()
+	if absf(d.y) < 0.995:
+		beam.look_at(beam.global_position + d, Vector3.UP)
+	((tower["shine"] as Node3D).get_child(2) as MeshInstance3D).material_override.set_shader_parameter("k",
+		lerpf(1.0, 0.12, game.daylight) * (0.12 if game.local_player and on_tower(game.local_player.global_position) else 1.0))   # (from up there it would only be in the way)
+
+
+## Is the tower's searchlight on `p`? (Mothman can't stand it. The animals and the others only show up better in it.)
+func beam_on(game, p: Vector3) -> bool:
+	if not game.flags.has("tower_search") or tower.is_empty():
+		return false
+	var beam: Node3D = tower["beam"]
+	var to := p - beam.global_position
+	var d := to.length()
+	return d < 95.0 and d > 0.2 and (-beam.global_basis.z).dot(to / d) > 0.975 and game.line_of_sight(beam.global_position, p)
+
+
+## What E does in the cab: whichever of the switches, the siren and the bed you're looking at.
+func tower_at(game, me: Player) -> Dictionary:
+	if not in_cab(me.global_position):
+		return {}
+	var eye := me.eye_pos()
+	var look := me.look_dir()
+	var best := 0.8
+	var out := {}
+	for q: Array in [["lamp", "switch", "the tower light"], ["search", "lever", "the searchlight"], ["siren", "button", "the siren"]]:
+		var k := look.dot(((tower[q[1]] as Vector3) - eye).normalized())
+		if k > best and eye.distance_to(tower[q[1]]) < 3.2:
+			best = k
+			out = {"key": "tower_" + str(q[0]), "kind": "saga", "what": "tower_" + str(q[0]),
+				"text": "E  Switch %s %s" % [q[2], "off" if game.flags.has("tower_" + str(q[0])) else "on"]}
+	var bed: Vector3 = tower["bed"]
+	var kb := look.dot((bed - eye).normalized())
+	if _xz(me.global_position).distance_to(_xz(bed)) < 1.9 and kb > (best if not out.is_empty() else 0.35):
+		for s: Dictionary in w.spots:      # (the crate in the other corner, if that's what you're looking at)
+			if s["available"] and (s["pos"] as Vector3).distance_to(tower["crate"]) < 1.0 and look.dot(((s["pos"] as Vector3) + Vector3.UP * 0.2 - eye).normalized()) > kb:
+				return {}
+		var opts: Array[String] = []
+		if game.can_wait_dark():
+			opts.append("wait until dark")
+		if game.can_sleep():
+			opts.append("sleep until morning")
+		out = {"key": "tower_bed", "kind": "rest", "where": "tower", "text": "E  Rest" + (": " + ", or ".join(opts) if not opts.is_empty() else "")}
+	return out
 
 
 ## Are the people back? (Story.NPC_PLACES asks the same.)

@@ -77,6 +77,9 @@ var unstick_t := 0.0
 var last_pos := Vector3.ZERO
 var flying := false
 var dead_t := 0.0
+var settled := false          # host: a body that has come to rest
+var _looked := false          # host: and whether anyone can get to it has been seen to
+var _roll := Vector3.INF      # host: where it's rolling off to, when nobody could
 var relocate_cd := 20.0
 var peek_head_y := 0.0
 var leaving := false
@@ -482,7 +485,33 @@ func _ready() -> void:
 	yaw = randf() * TAU
 
 
+## A body that has come to rest needs a look only now and then (there can be a lot of them): its arrow keeps bobbing if
+## you're near, and that's all. True: nothing else to do this frame.
+func _at_rest(delta: float) -> bool:
+	if state != DEAD or butcher != null or harvested or _bundle != null or finishing or _lain < 8.0 \
+			or (multiplayer.is_server() and (not settled or not _looked or _roll != Vector3.INF)):
+		_nap = 0.0
+		return false
+	_nap += delta
+	if (Engine.get_physics_frames() + cid) % 12 == 0:
+		return false
+	t += delta
+	if _loot_mark and game.local_player and global_position.distance_squared_to(game.local_player.global_position) < 3600.0:
+		_bob_mark()
+	return true
+
+
+var _lain := 0.0      # how long it has lain there
+var _nap := 0.0       # time gone by since the last proper look
+
+
 func _physics_process(delta: float) -> void:
+	if _at_rest(delta):
+		return
+	if _nap > 0.0:
+		t += delta - _nap      # (_at_rest has moved it on already)
+		delta = _nap
+		_nap = 0.0
 	t += delta
 	if multiplayer.is_server():
 		if _depart_t >= 0.0 and state != DEAD:
@@ -1831,27 +1860,51 @@ func _die(attacker: int) -> void:
 
 func _dead_tick(delta: float) -> void:
 	dead_t += delta
-	if not is_on_floor() and not flying:
+	if _roll != Vector3.INF:   # off the roof it landed on
+		var to := Vector3(_roll.x, global_position.y, _roll.z)
+		global_position = global_position.move_toward(to, delta * 5.0)
+		if global_position.distance_to(to) < 0.05:
+			_roll = Vector3.INF
+			settled = false
+	elif not settled:
 		velocity.y -= GRAVITY * delta
 		velocity.x = 0.0
 		velocity.z = 0.0
 		move_and_slide()
-	# A body with something to take waits for you (the game clears the oldest if too many pile up), for
-	# half an hour at most. One with nothing on it, or out of reach (up on a roof or the water tank), goes
-	# after a few minutes like before.
+		settled = is_on_floor() or dead_t > 30.0
+		if not World.is_deep(global_position) and global_position.y < game.world.ground_y(global_position) - 3.0:
+			global_position.y = game.world.ground_y(global_position) + 0.3   # (it slipped through the ground)
+			velocity = Vector3.ZERO
+	# A body with something to take waits for you, however long that is (if far too many pile up, the game clears
+	# the small ones first: Game._too_many_bodies). One that landed where nobody can get at it (on a roof, on the
+	# water tank) rolls off. One with nothing on it goes after a few minutes.
 	if harvested:
 		harv_t += delta
-	if (harvested and dead_t > 3.0 and harv_t > 8.0) or dead_t > 1800.0 or ((not has_loot() or _out_of_reach()) and dead_t > 240.0):
-		game.remove_creature(cid)
+		if dead_t > 3.0 and harv_t > 8.0:
+			game.remove_creature(cid)
+	elif not has_loot():
+		if dead_t > 240.0:
+			game.remove_creature(cid)
+	elif settled and not _looked and dead_t > 1.5:
+		_looked = true
+		if not game.world.can_walk_to(global_position):
+			_roll = game.world.ground_beside(global_position)
 
 
-## Lying somewhere nobody can stand: well above the ground and not on a building's floor.
-func _out_of_reach() -> bool:
-	var above := global_position.y - game.world.ground_y(global_position)
-	if above < 1.5:
-		return false
-	var b: Building = game.world.building_at(global_position + Vector3.UP * 0.5)
-	return b == null or b.to_local(global_position).y > 1.0
+## Host: one that was already dead when the game was saved (Game._bodies_back). Nobody is paid for it again.
+func lie_dead(face: float) -> void:
+	state = DEAD
+	pose = POSE_DEAD
+	dead_t = 10.0
+	hp = 0.0
+	flying = false
+	_airborne = false
+	yaw = face
+	net_yaw = face
+	rotation.y = face
+	if group == "witch":
+		_set_form(false, true)
+	_hitbox_off()
 
 
 ## Still has something to skin or take (and so stays, glowing, with an arrow over it).
@@ -2532,6 +2585,7 @@ static func surface_gap(m: MeshInstance3D, lp: Vector3) -> float:
 ## Someone is skinning it: the body comes apart as their bar fills (`at` 0 to 1), on every computer with Blood on.
 func butchering() -> Node3D:
 	if butcher == null and Settings.blood and state == DEAD and type != "fairy" and model != null and is_inside_tree():
+		set_detail(0, true)      # (one from underneath a heap: all of it again)
 		butcher = BUTCHER.new()
 		add_child(butcher)
 		butcher.setup(self)
@@ -2668,9 +2722,43 @@ func _loot_marker() -> void:
 		_loot_mark = null
 		_set_glow(false)
 	if _loot_mark:
-		var lie := clampf(float(cfg["height"]) * 0.55, 0.35, 1.4)   # how high the body lies on the ground
-		_loot_mark.global_position = global_position + Vector3(0, lie + 0.75 + sin(t * 3.0) * 0.15, 0)
-		_loot_mark.rotation.y = t * 1.6
+		_bob_mark()
+
+
+var _detail := 0
+
+
+## A body among very many (Game._body_detail): 0 = all of it, 1 = its thinner fur only, 2 = no fur, glow or shadow, 3 = not
+## drawn (under a heap of others). `mark`: the arrow over it shows (one is enough for a heap).
+func set_detail(level: int, mark: bool) -> void:
+	if _loot_mark:
+		_loot_mark.visible = mark
+		(_loot_mark.get_node("Worth") as Node3D).visible = level == 0
+	if level == _detail or butcher != null or harvested:
+		return
+	model.visible = level < 3
+	if level == 3:
+		_detail = 3
+		return
+	_detail = level
+	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		if mi.has_meta("fur"):
+			var near := not mi.has_meta("far_fur")
+			mi.visible = level == 0 or (level == 1 and not near)
+			if not near:
+				mi.visibility_range_begin = SCULPT.FUR_NEAR if level == 0 else 0.0
+		else:
+			if not mi.has_meta("shadow"):
+				mi.set_meta("shadow", mi.cast_shadow)
+			mi.cast_shadow = mi.get_meta("shadow") if level < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if not mi.has_meta("wound_part"):
+				mi.material_overlay = _glow_mat if _glowing and level < 2 else null
+
+
+func _bob_mark() -> void:
+	var lie := clampf(float(cfg["height"]) * 0.55, 0.35, 1.4)   # how high the body lies on the ground
+	_loot_mark.global_position = global_position + Vector3(0, lie + 0.75 + sin(t * 3.0) * 0.15, 0)
+	_loot_mark.rotation.y = t * 1.6
 
 
 static var _glow_mat: ShaderMaterial
@@ -2735,6 +2823,7 @@ func _animate(delta: float) -> void:
 	if _finishing():
 		return   # (a kill scene is posing it: pose_finisher)
 	if state == DEAD or pose == POSE_DEAD:
+		_lain += delta
 		_loot_marker()
 		if motion.gape < 0.35:   # its mouth falls open
 			motion.gape += delta
@@ -3304,6 +3393,9 @@ func _moth_light() -> Dictionary:
 		count += 1
 		from = eye
 		who = int(id)
+	if game.world.cinder and game.world.cinder.more and game.world.cinder.more.beam_on(game, chest):   # the fire tower's searchlight
+		count += 3
+		from = game.world.cinder.more.tower["cab"]
 	return {"count": count, "from": from, "pid": who}
 
 

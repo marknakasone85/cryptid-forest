@@ -2126,6 +2126,66 @@ func town_near(p: Vector3) -> Array:
 	return best
 
 
+## Can somebody get to a body lying at `p`? On the ground or a floor, yes. Higher up it feels its way outwards over
+## whatever it lies on: along a bridge to the bank, or over a deck to its ladder, yes; round a roof, no.
+func can_walk_to(p: Vector3) -> bool:
+	if p.y - ground_y(p) < 1.5:
+		return true
+	var b := building_at(p + Vector3.UP * 0.5)
+	if b != null and b.to_local(p).y < 1.0:
+		return true
+	for bl: Building in buildings:      # (never on a roof, even where the hillside comes up to it)
+		var lp := bl.to_local(p)
+		if lp.y > 1.0 and lp.y < 12.0 and absf(lp.x) < bl.w * 0.5 + 0.8 and absf(lp.z) < bl.d * 0.5 + 0.8:
+			return false
+	var space := get_world_3d().direct_space_state
+	var step := 0.6
+	var high := {Vector2i.ZERO: p.y}
+	var todo: Array[Vector2i] = [Vector2i.ZERO]
+	var i := 0
+	while i < todo.size() and i < 2600:
+		var c := todo[i]
+		i += 1
+		var y: float = high[c]
+		var here := Vector3(p.x + c.x * step, y, p.z + c.y * step)
+		for lad: Dictionary in ladders:
+			if here.distance_to(lad["deck"]) < 1.2:
+				return true
+		for way: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var n := c + way
+			if high.has(n):
+				continue
+			var q := Vector3(p.x + n.x * step, y + 0.9, p.z + n.y * step)
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(q, q + Vector3.DOWN * 1.6, GameData.L_WORLD))
+			if hit.is_empty() or absf((hit["position"] as Vector3).y - y) > 0.65:
+				continue
+			var hy: float = (hit["position"] as Vector3).y
+			if hy - ground_y(q) < 0.5:
+				return true
+			high[n] = hy
+			todo.append(n)
+	return false
+
+
+## The nearest open ground beside `p` (something up on a roof): level enough to stand on, with nothing over it up to
+## that height. Vector3.INF if there's none.
+func ground_beside(p: Vector3) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	var down: bool = gorge != null and gorge.inside(p.x, p.z)
+	for r in range(2, 23):
+		for k in range(16):
+			var a := TAU * k / 16.0 + r * 0.7
+			var at := Vector3(p.x + cos(a) * r * 0.8, 0.0, p.z + sin(a) * r * 0.8)
+			at.y = ground_y(Vector3(at.x, p.y, at.z))
+			if not is_deep(p) and (not terrain.in_bounds(at.x, at.z, 12.0) or terrain.normal_at(at.x, at.z).y < 0.8 or at.y < Terrain.WATER - 0.4):
+				continue
+			if (gorge != null and not down and gorge.inside(at.x, at.z, 1.0)) or not _clear_of_buildings(at, 0.7):
+				continue
+			if space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(at.x, p.y + 1.0, at.z), at + Vector3.UP * 0.4, GameData.L_WORLD)).is_empty():
+				return at
+	return Vector3.INF
+
+
 ## Under a roof that isn't a building's (the fire tower's cab): nothing that flies gets at you.
 func under_cover(p: Vector3) -> bool:
 	return cinder != null and cinder.more != null and cinder.more.in_cab(p)

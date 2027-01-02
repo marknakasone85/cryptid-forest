@@ -154,14 +154,131 @@ static func fire_tower(parent: Node3D) -> Dictionary:
 		Mats.box(board, Vector3(1.9, 0.2, 0.04), Vector3(-1.72, 0.14 - i * 0.21, -0.03), Mats.wood(Color(0.17, 0.15, 0.13)))
 	P._label(board, "RAMSHORN", Vector3(-1.72, 0.13, -0.06), 0.13, Color(0.93, 0.85, 0.62), Vector3(0, PI, 0))
 	P._label(board, "FIRE TOWER", Vector3(-1.72, -0.08, -0.06), 0.13, Color(0.93, 0.85, 0.62), Vector3(0, PI, 0))
+	# on the door's posts, inside: the light switch and the searchlight's lever; the siren's button on the side wall
+	var box := Mats.solid(Color(0.16, 0.19, 0.17), 0.55, 0.5)
+	var pale := Color(0.93, 0.88, 0.7)
+	var knobs := {}
+	for q: Array in [["lamp", "LIGHT", Vector3(0.98, fy + 1.27, -CAB + 0.07), 0.0], ["search", "SEARCHLIGHT", Vector3(-1.08, fy + 1.27, -CAB + 0.07), 0.0],
+			["siren", "SIREN", Vector3(CAB - 0.07, fy + 1.27, -0.75), -PI * 0.5]]:
+		var pn := Node3D.new()
+		parent.add_child(pn)
+		pn.position = q[2]
+		pn.rotation.y = q[3]
+		Mats.box(pn, Vector3(0.5, 0.52, 0.03), Vector3(0, 0, -0.025), boards)
+		Mats.box(pn, Vector3(0.17, 0.24, 0.07), Vector3(0, 0.06, 0.02), box)
+		P._label(pn, q[1], Vector3(0, -0.17, 0.0), 0.075 if q[0] != "search" else 0.056, pale)
+		var knob: Node3D
+		if q[0] == "siren":
+			knob = Mats.cyl(pn, 0.052, 0.052, 0.04, Vector3(0, 0.06, 0.07), Mats.solid(Color(0.75, 0.06, 0.04), 0.35), Vector3(PI * 0.5, 0, 0), 20)
+		else:
+			knob = Node3D.new()
+			pn.add_child(knob)
+			knob.position = Vector3(0, 0.06, 0.05)
+			Mats.box(knob, Vector3(0.028, 0.03, 0.1), Vector3(0, 0, 0.035), Mats.solid(Color(0.85, 0.82, 0.74), 0.4))
+			knob.rotation.x = 0.6   # (down: off)
+		knobs[q[0]] = knob
 	var lamp := P._lantern(parent, Vector3(0.0, fy + 1.9, -0.6), 1.5, 7.0)
 	lamp.visible = false
 	var globe := Mats.ball(parent, 0.24, Vector3(0, fy + eave + rise + 0.85, 0), Mats.glow(Color(1.0, 0.78, 0.42), 7.0))
 	globe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	globe.visible = false
-	return {"ladder_bottom": lb, "ladder_top": lt, "ladder_out": Vector3(0, 0, -1), "deck": Vector3(0, fy, -(WALK - 0.55)), "cab": Vector3(0, fy, 0), "cab_half": CAB,
+	# on the roof: the searchlight on a post over the front (it turns every way), and the siren's two horns
+	var sy := fy + eave + rise + 0.95
+	var mast := P.Batch.new()
+	mast.cyl(iron, 0.045, 0.055, rise + 0.95, Vector3(0, fy + eave + 0.1 + (rise + 0.85) * 0.5, -half + 0.3), Vector3.ZERO, 10)
+	P._bseg(mast, iron, Vector3(0, sy - 0.5, -half + 0.3), Vector3(0, fy + eave + rise * 0.72, -0.5), 0.05)
+	for s: float in [-1.0, 1.0]:
+		mast.cyl(Mats.solid(Color(0.5, 0.1, 0.07), 0.5, 0.4), 0.05, 0.2, 0.42, Vector3(half - 0.75 + s * 0.24, fy + eave + 0.95, 0.5), Vector3(0, 0, -s * PI * 0.5), 18)
+	mast.cyl(iron, 0.11, 0.11, 0.2, Vector3(half - 0.75, fy + eave + 0.95, 0.5), Vector3(0, 0, PI * 0.5), 14)
+	mast.cyl(iron, 0.04, 0.04, 0.75, Vector3(half - 0.75, fy + eave + 0.58, 0.5), Vector3.ZERO, 8)
+	mast.bake(parent, "RoofGear")
+	var beam := Node3D.new()      # (turns: its -Z is where it shines)
+	parent.add_child(beam)
+	beam.position = Vector3(0, sy, -half + 0.3)
+	Mats.cyl(beam, 0.3, 0.24, 0.42, Vector3.ZERO, Mats.solid(Color(0.13, 0.15, 0.14), 0.5, 0.6), Vector3(-PI * 0.5, 0, 0), 20)
+	Mats.cyl(beam, 0.32, 0.32, 0.05, Vector3(0, 0, -0.21), Mats.solid(Color(0.3, 0.27, 0.2), 0.4, 0.8), Vector3(PI * 0.5, 0, 0), 20)
+	var dark := Mats.cyl(beam, 0.27, 0.27, 0.02, Vector3(0, 0, -0.235), Mats.solid(Color(0.3, 0.33, 0.34), 0.1, 0.3), Vector3(PI * 0.5, 0, 0), 20)
+	var shine := Node3D.new()     # (what's only there while it's on)
+	beam.add_child(shine)
+	var glass := Mats.cyl(shine, 0.275, 0.275, 0.02, Vector3(0, 0, -0.24), Mats.glow(Color(1.0, 0.96, 0.84), 9.0), Vector3(PI * 0.5, 0, 0), 20)
+	for mi: MeshInstance3D in [dark, glass]:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sl := SpotLight3D.new()
+	sl.light_color = Color(1.0, 0.96, 0.86)
+	sl.light_energy = 70.0
+	sl.spot_range = BEAM
+	sl.spot_angle = 12.0
+	sl.spot_angle_attenuation = 0.55
+	sl.spot_attenuation = 0.55
+	sl.light_volumetric_fog_energy = 0.35
+	sl.shadow_enabled = Settings.quality >= 1
+	sl.position = Vector3(0, 0, -0.4)
+	shine.add_child(sl)
+	var ray := MeshInstance3D.new()
+	ray.mesh = _ray_mesh(BEAM * 0.75, 0.26, 12.0)
+	ray.material_override = _ray_mat()
+	ray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ray.position = Vector3(0, 0, -0.26)
+	shine.add_child(ray)
+	shine.visible = false
+	return {"knobs": knobs, "switch": Vector3(0.98, fy + 1.27, -CAB + 0.07), "lever": Vector3(-1.08, fy + 1.27, -CAB + 0.07), "button": Vector3(CAB - 0.07, fy + 1.27, -0.75),
+		"bed": Vector3(-0.85, fy + 0.45, CAB - 0.4), "beam": beam, "shine": shine, "horn": Vector3(half - 0.75, fy + eave + 0.95, 0.5),
+		"ladder_bottom": lb, "ladder_top": lt, "ladder_out": Vector3(0, 0, -1), "deck": Vector3(0, fy, -(WALK - 0.55)), "cab": Vector3(0, fy, 0), "cab_half": CAB,
 		"lamp": lamp, "globe": globe, "lamp_at": Vector3(0, fy, -0.6), "crate": Vector3(1.4, fy, 1.45), "top": Vector3(0, fy + eave + rise, 0),
 		"perch": Vector3(1.15, fy + eave + 0.1 + rise * (1.0 - 1.15 / half), -0.5)}
+
+
+const BEAM := 130.0   # how far the tower's searchlight shines
+
+
+## The searchlight's beam in the air: a long thin cone down -Z, `r0` wide at the lamp and `r1` at the end.
+static func _ray_mesh(long: float, r0: float, r1: float) -> ArrayMesh:
+	var vs := PackedVector3Array()
+	var ns := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var ix := PackedInt32Array()
+	var n := 28
+	var rows := 10
+	for j in range(rows + 1):
+		var k := pow(float(j) / rows, 1.8)
+		for i in range(n + 1):
+			var a := TAU * i / n
+			var out := Vector3(cos(a), sin(a), 0)
+			vs.append(out * lerpf(r0, r1, k) + Vector3(0, 0, -long * k))
+			ns.append(out)
+			uv.append(Vector2(float(i) / n, k))
+			if j < rows and i < n:
+				var o := j * (n + 1) + i
+				ix.append_array([o, o + 1, o + n + 1, o + 1, o + n + 2, o + n + 1])
+	var a2 := []
+	a2.resize(Mesh.ARRAY_MAX)
+	a2[Mesh.ARRAY_VERTEX] = vs
+	a2[Mesh.ARRAY_NORMAL] = ns
+	a2[Mesh.ARRAY_TEX_UV] = uv
+	a2[Mesh.ARRAY_INDEX] = ix
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a2)
+	return m
+
+
+## Faint light in the air: strongest at the lamp and through the middle of the beam, nothing at its edges, and gone
+## right round your own eyes. By day it hardly shows (`k`).
+static func _ray_mat() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+uniform float k = 1.0;
+void fragment() {
+	float along = pow(1.0 - UV.y, 2.2);
+	float middle = pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 2.5);
+	float near = smoothstep(1.5, 9.0, -VERTEX.z);
+	ALBEDO = vec3(1.0, 0.95, 0.82) * along * middle * near * 0.16 * k;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	return m
 
 
 ## One side of a hipped roof, its eave along -Z: a flat triangle with the shingles the right way up.

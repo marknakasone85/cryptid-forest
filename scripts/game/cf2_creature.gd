@@ -346,6 +346,11 @@ func take_hit(dmg: float, attacker: int, fire: bool, dir: Vector3 = Vector3.ZERO
 		face_point = ap.global_position
 
 
+func lie_dead(face: float) -> void:
+	sg_mode = "dead" if type == "snallygaster" else sg_mode
+	super.lie_dead(face)
+
+
 func _die(attacker: int) -> void:
 	_sq_charging = false
 	sg_mode = "dead" if type == "snallygaster" else sg_mode

@@ -2800,14 +2800,14 @@ func _bodies_stay() -> void:
 	game._spawn_tick()
 	await _wait(0.5)
 	_check(game.creatures.has(cid), "the body is still there after 6 minutes, with you %d m away" % int(Vector2(away.x - at.x, away.z - at.z).length()))
-	# lots of bodies: the oldest go, the newest stay
+	# far too many bodies: the small ones go first, the oldest of those, and never the bobcat
 	var heap: Array = []
 	var n_heap := game.MAX_BODIES + 2
 	for i in range(n_heap):
 		var sq: Creature = game.spawn_creature("squirrel", at + Vector3(randf_range(-3, 3), 0, randf_range(-3, 3)))
 		if sq:
 			sq.take_hit(99999.0, me.peer_id, false, Vector3.ZERO)
-			sq.dead_t = 10.0 + float(n_heap - i)   # the first ones are the oldest (set now: the game's own tick may run any time)
+			sq.dead_t = 100.0 + float(n_heap - i)   # the first ones are the oldest (set now: the game's own tick may run any time)
 			heap.append(sq.cid)
 	game._spawn_tick()
 	await _wait(0.3)
@@ -2816,8 +2816,8 @@ func _bodies_stay() -> void:
 		var b: Creature = game.creatures[cid2]
 		if b.state == Creature.DEAD and b.has_loot():
 			left += 1
-	_check(left == game.MAX_BODIES and not game.creatures.has(cid) and not game.creatures.has(heap[0]) and game.creatures.has(heap[-1]),
-		"past %d bodies the oldest go first (%d left; heap %d; bobcat gone=%s, oldest squirrel gone=%s, newest there=%s)" \
+	_check(left == game.MAX_BODIES and game.creatures.has(cid) and not game.creatures.has(heap[0]) and game.creatures.has(heap[-1]),
+		"past %d bodies the oldest small ones go first (%d left; heap %d; bobcat gone=%s, oldest squirrel gone=%s, newest there=%s)" \
 		% [game.MAX_BODIES, left, heap.size(), not game.creatures.has(cid), not game.creatures.has(heap[0]), game.creatures.has(heap[-1])])
 	# take one: the arrow goes, then the body (clear the rest away so E can only mean this one)
 	for c2 in game.creatures.keys():
@@ -3431,6 +3431,14 @@ func _follow() -> void:
 	var cave := {"power": false, "planks": 0, "boat": 0.0, "rode": false, "told": false, "lit": 0}
 	while true:
 		await _wait(1.0)
+		# the host's --pt-bodies: bodies that come back out of its save lie dead here too, with their arrows over them
+		if Settings.has_arg("pt-bodies") and not scenes_seen.has("bodies"):
+			var lying: Array = game.creatures.values().filter(func(b: Creature) -> bool: return b.state == Creature.DEAD and b.has_loot())
+			if lying.size() >= 17:
+				await _wait(3.0)
+				scenes_seen["bodies"] = true
+				var marked := lying.filter(func(b: Creature) -> bool: return is_instance_valid(b) and b._loot_mark != null and b.collision_layer == 0).size()
+				_check(marked >= 17, "follower: the bodies from the last game lie here too, each with its arrow (%d)" % marked)
 		# the host's --pt-butcher-lan: a body coming apart, stroke by stroke
 		for bc in game.creatures:
 			var bcr: Creature = game.creatures[bc]
@@ -3458,6 +3466,15 @@ func _follow() -> void:
 			if game.flags.has("tower_lamp") and not scenes_seen.has("lamp"):
 				scenes_seen["lamp"] = true
 				_check(gm.tower["globe"].visible, "follower: the fire tower's lamp burns here too")
+			if game.flags.has("tower_search") and not scenes_seen.has("beam") and gm.tower["shine"].visible:
+				var hp: Player = game.players.get(1)
+				var off: float = rad_to_deg((-(gm.tower["beam"] as Node3D).global_basis.z).angle_to(hp.look_dir())) if hp else 180.0
+				if off < 15.0:
+					scenes_seen["beam"] = true
+					_check(true, "follower: the searchlight shines where my friend looks (%.0f degrees apart)" % off)
+			if game.flags.has("tower_siren") and not scenes_seen.has("siren"):
+				scenes_seen["siren"] = true
+				_check(is_instance_valid(gm._siren) and gm._siren.playing, "follower: I hear the siren")
 			if int(game.flags.get("bag_sheepsquatch", 0)) >= 2 and not scenes_seen.has("board"):
 				scenes_seen["board"] = true
 				_check("Sheepsquatch   2" in gm.board.text, "follower: the board in the hunting cabin says the same ('%s')" % gm.board.text.replace("\n", ", "))
@@ -5184,6 +5201,10 @@ func _run() -> void:
 		await load("res://scripts/dev/pt_rim.gd").new().run(self)
 	elif Settings.has_arg("pt-gap"):   # --pt-gap --part2 --chapter=15: Ramshorn Woods, Mothman, the creek trail, the people back (scripts/dev/pt_gap.gd)
 		await load("res://scripts/dev/pt_gap.gd").new().run(self)
+	elif Settings.has_arg("pt-save"):   # --pt-save=quit|kill|pause, then --pt-save=back: carry on just where you were (scripts/dev/pt_save.gd)
+		await load("res://scripts/dev/pt_save.gd").new().run(self)
+	elif Settings.has_arg("pt-bodies"):   # --pt-bodies: what you shot is still there in the morning, on a roof, after a ride, after quitting (scripts/dev/pt_bodies.gd)
+		await load("res://scripts/dev/pt_bodies.gd").new().run(self)
 	elif Settings.has_arg("pt-map"):   # --pt-map: level buildings, no traps, everything reachable, over the whole valley (scripts/dev/pt_map.gd)
 		await load("res://scripts/dev/pt_map.gd").new().run(self)
 	elif Settings.has_arg("pt-sound"):   # --pt-sound: a voice for every line, a noise for every creature (scripts/dev/pt_sound.gd)

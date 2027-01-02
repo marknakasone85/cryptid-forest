@@ -534,7 +534,9 @@ static func fur(mi: MeshInstance3D, coat: ShaderMaterial) -> MeshInstance3D:
 	if layers <= 0 or mi.mesh == null:
 		return null
 	var near := _fur_child(mi, coat, layers, 0.0, FUR_NEAR)
-	_fur_child(mi, coat, maxi(3, layers / 3), FUR_NEAR, FUR_FAR)
+	var far := _fur_child(mi, coat, maxi(3, layers / 3), FUR_NEAR, FUR_FAR)
+	if far:
+		far.set_meta("far_fur", true)
 	return near
 
 

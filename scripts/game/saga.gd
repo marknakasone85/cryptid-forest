@@ -134,6 +134,7 @@ func begin() -> void:
 	if cinder() and d and d.has_method("set_spot"):
 		game._later(1.0, func() -> void: d.set_spot("boat", false))
 	game.flags.erase("ride_snally")
+	game.flags.erase("tower_siren")      # (nobody leaves a siren wailing overnight)
 	_steam_at = 0.0
 
 
@@ -263,8 +264,7 @@ func ride_end() -> bool:
 		return false
 	_arrive_on = false
 	game.flags.erase("aboard")
-	for cid in game.creatures.keys():
-		game.remove_creature(cid)
+	game._clear_living()
 	game._ride_stop.rpc()
 	game.set_flag("arrived", 0)
 	game.announce("Cinder Gap! Number 9 rolls into the old station yard. Light the lamps before dark!", Color(0.95, 0.85, 0.5), 7.0)
@@ -291,6 +291,7 @@ func host_tick(delta: float) -> void:
 	if _map_change:
 		return
 	hunt.tick(delta)
+	_siren_tick(delta)
 	_cave_t -= delta
 	if _cave_t <= 0.0:
 		_cave_t = 1.0
@@ -310,7 +311,7 @@ func host_tick(delta: float) -> void:
 				game.spawn_creature("fairy", at)
 		if _hall_left <= 0.0:
 			for cid in game.creatures.keys():
-				if (game.creatures[cid] as Creature).type == "fairy":
+				if (game.creatures[cid] as Creature).type == "fairy" and (game.creatures[cid] as Creature).state != Creature.DEAD:
 					game.remove_creature(cid)
 			game.set_flag("lights_beaten", 0)
 			game.announce("The dancing lights give up and drift away into the dark. Now get Wade out!", Color(0.7, 1.0, 0.8), 6.0)
@@ -320,7 +321,7 @@ func host_tick(delta: float) -> void:
 			game.set_flag("lights_gone", 0)
 			for cid in game.creatures.keys():
 				var c: Creature = game.creatures[cid]
-				if c.type == "fairy":
+				if c.type == "fairy" and c.state != Creature.DEAD:
 					game.remove_creature(cid)
 			game.announce("The dancing lights give up and fly back into the dark. Number 9 rolls on!", Color(0.7, 1.0, 0.8), 6.0)
 	# the yard lamps: all three lit -> done
@@ -401,6 +402,8 @@ func tick(delta: float) -> void:
 		var bd: float = boss.global_position.distance_to(_search_light.global_position) if boss else INF
 		if boss and boss.state != Creature.DEAD and bd > 2.0 and bd < 40.0:
 			_search_light.look_at(boss.global_position + Vector3.UP * 1.5, Vector3.UP)
+	if world.cinder and world.cinder.more:
+		world.cinder.more.aim_light(game, delta)
 	if _wisp and _wisp.visible:
 		_wisp.position.y = 1.6 + 0.3 * sin(game.now * 3.0)
 	hunt.local_tick()
@@ -431,6 +434,50 @@ func _lamp_burst() -> void:
 		_lamp_node.visible = false
 
 
+# ================================================================ the fire tower's switches
+const SIREN_SECS := 90.0     # it winds down by itself after this long
+var _siren_left := 0.0
+var _siren_t := 0.0
+
+
+## Host: on if it's off, off if it's on.
+func _tower_switch(what: String, by: int) -> void:
+	var on: bool = not game.flags.has(what)
+	if on:
+		game.flags[what] = by if what == "tower_search" else true
+	else:
+		game.flags.erase(what)
+	game._story.rpc(game.chapter, game.progress, game.flags)
+	if what == "tower_siren":
+		_siren_left = SIREN_SECS if on else 0.0
+		_siren_t = 2.5
+	if on and not _switch_told.has(what):
+		_switch_told[what] = true
+		match what:
+			"tower_lamp": game.announce("The fire tower's light is on! You can see it from all over Cinder Gap.", Color(1.0, 0.85, 0.5), 6.0)
+			"tower_search": game._tell.rpc("The searchlight shines where you look. Mothman can't stand it!")
+			"tower_siren": game.announce("The siren! Deer run from it, but the monsters come to see what it is. Get ready!", Color(1.0, 0.6, 0.4), 6.0)
+
+
+var _switch_told := {}
+
+
+## Host: while it wails, everything for a long way round hears it.
+func _siren_tick(delta: float) -> void:
+	if not game.flags.has("tower_siren"):
+		return
+	_siren_left -= delta
+	_siren_t -= delta
+	if _siren_left <= 0.0:
+		_tower_switch("tower_siren", 0)
+		return
+	if _siren_t <= 0.0:
+		_siren_t = 3.0
+		var at: Vector3 = world.cinder.more.tower["cab"]
+		game._noise(Vector3(at.x, world.terrain.sample(at.x, at.z), at.z), 150.0)
+		hunt.called()
+
+
 # ================================================================ things to press E on
 ## Everyone: something here to press E on? {key, kind: "saga", what, text, hold}
 func interact_at(pos: Vector3) -> Dictionary:
@@ -442,9 +489,10 @@ func interact_at(pos: Vector3) -> Dictionary:
 		var lp: Vector3 = world.locations["yard_lamp_%d" % (i + 1)]
 		if not game.flags.has("yard_lamp_%d" % (i + 1)) and game.chapter <= Story.P2 + 3 and pos.distance_to(lp) < 2.6:
 			return {"key": "lamp%d" % i, "kind": "saga", "what": "lamp_%d" % (i + 1), "text": "Press E  Light the lamp", "hold": 1.0}
-	# the fire tower's lamp: lit, it shows over the whole valley
-	if not game.flags.has("tower_lamp") and pos.distance_to(c.more.tower["lamp_at"]) < 1.9:
-		return {"key": "tower_lamp", "kind": "saga", "what": "tower_lamp", "text": "Press E  Light the tower lamp", "hold": 0.8}
+	# up in the fire tower: the light, the searchlight, the siren and the bed
+	var up: Dictionary = c.more.tower_at(game, game.local_player) if game.local_player else {}
+	if not up.is_empty():
+		return up
 	# the doors down into the cave (the cave itself takes you down: World.deep; these only keep them shut)
 	if pos.distance_to(world.locations["tour_door"]) < 2.6 and not (Profile.count("tour_key") > 0 or game.flags.has("tour_open")):
 		return {"key": "tour_l", "kind": "none", "text": "Locked. Opal has the key."}
@@ -527,10 +575,11 @@ func _use_req(what: String) -> void:
 			_lamp_lit_fx.rpc(int(what.substr(5)) - 1)
 		return
 	match what:
-		"tower_lamp":
-			if not game.flags.has("tower_lamp"):
-				game.set_flag("tower_lamp", by)
-				game.announce("The fire tower's lamp is burning! You can see it from all over Cinder Gap.", Color(1.0, 0.85, 0.5), 6.0)
+		"tower_lamp", "tower_search", "tower_siren":
+			var p: Player = game.players.get(by)
+			if p == null or not world.cinder or not world.cinder.more.on_tower(p.global_position):
+				return
+			_tower_switch(what, by)
 		"boat":
 			_push_off(by)
 		"steam":

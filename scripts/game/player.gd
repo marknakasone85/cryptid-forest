@@ -1374,11 +1374,23 @@ func _scan_all() -> void:
 				# held, so a tap meant for the cabin door doesn't hand it over
 				_set_target({"key": "typo%d" % cid, "kind": "tailypo", "id": cid, "hold": _hold(0.8)}, "Press E  Give the Tailypo its tail back")
 				return
+	# of several bodies in reach: the one you're already on, or else the one you're nearest to and looking at
+	var body: Creature = null
+	var body_k := -INF
 	for cid in game.creatures:
 		var c: Creature = game.creatures[cid]
-		if c.state == Creature.DEAD and not c.harvested and c.global_position.distance_to(pos) < 2.8:
-			_set_target({"key": "c%d" % cid, "kind": "harvest", "id": cid, "hold": _hold(1.5)}, "Press E  Skin and butcher the %s ($%d at Mae's)" % [str(c.cfg["name"]).to_lower(), c.loot_worth()])
-			return
+		if c.state != Creature.DEAD or c.harvested:
+			continue
+		var d := c.global_position.distance_to(pos)
+		if d >= 2.8:
+			continue
+		var k := look_dir().dot((c.global_position + Vector3.UP * 0.3 - eye_pos()).normalized()) * 1.5 - d + (9.0 if _hold_key == "c%d" % cid else 0.0) - (2.0 if c._detail == 3 else 0.0)
+		if k > body_k:
+			body_k = k
+			body = c
+	if body:
+		_set_target({"key": "c%d" % body.cid, "kind": "harvest", "id": body.cid, "hold": _hold(1.5)}, "Press E  Skin and butcher the %s ($%d at Mae's)" % [str(body.cfg["name"]).to_lower(), body.loot_worth()])
+		return
 	# the water tower's ladder: E at the foot climbs up, E on the deck by the opening climbs down
 	if not climbing:
 		for lad in game.world.ladders:

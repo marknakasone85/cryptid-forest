@@ -262,7 +262,7 @@ func open_rest(where: String = "bed") -> void:
 	dlg_node = {"choices": choices}
 	dlg_name.text = "Rest"
 	dlg_name.add_theme_color_override("font_color", ACCENT)
-	dlg_role.text = "By the signal fire" if where == "fire" else "Cabin bed"
+	dlg_role.text = {"fire": "By the signal fire", "tower": "Up in the fire tower"}.get(where, "Cabin bed")
 	dlg_text.text = text
 	dlg_text.visible_characters = 0
 	_type_chars = 0.0
@@ -359,11 +359,13 @@ func toggle_pause() -> void:
 		(b as Control).visible = Net.is_host()
 	# Playing alone: really pause. With friends the world has to keep going for them.
 	var solo: bool = Net.players.size() <= 1
+	if game and Net.is_host():
+		game.save_campaign()
 	get_tree().paused = solo
 	if _leave_btn:
 		_leave_btn.text = "Leave game"
 	if _pause_note:
-		_pause_note.text = "Game paused." if solo else "Other players are still in the woods. The world keeps moving while you're in this menu."
+		_pause_note.text = ("Game paused. Your game is saved." if not game.replay else "Game paused.") if solo else "Other players are still in the woods. The world keeps moving while you're in this menu."
 		if not Net.is_host():
 			_pause_note.text += " Only %s (the host) can end the game or switch chapters." % Net.player_name(1)
 

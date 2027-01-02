@@ -519,6 +519,16 @@ func _refresh_lobby() -> void:
 	_refresh_lobby_info()
 
 
+## "  ·  saved today at 10:08": so you can see it's your last game.
+func _saved_when(s: String) -> String:
+	if s.length() < 16:
+		return ""
+	var today := Time.get_date_string_from_system()
+	var t := Time.get_datetime_dict_from_datetime_string(s, false)
+	var months := ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+	return "  ·  saved %s at %02d:%02d" % ["today" if s.begins_with(today) else "on %d %s" % [int(t["day"]), months[int(t["month"])]], int(t["hour"]), int(t["minute"])]
+
+
 func _refresh_lobby_info() -> void:
 	if lobby_campaign == null:
 		return
@@ -539,6 +549,7 @@ func _refresh_lobby_info() -> void:
 		line += "  ·  Chapter %d: %s" % [Story.chapter_number(chapter), str(Story.chapter_at(chapter)["title"])]
 	elif chapter >= 0:
 		line += "  ·  %s" % str(Story.chapter_at(chapter)["title"])
+	line += _saved_when(str(c.get("saved", "")))
 	if not Net.is_host() and not c.has("seed"):
 		line = "You're joining %s's campaign." % Net.player_name(1)   # a joiner doesn't have the host's save
 	lobby_campaign.text = line
@@ -562,14 +573,14 @@ func _refresh_lobby_info() -> void:
 		start_btn.text = "Play: start Day 1" if fresh else "Play: carry on, Day %d" % day
 		if Settings.part2:
 			lobby_info.text = "Hollow Creek's story is done, but Earl's friend Wade is still missing. Earl needs you. (Easy is best for little ones.)"
-			start_btn.text = "Play: go down the Deep Line" if fresh else "Play: carry on"
+			start_btn.text = "Play: go down the Deep Line" if fresh else "Play: carry on, Day %d" % day
 	elif host:
 		var addrs: Array = Net.local_addresses()
 		var at := ", ".join(PackedStringArray(addrs)) if not addrs.is_empty() else "(no local network address found: are you on Wi-Fi?)"
 		lobby_info.text = "Friends on the same Wi-Fi can join at: %s\nThey'll also see your camp in their \"Games on your network\" list." % at
 		start_btn.text = "Start: Day 1" if fresh else "Continue: Day %d" % day
 		if Settings.part2:
-			start_btn.text = "Start: the Deep Line" if fresh else "Continue"
+			start_btn.text = "Start: the Deep Line" if fresh else "Continue: Day %d" % day
 	else:
 		lobby_info.text = "Waiting for the host to start..."
 	start_btn.visible = host

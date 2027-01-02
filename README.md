@@ -118,7 +118,8 @@ Godot is installed with Homebrew (`brew install --cask godot`).
 
 Click the big **Play** button. In **Your camp**, pick **Easy**, **Normal** or **Hard** and click **Play**.
 "Loading Hollow Creek..." shows while the woods are built (the first time on a computer can take a minute).
-Your story is saved on this computer, and **Play** carries on where you left off. On an older Mac, if the
+Your story is saved on this computer, all by itself (every 20 seconds, when you pause and when you quit), and **Play**
+carries on right where you stood. On an older Mac, if the
 game runs slowly it switches to simpler graphics by itself (Settings on the home screen changes it back).
 
 ### Monsters & dangerous animals
@@ -146,7 +147,8 @@ With it on, an animal or monster is skinned and cut up piece by piece while the 
 4. The first time you host, macOS may ask whether Godot can accept incoming network connections:
    click **Allow**.
 
-The host's computer keeps the shared world (day counter, story, signal fires) and saves it.
+The host's computer keeps the shared world (day counter, story, signal fires, where everyone stood, bodies still to skin)
+and saves it. Each computer has its own saves: a story started on one isn't on the other.
 Each player's character (level, skills, money, gear, inventory) is saved on their own computer.
 
 ## Controls

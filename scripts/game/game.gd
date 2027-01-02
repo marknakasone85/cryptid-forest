@@ -81,7 +81,7 @@ var _siege_wave := 0.0
 var _t_siege := 0.0
 var _siege_near := false     # someone is at the farm while the siege is on (it pauses otherwise)
 var ride_on := false         # the train is running
-const MAX_BODIES := 16        # bodies with loot on them stay until taken; past this many, the oldest go
+const MAX_BODIES := 220       # bodies with loot on them stay until taken (a good night is over 100); past this many, small old ones go
 var ride_t := 0.0            # seconds since the whistle
 var ride_len := 0.0          # metres the engine's nose travels before the end
 var _ride_spawn := 3.0
@@ -120,6 +120,7 @@ func _ready() -> void:
 	chapter = int(c.get("chapter", 0))
 	progress = c.get("progress", {}).duplicate(true)
 	flags = c.get("flags", {}).duplicate(true)
+	_where = (c.get("where", {}) as Dictionary).duplicate(true)
 	start_at = str(c.get("start_at", ""))   # (only ever in a throwaway copy: the main save never has it)
 	if Settings.has_arg("start-at"):
 		start_at = Settings.arg("start-at")
@@ -289,6 +290,12 @@ func _spawn_player(id: int) -> void:
 		var tf: Vector3 = world.deep.top_face
 		spawn = (world.locations["deep_top"] as Vector3) + tf * (0.6 + 0.4 * (i % 2)) + tf.cross(Vector3.UP) * (1.2 * i)
 		spawn.y = world.terrain.sample(spawn.x, spawn.z) + 0.5
+	var back := _place_of(id)
+	if not back.is_empty() and not Settings.has_arg("teleport"):
+		spawn = Vector3(float(back[0]), float(back[1]) + 0.15, float(back[2]))
+		p.yaw = float(back[3])
+		if p.is_local:
+			_back_at = spawn
 	if p.is_local and Settings.has_arg("teleport") and world.locations.has(Settings.arg("teleport")):
 		var at: Vector3 = world.locations[Settings.arg("teleport")]
 		spawn = at if Settings.has_arg("exact") else at + Vector3(0, 0.0, 9.0)   # --exact: right on the spot
@@ -301,7 +308,10 @@ func _spawn_player(id: int) -> void:
 		var face := world.town_center - spawn
 		if start_at == "deep" and world.deep:
 			face = world.deep.top_cage - spawn
-		p.yaw = atan2(-face.x, -face.z)
+		if back.is_empty():
+			p.yaw = atan2(-face.x, -face.z)
+		elif back.size() > 4:
+			p.pitch = float(back[4])
 		if Settings.has_arg("look"):
 			p.yaw = deg_to_rad(float(Settings.arg("look")))
 		if Settings.has_arg("face") and world.locations.has(Settings.arg("face")):   # screenshots: look at a place
@@ -435,9 +445,12 @@ func _begin() -> void:
 	if chapter > 0 or progress.get("talk_sheriff", false) == true:
 		_later(11.0, _easy_kit)   # otherwise the Sheriff hands it over when you first meet her
 	_story_world()
+	_later(0.8, _settle_in)
 	if replay:
 		hud.message("Replaying this chapter. Your main campaign is safe.", Color(0.7, 0.9, 1.0), 8.0)
 	if multiplayer.is_server():
+		if not replay:
+			_bodies_back(Net.campaign.get("bodies", []))
 		_debug_spawns()
 	if Settings.has_arg("search-test") and local_player:
 		_search_test()  # runs on joiners too
@@ -490,16 +503,109 @@ func _later(t: float, cb: Callable) -> void:
 func snapshot() -> Dictionary:
 	return {"seed": campaign_seed, "day": day, "hour": hour, "chapter": chapter, "progress": progress,
 		"flags": flags, "beacons": _beacon_states(), "difficulty": diff_id,
-		"best": maxi(best_chapter, chapter), "replay": replay, "traps": traps.states() if traps.on_this_map() and not replay else []}.merged({"start_at": start_at, "part": 2} if start_at != "" and (replay or Settings.part2) and (not Settings.part2 or chapter <= Story.P2 + 1) else {})
+		"best": maxi(best_chapter, chapter), "replay": replay, "traps": traps.states() if traps.on_this_map() and not replay else [],
+		"bodies": _body_list(), "where": _where.duplicate(true), "saved": Time.get_datetime_string_from_system(false, true)}.merged({"start_at": start_at, "part": 2} if start_at != "" and (replay or Settings.part2) and (not Settings.part2 or chapter <= Story.P2 + 1) else {})
+
+
+## The bodies nobody has skinned yet, for the save: [kind, x, y, z, facing, arrows in it, other ammo in it].
+func _body_list() -> Array:
+	var out := []
+	if replay or not traps.on_this_map():
+		return out
+	for cid in creatures:
+		var c: Creature = creatures[cid]
+		if c.state == Creature.DEAD and c.has_loot():
+			var p := c.position   # (not global_position: this also runs while the game is being closed)
+			out.append([c.type, snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01), snappedf(c.yaw, 0.01), c.arrows_in, c.get_meta("ammo_in", {})])
+	return out
+
+
+# ------------------------------------------------------------ carrying on where you were
+## The host saves the world every SAVE_EVERY seconds, when it's paused, when you switch to another program, and when the
+## game closes (as well as at dawn and after every goal). Everyone's place is in it: {"map", "host": [x, y, z, facing,
+## looking up or down], a friend's name: the same}.
+const SAVE_EVERY := 20.0
+var _t_save := SAVE_EVERY
+var _where := {}
+var _closing := false            # the game is being closed: everything in it has gone already
+var _back_at := Vector3.INF      # (each computer) where you carried on from
+
+
+## Host: where everybody stands. Not on the train, a ladder or the cave's boat, nor while they're down or in the air: then the
+## place from a moment before counts.
+func _note_places() -> void:
+	if not started or ride_on or _closing or not traps.on_this_map() or (world.deep and world.deep.has_method("boat_moving") and world.deep.boat_moving()):
+		return
+	if str(_where.get("map", "")) != world.map:
+		_where = {"map": world.map}
+	for id in players:
+		var p: Player = players[id]
+		if not p.alive() or p.riding or p.net_ride or p.climbing:
+			continue
+		var at := p.global_position
+		var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.5, at + Vector3.DOWN * 0.7, GameData.L_WORLD)
+		if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			continue
+		_where[_place_key(id)] = [snappedf(at.x, 0.01), snappedf(at.y, 0.01), snappedf(at.z, 0.01), snappedf(p.yaw, 0.01), snappedf(p.pitch, 0.01)]
+
+
+func _place_key(id: int) -> String:
+	return "host" if id == 1 else "friend " + str(Net.players.get(id, {}).get("name", ""))
+
+
+## Where this player was when the game was saved: [x, y, z, facing, looking up or down], or [] (a new story, a replay, another valley).
+func _place_of(id: int) -> Array:
+	if replay or str(_where.get("map", "")) != world.map or (bool(_chapter().get("arrive", false)) and not flags.has("arrived")):
+		return []
+	var e = _where.get(_place_key(id), [])
+	return e if e is Array and (e as Array).size() >= 4 else []
+
+
+## A moment after you carry on: if something is in the way there now (a newer version moved a wall), out to open ground.
+func _settle_in() -> void:
+	var me := local_player
+	if me == null or _back_at == Vector3.INF:
+		return
+	var said := "You're right where you left off.  %s" % clock_text().replace("DAY", "Day")
+	var q := PhysicsRayQueryParameters3D.create(me.global_position + Vector3.UP * 0.6, me.global_position + Vector3.DOWN * 3.0, GameData.L_WORLD)
+	if me.global_position.y < _back_at.y - 3.0 or get_world_3d().direct_space_state.intersect_ray(q).is_empty() or me._ways_out(me.global_position) == 0:
+		if me.unstick() == "" or me.global_position.y < _back_at.y - 30.0:
+			me.global_position = world.town_spawn + Vector3.UP * 0.5
+		said = clock_text().replace("DAY", "Day")
+	hud.message(said, Color(0.75, 0.95, 0.7), 7.0)
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT] and started and not _closing and _t_save < SAVE_EVERY - 1.0:
+		save_campaign()
+
+
+## Host, as the game starts: what you shot last time still lies there.
+func _bodies_back(list: Array) -> void:
+	for e in list:
+		if not e is Array or (e as Array).size() < 5 or not GameData.CREATURES.has(str(e[0])) or creatures.size() > MAX_BODIES + 20:
+			continue
+		var cid := next_cid
+		next_cid += 1
+		_spawn_c.rpc(cid, str(e[0]), Vector3(float(e[1]), float(e[2]) + 0.1, float(e[3])), 1.0)
+		var c: Creature = creatures.get(cid)
+		if c == null:
+			continue
+		c.lie_dead(float(e[4]))
+		c.arrows_in = int(e[5]) if (e as Array).size() > 5 else 0
+		if (e as Array).size() > 6 and e[6] is Dictionary and not (e[6] as Dictionary).is_empty():
+			c.set_meta("ammo_in", (e[6] as Dictionary).duplicate())
 
 
 func save_campaign() -> void:
+	_t_save = SAVE_EVERY
 	if local_player:
 		local_player.save_survival()
 	Profile.save_profile()
 	# Net.is_host(), not multiplayer.is_server(): after a client leaves (or the host quits) the peer is
 	# already offline, which counts as "server", and the host's world would overwrite this computer's save.
 	if Net.is_host() and not replay:
+		_note_places()
 		Net.save_campaign(snapshot())
 
 
@@ -509,6 +615,7 @@ func _beacon_states() -> Array:
 
 func _exit_tree() -> void:
 	get_tree().paused = false
+	_closing = true
 	if started:
 		save_campaign()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -624,6 +731,10 @@ func _process(delta: float) -> void:
 	for b in world.beacons:
 		if b["fire"]:
 			Mats.flicker(b["fire"], now + 3.0)
+	_t_detail -= delta
+	if _t_detail <= 0.0:
+		_t_detail = 0.5
+		_body_detail()
 	_debug_tick(delta)
 
 
@@ -641,6 +752,10 @@ func _physics_process(delta: float) -> void:
 	if _t_clock <= 0.0:
 		_t_clock = 2.0
 		_clock.rpc(day, hour)
+		_note_places()
+	_t_save -= delta
+	if _t_save <= 0.0 and not ride_on:
+		save_campaign()
 	_t_trail -= delta
 	if _t_trail <= 0.0:
 		_t_trail = 1.5
@@ -829,7 +944,8 @@ func _rest_req(mode: String) -> void:
 		return
 	for pid in players:
 		var p: Player = players[pid]
-		if not p.downed and world.building_at(p.global_position + Vector3.UP * 0.5) == null and not world.by_lit_fire(p.global_position, 8.0):
+		if not p.downed and world.building_at(p.global_position + Vector3.UP * 0.5) == null and not world.by_lit_fire(p.global_position, 8.0) \
+				and not world.under_cover(p.global_position):   # (the fire tower's cab has a bed too)
 			_sleep_msg.rpc_id(who, "Everyone has to be inside or by a lit signal fire first. %s is still out." % p.player_name)
 			return
 	_rest_fx.rpc(mode)
@@ -2006,7 +2122,8 @@ func _ride_host(delta: float) -> void:
 	var tail := world.flat_to_world(Vector3.ZERO)
 	for cid in creatures.keys():
 		var c: Creature = creatures.get(cid)
-		if c and c.global_position.distance_to(tail) > 85.0 and cid != _boss_cid and not bool(c.cfg.get("keep_far", false)):
+		if c and c.global_position.distance_to(tail) > 85.0 and cid != _boss_cid and not bool(c.cfg.get("keep_far", false)) \
+				and not (c.state == Creature.DEAD and c.has_loot()):
 			remove_creature(cid)
 	if d >= ride_len and not _ride_end_sent:
 		_ride_end_sent = true
@@ -2108,9 +2225,16 @@ func ride_send(kind: String, n: int, s: float, side: float, out: float) -> void:
 		spawn_creature(kind, p)
 
 
-func _ride_finish() -> void:
+## Everything that's alive goes. Bodies you haven't skinned yet stay where they lie.
+func _clear_living() -> void:
 	for cid in creatures.keys():
-		remove_creature(cid)
+		var c: Creature = creatures.get(cid)
+		if c and not (c.state == Creature.DEAD and c.has_loot()):
+			remove_creature(cid)
+
+
+func _ride_finish() -> void:
+	_clear_living()
 	_boss_cid = 0
 	flags.erase("aboard")   # afterwards everyone stands on the platform again (Mae and Hank keep trading)
 	# "By morning you were in the city": the world you keep exploring wakes up to a new day
@@ -2325,7 +2449,7 @@ func _spawn_tick() -> void:
 			remove_creature(cid)
 	var counts := {}
 	var far: Array = []
-	var bodies: Array = []   # [dead_t, cid] of bodies still holding loot
+	var bodies: Array = []   # bodies still holding loot
 	var living_n := 0
 	for cid in creatures:
 		var c: Creature = creatures[cid]
@@ -2333,16 +2457,12 @@ func _spawn_tick() -> void:
 			counts[c.type] = int(counts.get(c.type, 0)) + 1
 			living_n += 1
 		elif c.has_loot():
-			bodies.append([c.dead_t, cid])
+			bodies.append(c)
 			continue   # a body waits for you however far you go (until too many pile up)
 		var np := nearest_player(c.global_position, false)
 		if c.group != "stalker" and not bool(c.cfg.get("keep_far", false)) and np and np.global_position.distance_to(c.global_position) > 190.0:
 			far.append(cid)
-	# too many bodies lying about: the oldest go first
-	if bodies.size() > MAX_BODIES:
-		bodies.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
-		for i in range(bodies.size() - MAX_BODIES):
-			far.append(bodies[i][1])
+	far.append_array(_too_many_bodies(bodies))
 	# Removing erases from `creatures`, which would silently end the loop above and under-count.
 	for cid in far:
 		remove_creature(cid)
@@ -2396,6 +2516,49 @@ func _spawn_tick() -> void:
 			var gs := grafton_spot(p.global_position)   # only ever one, on a riverbank
 			if gs != Vector3.INF:
 				spawn_creature("grafton", gs)
+
+
+## Every computer, twice a second: with a great many bodies about (a night's traps on a bridge: a hundred in a heap), only the
+## nearest are drawn with all their fur and glow. In a heap the ones right underneath aren't drawn at all until you get down
+## to them, and one arrow is enough for all of it.
+const FULL_BODIES := 8
+const PLAIN_BODIES := 20
+const HEAP := 5                # how many are drawn of those lying within an arm's length of each other
+var _t_detail := 0.5
+
+
+func _body_detail() -> void:
+	var eye := camera.global_position if is_instance_valid(camera) else Vector3.ZERO
+	var all: Array = []
+	var heaps := {}      # where -> how many there so far (the first to fall stay the ones you see, so nothing flickers)
+	for cid in creatures:
+		var c: Creature = creatures[cid]
+		if c.state != Creature.DEAD or c.harvested:
+			continue
+		var cell := Vector3i((c.global_position / 1.3).round())
+		var n := int(heaps.get(cell, 0))
+		heaps[cell] = n + 1
+		if n < HEAP:
+			all.append([c.global_position.distance_squared_to(eye), c.cid, c, n == 0])
+		else:
+			c.set_detail(3, false)
+	all.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	for i in range(all.size()):
+		(all[i][2] as Creature).set_detail(0 if i < FULL_BODIES else (1 if i < PLAIN_BODIES else 2), all[i][3])
+
+
+## Far too many bodies lying about: which ones go. What's worth least goes first (squirrels and fairies before any
+## bear), the oldest of those, and never one from the last minute or one somebody stands by.
+func _too_many_bodies(bodies: Array) -> Array:
+	if bodies.size() <= MAX_BODIES:
+		return []
+	var old: Array = []
+	for c: Creature in bodies:
+		var np := nearest_player(c.global_position, false)
+		if c.dead_t > 60.0 and (np == null or np.global_position.distance_to(c.global_position) > 15.0):
+			old.append([c.loot_worth(), -c.dead_t, c.cid])
+	old.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	return old.slice(0, bodies.size() - MAX_BODIES).map(func(e: Array) -> int: return e[2])
 
 
 # ------------------------------------------------------------ night prowlers
@@ -2593,12 +2756,18 @@ func despawn_later(c: Creature) -> void:
 	_despawn[c.cid] = true
 
 
+var _net_turn := 0
+
+
 func _send_creature_states() -> void:
 	if creatures.is_empty():
 		return
 	var arr: Array = []
+	_net_turn += 1
 	for cid in creatures:
 		var c: Creature = creatures[cid]
+		if c.state == Creature.DEAD and c.settled and c.dead_t > 5.0 and (int(cid) + _net_turn) % 12 != 0:
+			continue   # (a body lying still: once a second is plenty, and there can be many)
 		arr.append([cid, c.global_position, c.yaw, c.state, c.net_flags(), snappedf(c.hp / maxf(c.max_hp, 1.0), 0.01)])
 	_cstates.rpc(arr)
 

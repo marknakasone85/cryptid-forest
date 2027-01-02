@@ -1074,7 +1074,24 @@ func _gear_gens() -> Dictionary:
 		"clink": [_clink, false],
 		"glow_snap": [_glow_snap, false],
 		"spike": [_spike_ring, false],
+		"siren": [_siren, true],
 	}
+
+
+## The fire tower's siren: two rings of holes spinning in step, so two notes a minor third apart, rising and falling.
+## Every note fits the loop a whole number of times, so there's no click where it starts again.
+func _siren() -> PackedFloat32Array:
+	var secs := 6.0
+	var o := _buf(secs)
+	var p1 := 0.0
+	for i in range(o.size()):
+		var t := float(i) / RATE
+		p1 += TAU * (400.0 - 110.0 * cos(TAU * t / secs)) / RATE
+		var p2 := p1 * 1.2
+		var x := sin(p1) + 0.5 * sin(2.0 * p1) + 0.34 * sin(3.0 * p1) + 0.2 * sin(4.0 * p1) + 0.12 * sin(5.0 * p1)
+		x += 0.7 * (sin(p2) + 0.5 * sin(2.0 * p2) + 0.3 * sin(3.0 * p2))
+		o[i] = x * (0.8 - 0.2 * cos(TAU * t / secs)) + _nz() * 0.05
+	return o
 
 
 ## The crossbow: a deep thunk and the string's short twang.

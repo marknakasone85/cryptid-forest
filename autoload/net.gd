@@ -254,12 +254,8 @@ func _set_roster(r: Dictionary) -> void:
 
 # ------------------------------------------------------------ campaign
 func load_campaign() -> Dictionary:
-	if FileAccess.file_exists(campaign_path):
-		var f := FileAccess.open(campaign_path, FileAccess.READ)
-		var d = JSON.parse_string(f.get_as_text()) if f else null
-		if typeof(d) == TYPE_DICTIONARY and d.has("seed"):
-			return d
-	return new_campaign()
+	var d: Dictionary = Settings.read_safely(campaign_path)
+	return d if d.has("seed") else new_campaign()
 
 
 func new_campaign() -> Dictionary:
@@ -297,9 +293,7 @@ func _set_difficulty(id: String) -> void:
 
 func save_campaign(data: Dictionary) -> void:
 	campaign = data
-	var f := FileAccess.open(campaign_path, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(data, "\t"))
+	Settings.write_safely(campaign_path, JSON.stringify(data, "\t"))
 
 
 func reset_campaign() -> void:
@@ -312,6 +306,9 @@ func reset_campaign() -> void:
 	if back > 0:
 		Profile.add_item("trap", back)
 		Profile.save_profile()
+	var old: Dictionary = Settings.read_safely(campaign_path)
+	if int(old.get("day", 1)) > 1 or int(old.get("chapter", 0)) > 0:   # (pressed by mistake? The old one is kept beside it)
+		Settings.write_safely(campaign_path.trim_suffix(".json") + "_before_new.json", JSON.stringify(old, "\t"))
 	campaign = new_campaign()
 	campaign["difficulty"] = keep
 	save_campaign(campaign)

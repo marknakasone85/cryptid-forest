@@ -130,6 +130,7 @@ Each computer keeps its own saves, in a folder for each game:
 - **Linux:** `~/.local/share/godot/app_userdata/Cryptid Forest/`
 
 The host's computer keeps the shared world (campaign), and each player's character is saved on their own computer.
+Beside each save is the one before it (`.bak`): the game uses it by itself if the newest one is ever broken.
 
 ## Updating
 

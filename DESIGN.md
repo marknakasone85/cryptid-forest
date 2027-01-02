@@ -750,6 +750,33 @@ then the monster tearing them apart, kind of like Dead Space."
 - Robot checks: `--pt-guns`, `--pt-death` (every monster), `--pt-death-lan` with a `--follow` friend. Speed:
   `--bench=SECS`. Pictures: scenes/gun_test.tscn, scenes/people_test.tscn, `--death=KIND --death-sheet=FILE`.
 
+### v0.21 — "Right where you left off" (both games, built 2027-01-02)
+The user: "your making the bodies disapear on me again, i shot them all night but can't get body in morning"; "in the fire
+watch tower i can't use the bed… have a search light on front, light switch on wall, keep the bed, you can turn all of
+these on and off. you can also use a siren to make noise"; "please make sure saves pick up in right spot or day"; and, to
+the other session: "16 ? i can wast 100 cryptids in one night" (traps on the rope bridge, head shots for what they hold).
+- **Bodies wait for you**, with no time limit. What took them: at most 16 of them, fairies and squirrels counted, the oldest
+  (the best) first; half an hour at most; and anything more than 1.5 m above the ground below it, so everything on a
+  bridge, a deck or a roof, went after 4 minutes. Now: `Game.MAX_BODIES` 220, and past that what's worth least goes first,
+  never one from the last minute or near you (`_too_many_bodies`). `World.can_walk_to()` feels its way along
+  what a body lies on (a bridge to the bank, a deck to its ladder); only one on a roof or a tank rolls off
+  (`World.ground_beside`). They also stay through train rides, and they're in the save (`_body_list`, `_bodies_back`).
+- **A heap of a hundred** costs about 5 ms a frame at most: a body at rest does next to nothing (`Creature._at_rest`), only the nearest
+  have all their fur, of those lying on top of each other five are drawn, with one arrow for them all (`Game._body_detail`).
+  E takes the one you're nearest to and looking at; hold it to go through a heap.
+- **Saving.** Besides dawn and every goal: every 20 s, when you pause, switch to another program or close the game. In it: where
+  everyone stood (`_where`, by name; never on a train, ladder or boat) and the bodies. Written to a new file first, and
+  the one before stays as `.bak`, used if the newest is broken (`Settings.write_safely`, `read_safely`; the character
+  too). "New campaign" keeps the old story as `campaign_before_new.json`. The lobby says when it was saved.
+- **The fire tower's cab:** a bed to rest in (it counts as indoors), and on its posts a light switch, the searchlight's
+  lever and the siren's button: look at one and press E, on and off (`cinder_more.tower_at`, flags `tower_lamp`, `tower_search`,
+  `tower_siren`). The searchlight shines where the one who switched it on looks, 130 m; it doesn't scare the game or
+  the monsters, except Mothman and the Snallygaster. The siren makes deer run and brings the monsters (`hunt.called`); it
+  winds down after 90 s, and is never on in a loaded game.
+- The background music is the one from the first version, the same in both places: the user likes it. Leave it as it is.
+- Tests: `--pt-bodies[=night|odd|many|save|ride|bridge]` (and `=cost`, in a window), `--pt-gap=places`, and
+  `--pt-save=quit|kill|pause` followed by `--pt-save=back` with the same HOME and `--profile`.
+
 ### v0.20 — "Blackdamp" (both games, built 2027-01-02)
 The user: "i some how started the train to ceader gap without filling water"; "more monsters chasing the train would be
 cool and having the train ride be longer"; "some animal or monster for the mine, not too many but something. maybe an evil

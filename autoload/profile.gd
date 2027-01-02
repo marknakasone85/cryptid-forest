@@ -83,13 +83,8 @@ func reset_character() -> void:
 
 func load_profile() -> void:
 	reset_character()
-	if not FileAccess.file_exists(_path):
-		return
-	var f := FileAccess.open(_path, FileAccess.READ)
-	if f == null:
-		return
-	var data = JSON.parse_string(f.get_as_text())
-	if typeof(data) != TYPE_DICTIONARY:
+	var data: Dictionary = Settings.read_safely(_path)
+	if data.is_empty():
 		return
 	player_name = str(data.get("name", ""))
 	level = int(data.get("level", 1))
@@ -145,9 +140,7 @@ func save_profile() -> void:
 		"items": items, "weapons": weapons, "slots": slots, "mags": mags, "armor": armor,
 		"armors": armors, "days_best": days_survived_best, "torch_burn": torch_burn, "kills": kills,
 	}
-	var f := FileAccess.open(_path, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(data, "\t"))
+	Settings.write_safely(_path, JSON.stringify(data, "\t"))
 
 
 # ------------------------------------------------------------ skills & XP
