@@ -24,6 +24,11 @@ func run(p) -> void:
 	if wild != Vector3.INF:
 		await pt._walk_to(wild)
 	await pt._wait(0.5)
+	await _dwarfs()
+	if Settings.arg("pt-monsters", "") == "dwarfs":   # --pt-monsters=dwarfs: only these
+		await pt._clear_creatures()
+		game.hour = h0
+		return
 	await _kills()
 	await _solid()
 	await _heads()
@@ -42,6 +47,67 @@ func _check(ok: bool, what: String) -> void:
 func _at(dist: float) -> Vector3:
 	var p: Vector3 = pt._clear_spot(dist)
 	return Vector3(p.x, game.world.terrain.sample(p.x, p.z), p.z)
+
+
+# ------------------------------------------------------------ the dwarfs (they stay to the end, slower, in threes)
+func _dwarfs_now() -> int:
+	var n := 0
+	for cid in game.creatures:
+		var c: Creature = game.creatures[cid]
+		n += int(c.type == "dwarf" and c.state != Creature.DEAD)
+	return n
+
+
+func _dwarfs() -> void:
+	var day0: int = game.day
+	var ch0: int = game.chapter
+	var had: bool = game.flags.has("truce")
+	game.day = 9
+	game.flags["truce"] = true
+	game.flags.erase("dwarfs_back")
+	game.chapter = 6
+	_check(str(game._chapter()["title"]) == "Knockers in the Mine", "the bread goes on the stone in chapter index 6 (%s)" % game._chapter()["title"])
+	var most := {6: 0, 11: 0}
+	for ch: int in most:
+		game.chapter = ch
+		for i in range(150):
+			game._spawn_tick()
+			most[ch] = maxi(most[ch], _dwarfs_now())
+			if i % 10 == 9:   # the others would fill the woods up
+				for cid in game.creatures.keys():
+					if (game.creatures[cid] as Creature).type != "dwarf":
+						game.remove_creature(cid)
+				await pt.get_tree().process_frame
+	_check(most[6] == 0, "after the bread, none come for the rest of that chapter (%d)" % most[6])
+	_check(most[11] == 3 and game.flags.has("dwarfs_back"), "later they're back, never more than three at a time on day 9 (%d)" % most[11])
+	await pt._clear_creatures()
+	# in town at night: also one group at most
+	var at: Vector3 = me.global_position
+	await pt._walk_to(game.world.town_center + Vector3(0, 0, 4))
+	var town := 0
+	for i in range(40):
+		game._t_prowl = 0.0
+		game._prowl_tick(0.1, [me])
+		town = maxi(town, _dwarfs_now())
+	_check(town <= 3, "and at the edge of town (%d)" % town)
+	await pt._clear_creatures()
+	await pt._walk_to(at)
+	# one that's after you: faster than a walk, slower than a run
+	var c: Creature = game.spawn_creature("dwarf", _at(26.0))
+	c.target_id = me.peer_id
+	c.state = Creature.CHASE
+	var top := 0.0
+	for i in range(20):
+		await pt._wait(0.1)
+		if is_instance_valid(c) and c.state == Creature.CHASE:
+			top = maxf(top, Vector2(c.velocity.x, c.velocity.z).length())
+	_check(top > GameData.PLAYER_WALK and top < GameData.PLAYER_SPRINT - 1.5, "a dwarf after you does %.1f m/s (you walk %.1f and run %.1f)" % [top, GameData.PLAYER_WALK, GameData.PLAYER_SPRINT])
+	await pt._clear_creatures()
+	game.day = day0
+	game.chapter = ch0
+	if not had:
+		game.flags.erase("truce")
+	game.flags.erase("dwarfs_back")
 
 
 # ------------------------------------------------------------ kill scenes (Creature.pose_finisher and friends)

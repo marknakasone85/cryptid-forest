@@ -423,7 +423,7 @@ const CAR_TOP := {"loco": 4.0, "tender": 3.0, "coach": 4.0, "flat": 1.4}
 var flat_berth := 0.6   # Easy keeps monsters a little further from the riders (the game sets it per ride)
 
 
-func off_train(p: Vector3, r: float) -> Vector3:
+func off_train(p: Vector3, r: float, low: bool = false) -> Vector3:   # (`low`: the little lights don't come over the deck either)
 	var n := train_cars.size()
 	for i in range(n):
 		var c: Dictionary = train_cars[i]
@@ -432,7 +432,7 @@ func off_train(p: Vector3, r: float) -> Vector3:
 		var flat := str(c["kind"]) == "flat"
 		var hl := float(c["length"]) * 0.5
 		var hw := 1.45 + r + (flat_berth if flat else 0.2)
-		if lp.y > float(CAR_TOP.get(c["kind"], 3.5)) or lp.y < -3.0 or absf(lp.x) >= hw or absf(lp.z) > hl + 0.1:
+		if lp.y > float(CAR_TOP.get(c["kind"], 3.5)) + (2.5 if low and flat else 0.0) or lp.y < -3.0 or absf(lp.x) >= hw or absf(lp.z) > hl + 0.1:
 			continue
 		var out_front := lp.z + hl + r if i == 0 else INF   # local -Z is the way the train goes
 		if out_front < hw - absf(lp.x):

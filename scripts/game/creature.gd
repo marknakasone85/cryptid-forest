@@ -196,6 +196,27 @@ func setup(id: int, kind: String, g: Game, hp_mult: float) -> void:
 	voice_cd = randf_range(3.0, 12.0)
 
 
+## A dwarf of the Blackdamp gang (blackdamp: the bad air of old mines): the same dwarf with a green lamp on his cap
+## and green eyes, not much afraid of a flashlight, and about by day too. Every computer works it out for itself
+## (Game._spawn_c).
+var blackdamp := false
+func make_blackdamp() -> void:
+	blackdamp = true
+	cfg = cfg.duplicate()
+	cfg["name"] = "Blackdamp dwarf"
+	cfg["light_fear"] = 0.6
+	cfg["night_only"] = false
+	cfg["damage"] = 8.0
+	if not rig.has("head"):
+		return
+	var head: Node3D = rig["head"]
+	var green := Mats.glow(Color(0.35, 1.0, 0.45), 2.6)
+	Mats.cyl(head, 0.032, 0.036, 0.05, Vector3(0, 0.1, 0.155), Mats.solid(Color(0.45, 0.33, 0.15), 0.4, 0.7), Vector3(PI * 0.5, 0, 0), 10)
+	Mats.ball(head, 0.03, Vector3(0, 0.1, 0.185), green, Vector3.ONE, 8)
+	for x: float in [-0.048, 0.048]:
+		Mats.ball(head, 0.0125, Vector3(x, 0.011, 0.1075), green, Vector3.ONE, 8)
+
+
 const BUTCHER := preload("res://scripts/game/butcher.gd")
 const SCULPT := preload("res://scripts/game/sculpt.gd")
 const MOTION := preload("res://scripts/game/monster_motion.gd")
@@ -1516,7 +1537,7 @@ func _move(delta: float) -> void:
 			global_position = game.world.deep.nearest_open(global_position)
 			velocity = Vector3.ZERO
 	if game.ride_on:   # the rolling train isn't solid: don't let it hide under (or in) the cars
-		var out: Vector3 = game.world.off_train(global_position, float(cfg["radius"]))
+		var out: Vector3 = game.world.off_train(global_position, float(cfg["radius"]), group == "swarm")
 		if out != global_position:
 			global_position = out
 	_face(delta, hv)

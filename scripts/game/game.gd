@@ -89,7 +89,8 @@ var _ride_fx := 0
 var _ride_end_sent := false
 var _t_ride_sync := 0.0
 var _boss_cid := 0
-const RIDE_SPEED := 4.4
+const RIDE_SPEED := 3.3      # slower than a dwarf runs: they keep up beside the train until they're shot or burned
+var ride_speed := RIDE_SPEED
 var ride_s0 := 0.0            # where along the track this ride starts (Hollow Creek's last ride: the station)
 var ride_fade := true         # the screen fades out as the ride ends (into a tunnel)
 const SAGA := preload("res://scripts/game/saga.gd")   # Cryptid Forest 2's story events (preloaded: exports)
@@ -1434,8 +1435,11 @@ func _goal(id: String) -> Dictionary:
 
 ## A goal can wait for another ("after"): you can't take the toolbox before the knockers let you in.
 func goal_ready(o: Dictionary) -> bool:
-	var a := str(o.get("after", ""))
-	return a == "" or progress.get(a, false) == true
+	var a = o.get("after", [])   # one goal, or a list of them
+	for id in (a if a is Array else [a]):
+		if str(id) != "" and progress.get(str(id), false) != true:
+			return false
+	return true
 
 
 ## Parts a "use" goal still needs (each player hands over whatever they carry).
@@ -1450,6 +1454,8 @@ func _missing_parts(o: Dictionary) -> Array:
 ## Why you can't do this yet ("" = you can).
 ## Cryptid Forest 2: a goal with "tool" (e.g. "pick") needs you to carry that tool (Player.has_tool); "lack_tool" says so.
 func point_lack(o: Dictionary) -> String:
+	if not goal_ready(o):
+		return str(o.get("not_yet", "Not yet."))
 	if o.has("tool") and local_player and not local_player.has_tool(str(o["tool"])):
 		return str(o.get("lack_tool", "You need the %s for this." % str(GameData.WEAPONS.get(str(o["tool"]), GameData.ITEMS.get(str(o["tool"]), {"name": o["tool"]}))["name"]).to_lower()))
 	match str(o["type"]):
@@ -1482,8 +1488,8 @@ func story_points() -> Array:
 		var t := str(o["type"])
 		if progress.get(id, false) == true or not (t == "pickup" or t == "use" or t == "deliver"):
 			continue
-		if not goal_ready(o) or not world.locations.has(str(o["at"])):
-			continue
+		if not world.locations.has(str(o["at"])) or (not goal_ready(o) and not o.has("not_yet")):
+			continue   # (with "not_yet" it says what has to be done first)
 		out.append({"id": id, "o": o, "pos": world.locations[str(o["at"])]})
 	return out
 
@@ -1775,11 +1781,49 @@ func _siege_state(left: float, starting: bool) -> void:
 
 
 # ------------------------------------------------------------ Last Train Out
+## Each ride stops on the way (a tree over the track, low steam): the line is short, and a train standing still while
+## things come out of the woods is the best part. All of it follows from the ride clock, so every computer agrees.
+## {at: metres along the ride, secs, why: "tree", "rocks" or "steam", title, sub}
+var ride_stops: Array = []
+var ride_stop := -1            # which one the train stands at now (-1: rolling)
+var _ride_block: Node3D        # what lies across the track
+var _ride_hit := -1            # host: the last stop whose rush of monsters came
+const RIDE_BRAKE := 1.0
+
+
 func _ride_dist(t: float) -> float:
-	var t1 := RIDE_SPEED / RIDE_ACCEL
+	var d := 0.0
+	var t_up := ride_speed / RIDE_ACCEL
+	var t_down := ride_speed / RIDE_BRAKE
+	for st: Dictionary in ride_stops:
+		var far := float(st["at"]) - d
+		var roll := (far - ride_speed * (t_up + t_down) * 0.5) / ride_speed   # (stops are never closer than 30 m)
+		if t < t_up + roll:
+			return d + _ride_free(t)
+		t -= t_up + roll
+		if t < t_down:
+			return float(st["at"]) - 0.5 * RIDE_BRAKE * (t_down - t) * (t_down - t)
+		t -= t_down
+		d = float(st["at"])
+		if t < float(st["secs"]):
+			return d
+		t -= float(st["secs"])
+	return d + _ride_free(t)
+
+
+## The stop the train stands at, this far into the ride (-1: none).
+func _ride_stop_at(d: float) -> int:
+	for i in range(ride_stops.size()):
+		if absf(d - float(ride_stops[i]["at"])) < 0.02:
+			return i
+	return -1
+
+
+func _ride_free(t: float) -> float:
+	var t1 := ride_speed / RIDE_ACCEL
 	if t < t1:
 		return 0.5 * RIDE_ACCEL * t * t
-	return 0.5 * RIDE_ACCEL * t1 * t1 + RIDE_SPEED * (t - t1)
+	return 0.5 * RIDE_ACCEL * t1 * t1 + ride_speed * (t - t1)
 
 
 func _start_ride() -> void:
@@ -1789,6 +1833,7 @@ func _start_ride() -> void:
 	flags.erase("wendigo_burned")
 	_boss_cid = 0
 	_ride_spawn = 3.0
+	_ride_hit = -1
 	if daylight > 0.35:
 		hour = maxf(hour, 19.9)
 		_clock.rpc(day, hour)
@@ -1810,6 +1855,13 @@ func _ride_begin(t: float) -> void:
 		ride_s0 = float(plan["s0"])
 		ride_len = float(plan["len"])
 		ride_fade = bool(plan["fade"])
+	ride_speed = float(plan.get("speed", RIDE_SPEED))
+	var secs := 20.0 if diff_id == "easy" else 26.0
+	ride_stops = plan.get("stops", []) if not plan.is_empty() else [
+		{"at": ride_len * 0.36, "secs": secs, "why": "tree", "title": "A TREE ON THE TRACK!", "sub": "Hold them off while Earl cuts it!"},
+		{"at": ride_len * 0.7, "secs": secs, "why": "steam", "title": "OUT OF STEAM!", "sub": "Number 9 needs a moment. Here they come!"}]
+	ride_stop = -1
+	_ride_unblock(true)
 	world.set_train_solid(false)
 	world.flat_berth = 0.6 if diff_id == "easy" else 0.3   # on Normal and Hard the middle of the flatcar isn't safe
 	_story_world()
@@ -1820,23 +1872,75 @@ func _ride_begin(t: float) -> void:
 	Sfx.play("whistle", 4.0)
 	if local_player:
 		local_player.board_train()
-		# the Sheriff hands out molotovs and Hank empties his shelves: nobody runs dry on the last ride
-		var top := {"molotov": 3}
-		if not (Profile.weapons.has("revolver") or Profile.weapons.has("shotgun") or Profile.weapons.has("rifle") or Profile.weapons.has("bow")):
-			Profile.give_weapon("revolver")   # nobody rides the last train with just a knife
-			Profile.mags["revolver"] = 6
-		for wid: String in ["revolver", "shotgun", "rifle", "bow"]:
-			if Profile.weapons.has(wid):
-				top[str(GameData.WEAPONS[wid]["ammo"])] = {"revolver": 48, "shotgun": 24, "rifle": 20, "bow": 18}[wid]
-		for it in top:
-			if Profile.count(str(it)) < int(top[it]):
-				Profile.add_item(str(it), int(top[it]) - Profile.count(str(it)))
-		Profile.save_profile()
-		local_player.refresh_loadout()
+		_ride_ammo()
 		if plan.is_empty():
 			hud.message("The Sheriff hands out molotovs (V) and Hank hands out bullets. Fire melts the wendigo's heart!", Color(1.0, 0.75, 0.4), 8.0)
 		else:
 			hud.message("Hank hands out bullets for the ride. Stay on the flatcar!", Color(1.0, 0.75, 0.4), 6.0)
+
+
+## The Sheriff hands out molotovs and Hank empties his shelves: nobody runs dry on a ride (again at each stop).
+func _ride_ammo() -> void:
+	var top := {"molotov": 3}
+	var guns := {"revolver": 48, "shotgun": 24, "rifle": 20, "bow": 18, "lever": 30, "crossbow": 12}
+	if not guns.keys().any(func(wid: String) -> bool: return Profile.weapons.has(wid)):
+		Profile.give_weapon("revolver")   # nobody rides the last train with just a knife
+		Profile.mags["revolver"] = 6
+	for wid: String in guns:
+		if Profile.weapons.has(wid):
+			top[str(GameData.WEAPONS[wid]["ammo"])] = guns[wid]
+	for it in top:
+		if Profile.count(str(it)) < int(top[it]):
+			Profile.add_item(str(it), int(top[it]) - Profile.count(str(it)))
+	Profile.save_profile()
+	local_player.refresh_loadout()
+
+
+## What lies across the track at a stop, just in front of the engine.
+func _ride_blocked(st: Dictionary) -> void:
+	_ride_unblock(true)
+	var s := ride_s0 + float(st["at"]) + 2.6
+	var p := world.track_at(s)
+	_ride_block = Node3D.new()
+	world.add_child(_ride_block)
+	_ride_block.global_transform = Transform3D(Basis.looking_at(world.track_dir(s), Vector3.UP), p - Vector3(0, Terrain.RAIL_TOP, 0))
+	if str(st["why"]) == "tree":
+		var bark := Mats.solid(Color(0.26, 0.19, 0.13))
+		Mats.cyl(_ride_block, 0.3, 0.42, 11.0, Vector3(0.6, 0.62, 0), bark, Vector3(0, 0.22, PI * 0.5 - 0.03), 10)
+		for k in range(9):
+			var side := 1.0 if k % 2 == 0 else -1.0
+			Mats.cyl(_ride_block, 0.03, 0.09, 1.5 + (k % 3) * 0.4, Vector3(-3.4 + k * 0.75, 1.15, side * 0.3), bark, Vector3(side * 0.7, 0, 0.5 - k * 0.1), 6)
+			Mats.ball(_ride_block, 0.55, Vector3(-4.0 + k * 0.45, 1.2 + (k % 2) * 0.35, side * 0.7), Mats.solid(Color(0.1, 0.17, 0.08)), Vector3(1.3, 0.7, 1.0), 8)
+	else:
+		var rock := Mats.solid(Color(0.33, 0.31, 0.29))
+		for k in range(9):
+			Mats.ball(_ride_block, 0.35 + (k % 3) * 0.16, Vector3(-1.9 + k * 0.48, 0.35 + (k % 2) * 0.3, sin(k * 2.1) * 0.5), rock, Vector3(1.15, 0.85, 1.0), 6)
+	# a lantern on it, so you see from the flatcar what stopped the train
+	Mats.ball(_ride_block, 0.11, Vector3(2.0, 1.25, 0.2), Mats.glow(Color(1.0, 0.72, 0.35), 3.0), Vector3(0.8, 1.2, 0.8), 10)
+	var lamp := OmniLight3D.new()
+	lamp.light_color = Color(1.0, 0.75, 0.42)
+	lamp.light_energy = 2.2
+	lamp.omni_range = 11.0
+	lamp.position = Vector3(2.0, 2.0, 0.4)
+	_ride_block.add_child(lamp)
+
+
+func _ride_unblock(now_gone: bool = false) -> void:
+	if _ride_block == null or not is_instance_valid(_ride_block):
+		_ride_block = null
+		return
+	var b := _ride_block
+	_ride_block = null
+	if now_gone:
+		b.queue_free()
+		return
+	Mats.dust(world, b.global_position + Vector3(0, 0.6, 0), Vector3(2.5, 0.6, 1.0))
+	Sfx.play_at("thump", b.global_position, 2.0, 0.6, 80.0)
+	var tw := b.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(b, "global_position", b.global_position - world.track_side(ride_s0 + ride_len * 0.5) * 7.0 - Vector3(0, 1.2, 0), 1.3).set_ease(Tween.EASE_IN)
+	tw.tween_property(b, "rotation:z", b.rotation.z + 0.5, 1.3)
+	tw.chain().tween_callback(b.queue_free)
 
 
 ## Every computer moves the train the same way from the shared ride clock.
@@ -1856,6 +1960,24 @@ func _ride_step(delta: float) -> void:
 		_ride_fx = 1
 		if world._P and world.train_cars[0]["info"].has("smoke"):
 			world._P.set_smoke(world.train_cars[0]["info"], true)
+	var at := _ride_stop_at(d)
+	if at != ride_stop:
+		if at >= 0:
+			var st: Dictionary = ride_stops[at]
+			hud.big_title(str(st["title"]), str(st["sub"]))
+			Sfx.play("whistle", 2.0, 0.8)
+			if local_player and local_player.riding:
+				_ride_ammo()
+				hud.message("Hank hands out more bullets. They can't climb on: shoot them, or burn them (V)!", Color(1.0, 0.75, 0.4), 6.0)
+		else:
+			_ride_unblock()
+			hud.message("Number 9 rolls on!", Color(0.95, 0.85, 0.5), 4.0)
+			Sfx.play("whistle", 3.0)
+		ride_stop = at
+	# (the tree is there before the train gets to it)
+	for st: Dictionary in ride_stops:
+		if _ride_block == null and str(st["why"]) != "steam" and d < float(st["at"]) - 0.5 and d > float(st["at"]) - 60.0:
+			_ride_blocked(st)
 	var left := ride_len - d
 	if _ride_fx == 1 and left < 14.0:
 		_ride_fx = 2
@@ -1873,9 +1995,13 @@ func _ride_host(delta: float) -> void:
 	var frac := d / maxf(ride_len, 1.0)
 	_ride_spawn -= delta
 	if _ride_spawn <= 0.0 and frac < 0.9:
-		_ride_spawn = randf_range(4.5, 6.5) if diff_id != "easy" else randf_range(6.0, 8.0)
+		_ride_spawn = randf_range(3.0, 4.5) if diff_id != "easy" else randf_range(4.5, 6.5)
 		if not (saga and saga.ride_wave(frac)):
 			_ride_wave(frac)
+	var stand := _ride_stop_at(d)
+	if stand >= 0 and stand != _ride_hit:
+		_ride_hit = stand
+		_ride_rush(stand)
 	# drop whatever the train left far behind
 	var tail := world.flat_to_world(Vector3.ZERO)
 	for cid in creatures.keys():
@@ -1901,7 +2027,7 @@ func _ride_wave(frac: float) -> void:
 		var c: Creature = creatures[cid]
 		if c.group != "prey" and c.state != Creature.DEAD:
 			alive += 1
-	var cap := {"easy": 4, "normal": 6, "hard": 8}.get(diff_id, 6) as int
+	var cap := ride_cap()
 	# around the flatcar where everyone rides: a little ahead, off to one side
 	var flat_s := world.train_s - float(world.train_cars[3]["offset"]) - float(world.train_cars[3]["length"]) * 0.5
 	var s := flat_s + randf_range(10.0, 32.0)
@@ -1946,12 +2072,40 @@ func _ride_wave(frac: float) -> void:
 	var kinds: Array = ["fairy", "fairy"]
 	if GameData.CREATURES.has("grey"):
 		kinds.append("grey")
+	kinds.append("dwarf")
 	if diff_id != "easy":
-		kinds.append("bobcat")
+		kinds.append_array(["bobcat", "dwarf"])
 	var kind: String = kinds[randi() % kinds.size()]
-	var n := 3 if kind == "fairy" else (2 if kind == "grey" else 1)
+	var n := 3 if kind == "fairy" else (2 if kind in ["grey", "dwarf"] else 1)
 	for k in range(n):
 		spawn_creature(kind, at + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)))
+
+
+## How many may be after the train at once.
+func ride_cap() -> int:
+	return {"easy": 6, "normal": 9, "hard": 12}.get(diff_id, 9) as int
+
+
+## The train stands still: they come out of the woods on both sides.
+func _ride_rush(i: int) -> void:
+	var easy := diff_id == "easy"
+	var who: Array = saga.ride_rush(i) if saga and saga.has_method("ride_rush") else []
+	if who.is_empty():
+		who = [["dwarf", 3], ["bobcat", 1]] if i == 0 else [["grey", 2], ["dwarf", 3], ["chupacabra", 1]]
+	var flat_s := world.train_s - float(world.train_cars[3]["offset"]) - float(world.train_cars[3]["length"]) * 0.5
+	var side := 1.0 if randf() < 0.5 else -1.0
+	for w: Array in who:
+		side = -side
+		ride_send(str(w[0]), maxi(1, int(w[1]) - int(easy)), flat_s + randf_range(-16.0, 20.0), side, randf_range(15.0, 22.0))
+
+
+## Some monsters beside the line at `s` (metres along the track), `out` metres off to one side.
+func ride_send(kind: String, n: int, s: float, side: float, out: float) -> void:
+	var at := world.track_at(s) + world.track_side(s) * side * out
+	for k in range(n):
+		var p := at + Vector3(randf_range(-2.2, 2.2), 0, randf_range(-2.2, 2.2))
+		p.y = world.terrain.sample(p.x, p.z)
+		spawn_creature(kind, p)
 
 
 func _ride_finish() -> void:
@@ -1972,6 +2126,8 @@ func _ride_finish() -> void:
 @rpc("authority", "call_local", "reliable")
 func _ride_stop() -> void:
 	ride_on = false
+	_ride_unblock(true)
+	ride_stop = -1
 	world.place_train(world.park_s)
 	# step off first, then make the train solid again (or you could land inside the engine)
 	if local_player:
@@ -2225,8 +2381,9 @@ func _spawn_tick() -> void:
 			var wants := flags.has("tailypo_tail")
 			if randf() < (0.3 if wants else 0.03):
 				_spawn_near(p, "tailypo", 35.0 if wants else 50.0, 75.0 if wants else 90.0, 1)
-		if waking and not flags.has("truce") and int(counts.get("dwarf", 0)) < 3 * (1 + int(day >= 4)) and randf() < 0.25 * float(diff["spawn"]):
-			_spawn_near(p, "dwarf", 55.0, 90.0, 3)
+		if waking and not truce() and int(counts.get("dwarf", 0)) == 0 and randf() < 0.25 * float(diff["spawn"]):
+			_spawn_near(p, "dwarf", 55.0, 90.0, 3)   # one group of three at a time, whatever the day
+			_dwarfs_back()
 		if (day >= 2 or chapter >= 2) and int(counts.get("fairy", 0)) < 5 and randf() < 0.2 * float(diff["spawn"]):
 			_spawn_near(p, "fairy", 50.0, 80.0, 5)
 		if (day >= 2 or chapter >= 2) and int(counts.get("wendigo", 0)) < (1 if n < 4 else 2):
@@ -2246,8 +2403,22 @@ func _spawn_tick() -> void:
 ## they spawn out in the woods and never notice anyone. Every 30-45 s at night, for someone in town, the
 ## night monsters around are called to the edge of town, and if there are few, a small pack comes. They
 ## give up once nobody they're after is in town, so the woods are left as they were.
+const TRUCE_CHAPTER := 6
 var _t_prowl := 15.0
 var _prowl_told := -1   # the day the "edge of town" message was last shown
+
+
+## The bread on the mine's flat stone makes peace with the dwarfs, for the rest of that chapter. (It used to be for
+## good, so there were none in any later chapter; the user wants them kept. Those are others, who got no bread.)
+func truce() -> bool:
+	return flags.has("truce") and chapter <= TRUCE_CHAPTER
+
+
+## The first ones after the peace: say why there are dwarfs again (once in a story).
+func _dwarfs_back() -> void:
+	if flags.has("truce") and not flags.has("dwarfs_back"):
+		flags["dwarfs_back"] = true
+		_tell.rpc("Green lamps in the dark? That's the Blackdamp gang! The little ones in the mine are your friends, but not these.")
 
 
 func _prowl_tick(dt: float, living: Array) -> void:
@@ -2260,17 +2431,20 @@ func _prowl_tick(dt: float, living: Array) -> void:
 		return
 	var p: Player = in_town_now[randi() % in_town_now.size()]
 	var limit := 4 if diff_id == "easy" else 6   # for the whole town edge, however many are in town
-	var truce := flags.has("truce")
+	var peace := truce()
+	var dwarfs := 0
 	var coming := 0
 	var idle: Array = []   # night monsters close by that aren't after anyone yet, nearest first
 	for cid in creatures:
 		var c: Creature = creatures[cid]
+		if c.type == "dwarf" and c.state != Creature.DEAD:
+			dwarfs += 1
 		if c.state == Creature.DEAD or c.leaving or not bool(c.cfg.get("night_only", false)) or c.group == "stalker" or c.group == "predator" \
 				or c.group == "tailypo" or c.group == "hidebehind":
 			continue
 		if c.seek_id != 0:
 			coming += 1
-		elif not (truce and c.type == "dwarf") and c.global_position.distance_to(p.global_position) < 140.0:
+		elif not (peace and c.type == "dwarf") and c.global_position.distance_to(p.global_position) < 140.0:
 			idle.append(c)
 	idle.sort_custom(func(x: Creature, y: Creature) -> bool:
 		return x.global_position.distance_squared_to(p.global_position) < y.global_position.distance_squared_to(p.global_position))
@@ -2280,7 +2454,7 @@ func _prowl_tick(dt: float, living: Array) -> void:
 		(c as Creature).seek_id = p.peer_id
 		coming += 1
 	var kinds: Array[String] = []
-	if (day >= 2 or chapter >= 1) and not truce:
+	if (day >= 2 or chapter >= 1) and not peace and dwarfs == 0:
 		kinds.append("dwarf")
 	if day >= 2 or chapter >= 2:
 		kinds.append("fairy")
@@ -2295,6 +2469,8 @@ func _prowl_tick(dt: float, living: Array) -> void:
 				if c:
 					c.seek_id = p.peer_id
 					coming += 1
+			if kind == "dwarf":
+				_dwarfs_back()
 	if coming > 0 and _prowl_told != day:
 		for q in living:
 			if world.in_town((q as Player).global_position, 12.0):
@@ -2390,6 +2566,12 @@ func _spawn_c(cid: int, kind: String, pos: Vector3, hp_mult: float) -> void:
 	c.global_position = pos
 	c.net_pos = pos
 	c.deep_born = World.is_deep(pos)
+	# the dwarfs who never shared any bread: underground, after the train, and everywhere once the others are friends
+	if kind == "dwarf" and (c.deep_born or ride_on or Settings.part2 or flags.has("truce")):
+		c.make_blackdamp()
+	if ride_on and c.group in ["small_monster", "predator"]:   # a flashlight doesn't chase these off the train
+		c.cfg = c.cfg.duplicate()
+		c.cfg["light_fear"] = 0.0
 	creatures[cid] = c
 
 

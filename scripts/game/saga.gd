@@ -141,15 +141,28 @@ func begin() -> void:
 ## Where this ride goes (Game._ride_begin): {s0, len, fade, title, sub}. Empty: Hollow Creek's last ride.
 func ride_plan() -> Dictionary:
 	var route := _route()
+	var secs := 20.0 if game.diff_id == "easy" else 26.0
 	match route:
 		"deep_out":
-			return {"s0": world.park_s, "len": world.tunnel_s + 5.0 - world.park_s, "fade": true,
-				"title": "ALL ABOARD!", "sub": "Down the Deep Line to Cinder Gap!"}
+			var l1: float = world.tunnel_s + 5.0 - world.park_s
+			return {"s0": world.park_s, "len": l1, "fade": true,
+				"title": "ALL ABOARD!", "sub": "Down the Deep Line to Cinder Gap!", "stops": [
+				{"at": l1 * 0.36, "secs": secs, "why": "tree", "title": "A TREE ON THE TRACK!", "sub": "The Blackdamp gang cut it down. Hold them off!"},
+				{"at": l1 * 0.7, "secs": secs, "why": "steam", "title": "OUT OF STEAM!", "sub": "Number 9 needs a moment. Here they come!"}]}
 		"arrive":
-			return {"s0": 46.0, "len": world.park_s - 46.0, "fade": false, "title": "THE DEEP LINE", "sub": "Keep your light on the track ahead"}
+			return {"s0": 46.0, "len": world.park_s - 46.0, "fade": false, "speed": 4.4, "title": "THE DEEP LINE", "sub": "Keep your light on the track ahead"}
 		"finale":
-			return {"s0": world.park_s, "len": world.tunnel_s + 5.0 - world.park_s, "fade": true,
-				"title": "OVER THE GORGE!", "sub": "Light it up and give it the steam!"}
+			var l2: float = world.tunnel_s + 5.0 - world.park_s
+			var stops := []
+			# before the trestle with the engine's nose at the edge, and again once the whole train is over it
+			var a1: float = world.cinder.trestle_s0 - 7.0 - world.park_s
+			var a2: float = world.cinder.trestle_s1 + _train_len() + 6.0 - world.park_s
+			if a1 > 32.0:
+				stops.append({"at": a1, "secs": secs, "why": "rocks", "title": "ROCKS ON THE TRACK!", "sub": "The Blackdamp gang! Hold them off while Earl clears it!"})
+			if a2 > a1 + 40.0 and a2 < l2 - 30.0:
+				stops.append({"at": a2, "secs": secs, "why": "steam", "title": "OUT OF STEAM!", "sub": "Over the gorge, but not safe yet!"})
+			return {"s0": world.park_s, "len": l2, "fade": true,
+				"title": "OVER THE GORGE!", "sub": "Light it up and give it the steam!", "stops": stops}
 	return {}
 
 
@@ -180,12 +193,16 @@ func ride_wave(frac: float) -> bool:
 		var c: Creature = game.creatures[cid]
 		if c.group != "prey" and c.state != Creature.DEAD:
 			alive += 1
-	var cap := {"easy": 3, "normal": 5, "hard": 7}.get(game.diff_id, 5) as int
+	var cap: int = game.ride_cap() - 1
 	match route:
 		"deep_out":
-			# only the dancing lights, darting out of the dark woods at the iron train
-			if alive < cap and frac < 0.85:
-				_fairies_near_train(2 if game.diff_id == "easy" else 3)
+			# the dancing lights can't touch the iron train, but the Blackdamp gang and the beasts of the woods can
+			if frac > 0.45 and not game.flags.has("ride_moth"):
+				game.flags["ride_moth"] = true
+				game.spawn_creature("mothman", world.flat_to_world(Vector3.ZERO) + Vector3(0, 14.0, 0) + world.track_side(world.train_s) * 24.0)
+				game.announce("Red eyes in the sky! The Mothman is chasing the train!", Color(1.0, 0.4, 0.4))
+			elif alive < cap and frac < 0.88:
+				_chasers(["fairy", "dwarf", "dwarf", "coyote", "bobcat"])
 		"arrive":
 			if _lights_left > 0.0 and alive < cap + 2:
 				_fairies_near_train(3)
@@ -193,9 +210,38 @@ func ride_wave(frac: float) -> bool:
 			if not game.flags.has("ride_snally"):
 				game.flags["ride_snally"] = true
 				_snallygaster_attack()
-			elif alive < cap and frac > 0.15 and frac < 0.8 and randf() < 0.4:
-				_fairies_near_train(2)
+			elif alive < cap and frac < 0.88:
+				_chasers(["fairy", "dwarf", "dwarf", "bobcat"])
 	return true
+
+
+## Host: one more lot after the train. Nothing that walks while the flatcar is on or near the trestle.
+func _chasers(kinds: Array) -> void:
+	var flat_s: float = world.train_s - float(world.train_cars[3]["offset"]) - float(world.train_cars[3]["length"]) * 0.5
+	var kind: String = kinds[randi() % kinds.size()]
+	if kind == "fairy" or _by_trestle(flat_s):
+		_fairies_near_train(2 if game.diff_id == "easy" else 3)
+		return
+	game.ride_send(kind, 2 if kind == "dwarf" else 1, flat_s + randf_range(8.0, 28.0), 1.0 if randf() < 0.5 else -1.0, randf_range(9.0, 15.0))
+
+
+func _train_len() -> float:
+	var last: Dictionary = world.train_cars[world.train_cars.size() - 1]
+	return float(last["offset"]) + float(last["length"])
+
+
+func _by_trestle(s: float) -> bool:
+	return cinder() and s > world.cinder.trestle_s0 - 24.0 and s < world.cinder.trestle_s1 + 16.0
+
+
+## Host: who comes while the train stands at its stop `i` (Game._ride_rush): [kind, how many].
+func ride_rush(i: int) -> Array:
+	match _route():
+		"deep_out":
+			return [["dwarf", 3], ["bobcat", 1], ["dwarf", 2]] if i == 0 else [["dwarf", 3], ["chupacabra", 1], ["bear", 1]]
+		"finale":
+			return [["dwarf", 3], ["bobcat", 1], ["dwarf", 2]] if i == 0 else [["dwarf", 3], ["bear", 1], ["bobcat", 1]]
+	return []
 
 
 func _fairies_near_train(n: int) -> void:

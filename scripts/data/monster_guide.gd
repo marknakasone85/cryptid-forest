@@ -73,7 +73,7 @@ const LIST := [
 		"real_title": "The legend",
 		"real": "Old mountain tales tell of witches who walk about as deer, and of hunters who could only hit them with silver."},
 	{"kind": "dwarf", "group": "monster", "name": "Hollow dwarf", "place": "beacon_0", "hour": 18.8, "dist": 2.7, "snd": "growl", "pitch": 1.5,
-		"what": "Little miners from under the hill, with big axes. They come in threes.",
+		"what": "Little miners from under the hill, with big axes. They come in threes. The ones with green lamps are the Blackdamp gang, and no bread makes them friends.",
 		"gets": "He bites your legs off and hammers the rest of you into the ground.",
 		"beat": "They hate light: a flashlight keeps them back. One at a time they go down easily.",
 		"real_title": "The legend",

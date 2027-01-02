@@ -94,7 +94,7 @@ of the forest try to tear it apart.
     mine and comes home to Hank.
 - **Cryptid threads:** the wendigo's heart of ice melts in fire (burn it on the train ride); bigfoot is
   territorial, not cruel (he watches the train leave his woods); the knockers become friends once you
-  leave them bread (no more dwarf attacks); the fairy lights copy the train lamp to lure you; red eyes up
+  leave them bread (no dwarf attacks for the rest of that chapter); the fairy lights copy the train lamp to lure you; red eyes up
   high (the Mothman) mean trouble is coming.
 - **Characters (Hollow Creek):** Sheriff Ada Calloway, Mae Tolliver (trading post), Hank Pruitt
   (gun store), and Old Silas Ward, the hermit trapper who knows the old stories.
@@ -749,6 +749,47 @@ then the monster tearing them apart, kind of like Dead Space."
   compared, and `--costs=ground,plants,...` shows what each part costs per frame.
 - Robot checks: `--pt-guns`, `--pt-death` (every monster), `--pt-death-lan` with a `--follow` friend. Speed:
   `--bench=SECS`. Pictures: scenes/gun_test.tscn, scenes/people_test.tscn, `--death=KIND --death-sheet=FILE`.
+
+### v0.20 — "Blackdamp" (both games, built 2027-01-02)
+The user: "i some how started the train to ceader gap without filling water"; "more monsters chasing the train would be
+cool and having the train ride be longer"; "some animal or monster for the mine, not too many but something. maybe an evil
+faction of the dwarf?"
+- **The whistle waits** for coal and water (All Aboard) and coal (Over the Gorge), and says so. A goal's `"after"` can be a
+  list now; with `"not_yet"` its spot stays and says what's missing. The host checks too.
+- **Longer rides.** The line is short, so the train stops twice on each of the three big rides (`game.ride_stops`): a tree or
+  rocks on the track, then out of steam, 26 s each (20 on Easy). Two and a quarter to three minutes, not one. All of it follows from the
+  ride clock (`_ride_dist`), so every computer agrees without messages. At a stop a rush comes out of the woods
+  (`_ride_rush`, `saga.ride_rush`), and Hank hands out bullets again. In between, more of them and more kinds
+  (`ride_cap()` 6/9/12). "It can be a slower ride, the monsters don't get in but they are on the side and have to be shot or
+  burned": 3.3 m/s (it was 4.4), so they run along beside it; nothing but the two big flyers comes over the deck, and a
+  flashlight doesn't chase them off. It never stands on the trestle, and nothing that walks is sent near it.
+- **The Blackdamp gang** (blackdamp: the bad air in old mines): the evil dwarfs, with a green lamp on the cap and green
+  eyes. Not a new creature: a dwarf made so by `Creature.make_blackdamp()`, underground, on the rides, in all of Part 2,
+  and in Part 1 once the bread has made friends of the others. Down the mines one group of 2 or 3, minutes apart, never with
+  the Beast, in the lit rooms or in the friendly knockers' hall (`deep._blackdamp_tick`).
+- Test: `--pt-ride` with `--chapter=9`, or `--part2 --chapter=13` or `22`; `--pt-ride=mine` with `--part2 --chapter=12` or `20`.
+
+### Shops and the workbench: several at once, and turning pictures (both games, built 2027-01-02)
+The user: "transacting and using the work bench is hard… option to buy a number of things or craft a number of things,
+otherwise you are just clicking and clicking"; "animate the items… just an icon in the stores and work bench"; "in part 2
+when i press tab… that menu does not seem to fit".
+- **[-] 3 [+] [Max]** on every row you can want more than one of (`stepper.gd`). It only picks the number; the button
+  beside it ("Buy 3", "Sell 4 ($128)", "Craft 3") does it. Hold + or - to run. Max is what you can pay for or make, 99 at
+  most. The price, how many you get and what it uses follow the number. Afterwards, and at each visit, it's back to 1, so
+  a double click never spends twice. Sell all stays. Weapons, gear and armor are one at a time.
+- **Money machine rule:** nothing bought, crafted and sold again may make a profit (99 at a time would print money). Cloth
+  into bandages did, so a bandage sells for $3, not $4. The test checks every recipe.
+- **Turning pictures** (`item_icons.gd`, models in `item_models.gd`): all items stand in the cells of ONE small 3D picture,
+  drawn 30 times a second, only the ones in sight in the list, and nothing while no shop is open. A new item needs a model
+  in `item_models.gd` (else it's a little sack, and the test says so). The steel trap snaps, flares and molotovs burn.
+- **The Tab menu** ran off both sides in Part 2: the Caver skill's long line didn't wrap. Long text in a column wraps now.
+- **Dwarfs stay to the end** ("you can keep them, don't make them as fast, but groups of 3 ok"). The bread used to end them
+  for good (chapter index 6 on); now the peace lasts that chapter (`game.truce()`), and the first ones after it say why.
+  One group of three at a time on any day (it was six from day 4), and a chasing one does about 4.6 m/s, not 5.7: faster
+  than a walk, slower than a run. `--pt-monsters=dwarfs`. The user wants **no more new monsters** for now.
+- Test (seconds, no valley built, real mouse clicks): `godot --headless --path . res://scenes/trade_test.tscn --
+  --profile=t_trade [--part2]`; it also checks that every menu fits a 1600 x 900 screen with everything in the pack.
+  `--pics=FOLDER` in a window takes pictures.
 
 ### v0.19 — "Ramshorn Woods" (Part 2, built 2027-01-01)
 The user: "version 2 needs more houses and cabins. the people should come back after the dragon thing is killed. that

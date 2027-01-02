@@ -8,6 +8,9 @@ extends CanvasLayer
 ## the local player is null-safe, so a missing field shows a default instead of crashing.
 
 const MAP_VIEW := preload("res://scripts/game/map_view.gd")   # preloaded: exported builds can miss class names
+const STEPPER := preload("res://scripts/game/stepper.gd")
+const ITEM_ICONS := preload("res://scripts/game/item_icons.gd")
+const MOST_AT_ONCE := 99   # of one thing, in one click at a shop or the workbench
 const ACCENT := Color(0.95, 0.7, 0.3)
 const TEXT := Color(0.92, 0.9, 0.85)
 const DIM := Color(0.6, 0.58, 0.55)
@@ -112,6 +115,8 @@ var shop_buy_btn: Button
 var shop_sell_btn: Button
 var shop_tab := "buy"
 var shop_id := ""
+var _icons: Node          # the turning pictures in the shops and at the bench (item_icons.gd), made at the first visit
+var _amounts := {}        # how many of each row you picked with - and +, while the shop or bench is open
 var bench_panel: PanelContainer
 var bench_list: VBoxContainer
 var inv_panel: PanelContainer
@@ -379,11 +384,13 @@ func open_shop(id: String) -> void:
 		return
 	shop_id = id
 	shop_tab = "buy"
+	_amounts.clear()
 	_set_open("shop")
 	_rebuild_shop()
 
 
 func open_workbench() -> void:
+	_amounts.clear()
 	_set_open("workbench")
 	_rebuild_bench()
 
@@ -436,6 +443,13 @@ func _label(text: String, size: int = 18, color: Color = TEXT, outline: bool = t
 		l.add_theme_constant_override("outline_size", 5)
 		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+## Long words go on the next line instead of making the whole menu wider than the screen.
+func _wrapped(l: Label) -> Label:
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
 
 
@@ -1042,7 +1056,7 @@ func _build_dialogue() -> void:
 func _build_shop() -> void:
 	shop_panel = _panel()
 	root.add_child(shop_panel)
-	_place(shop_panel, Control.PRESET_CENTER, -400, -310, 400, 310)
+	_place(shop_panel, Control.PRESET_CENTER, -470, -310, 470, 310)
 	shop_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	shop_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var v := _vbox(10)
@@ -1065,7 +1079,7 @@ func _build_shop() -> void:
 	tabs.add_child(shop_sell_btn)
 	v.add_child(tabs)
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(760, 440)
+	sc.custom_minimum_size = Vector2(900, 440)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(sc)
 	shop_list = _vbox(6)
@@ -1080,7 +1094,7 @@ func _build_shop() -> void:
 func _build_bench() -> void:
 	bench_panel = _panel()
 	root.add_child(bench_panel)
-	_place(bench_panel, Control.PRESET_CENTER, -400, -300, 400, 300)
+	_place(bench_panel, Control.PRESET_CENTER, -470, -300, 470, 300)
 	bench_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bench_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var v := _vbox(10)
@@ -1088,7 +1102,7 @@ func _build_bench() -> void:
 	v.add_child(_label("WORKBENCH", 28, ACCENT, false))
 	v.add_child(_label("Craft gear from what you've gathered. Raw meat cooks on the stove here.", 15, DIM, false))
 	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(760, 440)
+	sc.custom_minimum_size = Vector2(900, 440)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(sc)
 	bench_list = _vbox(8)
@@ -1595,7 +1609,13 @@ func _process(delta: float) -> void:
 			var y := maxf(250.0, _top_left.position.y + _top_left.size.y + 12.0)
 			msg_box.offset_top = y
 			msg_box.offset_bottom = y + 220.0
-	if _dirty:
+	_freshen()
+
+
+## The open panel again, when something in it changed. (Not while the mouse button is down: a row rebuilt under it
+## would lose the click, or stop a held + or -.)
+func _freshen() -> void:
+	if _dirty and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		_dirty = false
 		_rebuild_open_panel()
 
@@ -2142,6 +2162,7 @@ func _rebuild_shop() -> void:
 			var r := _row(shop_list, str(w["name"]), "$%d" % price, "Owned" if owned else _buy_word(price),
 				not owned and Profile.money >= price, _buy_weapon.bind(str(wid), price))
 			r.tooltip_text = str(w.get("desc", ""))
+			_with_icon(r, str(wid))
 			shop_list.add_child(_label("      " + str(w.get("desc", "")), 13, DIM, false))
 			var best := _label("      Best for: " + str(BEST_FOR.get(wid, "")), 13, Color(0.85, 0.78, 0.55), false)
 			best.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2157,17 +2178,15 @@ func _rebuild_shop() -> void:
 			var gi: Dictionary = GameData.ITEMS[gid]
 			var gprice: int = int(gi.get("price", 0))
 			var have := Profile.count(str(gid)) > 0
-			_row(shop_list, str(gi["name"]), "$%d" % gprice, "Owned" if have else _buy_word(gprice),
-				not have and Profile.money >= gprice, _buy_gear.bind(str(gid), gprice))
+			_with_icon(_row(shop_list, str(gi["name"]), "$%d" % gprice, "Owned" if have else _buy_word(gprice),
+				not have and Profile.money >= gprice, _buy_gear.bind(str(gid), gprice)), str(gid))
 			shop_list.add_child(_label("      " + str(gi.get("desc", "")), 13, DIM, false))
 		_header(shop_list, "SUPPLIES")
 		for e in shop["buy"]:
 			var item: String = str(e[0])
 			var cnt: int = int(e[1])
 			var price: int = int(e[2])
-			var gun := _ammo_for(item)
-			_row(shop_list, "%s x%d%s    (have %d)" % [_item_name(item), cnt, ("  for the " + gun) if gun != "" else "", Profile.count(item)], "$%d" % price,
-				_buy_word(price), Profile.money >= price, _buy_item.bind(item, cnt, price))
+			_supply_row(item, cnt, price)
 		var arms: Array = shop.get("armor", [])
 		if not arms.is_empty():
 			_header(shop_list, "ARMOR")
@@ -2176,13 +2195,15 @@ func _rebuild_shop() -> void:
 			var price: int = int(ar.get("price", 0))
 			var lvl: int = int(ar.get("level", 1))
 			var title := "%s   (-%d%% damage)" % [str(ar["name"]), int(float(ar["reduction"]) * 100.0)]
+			var ro: HBoxContainer
 			if Profile.armors.has(aid):
 				var worn: bool = Profile.armor == aid
-				_row(shop_list, title, "", "Worn" if worn else "Wear", not worn, _equip_armor.bind(str(aid)))
+				ro = _row(shop_list, title, "", "Worn" if worn else "Wear", not worn, _equip_armor.bind(str(aid)))
 			elif Profile.level < lvl:
-				_row(shop_list, title, "$%d" % price, "Need Lv %d" % lvl, false, func(): pass)
+				ro = _row(shop_list, title, "$%d" % price, "Need Lv %d" % lvl, false, func(): pass)
 			else:
-				_row(shop_list, title, "$%d" % price, _buy_word(price), Profile.money >= price, _buy_armor.bind(str(aid), price))
+				ro = _row(shop_list, title, "$%d" % price, _buy_word(price), Profile.money >= price, _buy_armor.bind(str(aid), price))
+			_with_icon(ro, str(aid))
 	else:
 		var buys_all: bool = bool(shop.get("buys_all", false))
 		var keys: Array = Profile.items.keys()
@@ -2207,12 +2228,73 @@ func _rebuild_shop() -> void:
 			pl.custom_minimum_size = Vector2(100, 0)
 			row.add_child(l)
 			row.add_child(pl)
-			row.add_child(_button("Sell 1", _sell.bind(id, 1, price), true, 80))
-			row.add_child(_button("Sell all", _sell.bind(id, n, price), true, 90))
+			var sell := _button("", func(): _sell(id, _amount("sell:" + id), price), true, 150)
+			var tell := func(k2: int): sell.text = "Sell %d  ($%d)" % [k2, k2 * price]
+			row.add_child(_stepper("sell:" + id, n, false, tell))
+			row.add_child(sell)
+			row.add_child(_button("Sell all", func(): _sell(id, Profile.count(id), price), true, 90))
+			_with_icon(row, id)
 			shop_list.add_child(row)
 		if not any:
 			shop_list.add_child(_label("You have nothing they want to buy." if buys_all
 				else "Hank only buys back ammunition and arrows.", 16, DIM, false))
+
+
+## One thing from the SUPPLIES list, with how many packs of it to buy.
+func _supply_row(item: String, cnt: int, price: int) -> void:
+	var key := "buy:" + item
+	var gun := _ammo_for(item)
+	var can := Profile.money >= price
+	var row := _row(shop_list, "", "", _buy_word(price), can, func(): _buy_item(item, cnt, price, _amount(key)))
+	var title := row.get_child(0) as Label
+	var cost := row.get_child(1) as Label
+	var buy := row.get_child(2) as Button
+	var tell := func(n: int):
+		title.text = "%s x%d%s    (have %d)" % [_item_name(item), cnt * n, ("  for the " + gun) if gun != "" else "", Profile.count(item)]
+		cost.text = "$%d" % (price * n)
+		if can:
+			buy.text = "Buy" if n == 1 else "Buy %d" % n
+	if can:
+		var st := _stepper(key, mini(MOST_AT_ONCE, Profile.money / price), true, tell)
+		row.add_child(st)
+		row.move_child(st, 2)
+	else:
+		tell.call(1)
+	_with_icon(row, item)
+
+
+## The [-] 3 [+] of one row. `tell` is called with the number now, and each time it changes.
+func _stepper(key: String, most: int, with_max: bool, tell: Callable) -> Control:
+	var st := STEPPER.new()
+	st.setup(_amount(key), most, with_max, ACCENT)
+	_amounts[key] = st.n          # never more than you can pay for, or have
+	st.picked.connect(func(n: int):
+		_amounts[key] = n
+		tell.call(n))
+	tell.call(st.n)
+	return st
+
+
+func _amount(key: String) -> int:
+	return maxi(1, int(_amounts.get(key, 1)))
+
+
+## Puts the item's turning picture at the front of a row.
+func _with_icon(row: HBoxContainer, id: String) -> void:
+	if _icons == null:
+		_icons = ITEM_ICONS.new()
+		add_child(_icons)
+	# on a lighter tile: dark guns would vanish against the panel
+	var tile := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.36, 0.34, 0.31, 0.9)
+	sb.set_corner_radius_all(5)
+	tile.add_theme_stylebox_override("panel", sb)
+	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tile.add_child(_icons.icon(id))
+	row.add_child(tile)
+	row.move_child(tile, 0)
 
 
 func _row(parent: Node, title: String, info: String, btn_text: String, enabled: bool, cb: Callable) -> HBoxContainer:
@@ -2281,12 +2363,14 @@ func _after_purchase(text: String) -> void:
 	_dirty = true
 
 
-func _buy_item(item: String, cnt: int, price: int) -> void:
-	if Profile.money < price:
+## `n` packs of `cnt` each. The number goes back to 1 afterwards, so a second click never spends the same again.
+func _buy_item(item: String, cnt: int, price: int, n: int = 1) -> void:
+	if n < 1 or Profile.money < price * n:
 		return
-	Profile.money -= price
-	Profile.add_item(item, cnt)
-	_after_purchase("Bought %s x%d" % [_item_name(item), cnt])
+	Profile.money -= price * n
+	Profile.add_item(item, cnt * n)
+	_amounts.erase("buy:" + item)
+	_after_purchase("Bought %s x%d for $%d" % [_item_name(item), cnt * n, price * n])
 
 
 func _buy_weapon(wid: String, price: int) -> void:
@@ -2330,8 +2414,9 @@ func _equip_armor(aid: String) -> void:
 
 
 func _sell(id: String, n: int, price: int) -> void:
-	if not Profile.take_item(id, n):
+	if n < 1 or not Profile.take_item(id, n):
 		return
+	_amounts.erase("sell:" + id)
 	Profile.money += price * n
 	Sfx.play("coin")
 	Profile.save_profile()
@@ -2357,13 +2442,7 @@ func _rebuild_bench() -> void:
 		rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rt.custom_minimum_size = Vector2(520, 0)
 		rt.add_theme_font_size_override("normal_font_size", 15)
-		var parts: Array = []
-		for k in needs:
-			var have := Profile.count(str(k))
-			var need: int = int(needs[k])
-			var col := GOOD if have >= need else BAD
-			parts.append("[color=#%s]%s %d/%d[/color]" % [col.to_html(false), _item_name(str(k)), have, need])
-		rt.text = "Needs:  " + "    ".join(PackedStringArray(parts))
+		rt.text = _needs_text(r, 1)
 		left.add_child(rt)
 		row.add_child(left)
 		var owned_weapon := false
@@ -2373,29 +2452,66 @@ func _rebuild_bench() -> void:
 		if owned_weapon:
 			row.add_child(_button("Owned", func(): pass, false, 110))
 		else:
-			row.add_child(_button("Craft", _craft.bind(r), Profile.has_all(needs), 110))
+			var key := "craft:" + str(r["id"])
+			var most := _can_craft(r)
+			var make := _button("Craft", func(): _craft(r, _amount(key)), most > 0, 110)
+			var tell := func(n: int):
+				rt.text = _needs_text(r, n)
+				make.text = "Craft" if n == 1 else "Craft %d" % n
+			if most > 1:
+				row.add_child(_stepper(key, most, true, tell))
+			else:
+				_amounts.erase(key)
+			row.add_child(make)
+		_with_icon(row, str(gives.get("weapon", gives.keys()[0])))
 		bench_list.add_child(row)
 		var sep := HSeparator.new()
 		sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bench_list.add_child(sep)
 
 
-func _craft(r: Dictionary) -> void:
+## "Wood 5/6  Scrap metal 4/3" for making it `n` times, green where you have enough, and what that makes.
+func _needs_text(r: Dictionary, n: int) -> String:
+	var parts: Array = []
+	for k in r["needs"]:
+		var have := Profile.count(str(k))
+		var need: int = int(r["needs"][k]) * n
+		var col := GOOD if have >= need else BAD
+		parts.append("[color=#%s]%s %d/%d[/color]" % [col.to_html(false), _item_name(str(k)), have, need])
+	if n > 1:
+		for k in r["gives"]:
+			parts.append("Makes %d" % (int(r["gives"][k]) * n))
+	return "Needs:  " + "    ".join(PackedStringArray(parts))
+
+
+## How many times you could make this with what's in your pack (a weapon: once).
+func _can_craft(r: Dictionary) -> int:
+	var most := 1 if (r["gives"] as Dictionary).has("weapon") else MOST_AT_ONCE
+	for k in r["needs"]:
+		most = mini(most, Profile.count(str(k)) / int(r["needs"][k]))
+	return most
+
+
+func _craft(r: Dictionary, n: int = 1) -> void:
 	var needs: Dictionary = r["needs"]
-	if not Profile.has_all(needs):
+	if n < 1 or n > _can_craft(r):
 		return
 	for k in needs:
-		Profile.take_item(str(k), int(needs[k]))
+		Profile.take_item(str(k), int(needs[k]) * n)
 	var gives: Dictionary = r["gives"]
+	var made := str(r["name"])
 	for k in gives:
 		if str(k) == "weapon":
 			Profile.give_weapon(str(gives[k]))
 		else:
-			Profile.add_item(str(k), int(gives[k]))
+			Profile.add_item(str(k), int(gives[k]) * n)
+			if n > 1:
+				made = "%s x%d" % [_item_name(str(k)), int(gives[k]) * n]
+	_amounts.erase("craft:" + str(r["id"]))
 	Sfx.play("craft")
 	Profile.save_profile()
 	_refresh_player()
-	message("Crafted %s" % str(r["name"]), GOOD, 2.5)
+	message("Crafted %s" % made, GOOD, 2.5)
 	if gives.has("weapon"):
 		_weapon_key_tip(str(gives["weapon"]))
 	_dirty = true
@@ -2425,7 +2541,7 @@ func _rebuild_inventory() -> void:
 			continue
 		any = true
 		var row := _hbox(6)
-		var l := _label("%s  x%d" % [_item_name(id), n], 16, TEXT, false)
+		var l := _wrapped(_label("%s  x%d" % [_item_name(id), n], 16, TEXT, false))
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(l)
 		var use_kind := str(GameData.ITEMS[id].get("use", "")) if GameData.ITEMS.has(id) else ""
@@ -2485,7 +2601,7 @@ func _rebuild_inventory() -> void:
 		row.add_child(l)
 		row.add_child(_button("+", _add_skill.bind(str(sid)), pts > 0 and rank < mx, 40))
 		inv_char.add_child(row)
-		inv_char.add_child(_label("   " + str(s["desc"]), 13, DIM, false))
+		inv_char.add_child(_wrapped(_label(str(s["desc"]), 13, DIM, false)))
 	inv_char.add_child(_button("Reset skills", func():
 		Profile.reset_skills()
 		Net.update_my_summary()

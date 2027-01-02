@@ -3009,11 +3009,12 @@ func host_tick(delta: float) -> void:
 					game.remove_creature(cid)
 		return
 	if _empty_t > 0.0:
+		_gang_cd = maxf(_gang_cd, game.now + 60.0)
 		_beast_cd = maxf(_beast_cd, game.now + 25.0)   # someone just came down: a moment to look round
 	_empty_t = 0.0
 	# the Beast of Bladenboro: one at a time (two with three or more down here)
 	var limit := 2 if down.size() >= 3 else 1
-	if beasts < limit and game.now > _beast_cd and randf() < 0.4 * float(game.diff.get("spawn", 1.0)):
+	if beasts < limit and _gang == 0 and game.now > _beast_cd and randf() < 0.4 * float(game.diff.get("spawn", 1.0)):
 		var who: Player = down[randi() % down.size()]
 		var at := random_point(who.global_position, 30.0, 75.0, true)
 		if at != Vector3.INF:
@@ -3023,6 +3024,7 @@ func host_tick(delta: float) -> void:
 					clear = false
 			if clear:
 				game.spawn_creature("bladenboro", at)
+	_blackdamp_tick(down, beasts)
 	# the dancing lights' trick: a train lamp coming down the line, when someone nears the cavern
 	if _line and _light == null and game.now > _light_next:
 		for pl: Player in down:
@@ -3030,6 +3032,43 @@ func host_tick(delta: float) -> void:
 			if l.z < -78.0 and l.z > -126.0:
 				start_light(pl.global_position)
 				break
+
+
+## Host: the Blackdamp gang, a few evil dwarfs in the dark: one small group at a time, never together with the Beast,
+## far apart in time, and never in the lit rooms, the friendly knockers' hall or the middle of the lights' attack.
+var _gang := 0
+var _gang_cd := 70.0
+func _blackdamp_tick(down: Array, beasts: int) -> void:
+	var n := 0
+	for cid in game.creatures:
+		var c: Creature = game.creatures[cid]
+		n += int(c.type == "dwarf" and c.deep_born and c.state != Creature.DEAD)
+	if _gang > 0 and n == 0:
+		_gang_cd = game.now + 210.0
+	_gang = n
+	if n > 0 or beasts > 0 or game.now < _gang_cd or game._boss_cid != 0 or _light != null or not _wisps.is_empty() \
+			or (game.saga and game.saga._hall_left > 0.0) or randf() > 0.3 * float(game.diff.get("spawn", 1.0)):
+		return
+	var who: Player = down[randi() % down.size()]
+	var at := random_point(who.global_position, 24.0, 55.0, true)
+	if at == Vector3.INF or _piece_kind(at) == "hall":
+		return
+	for pl: Player in down:
+		if pl.global_position.distance_to(at) < 20.0:
+			return
+	for i in range(2 if game.diff_id == "easy" else 3):
+		var p := at + Vector3(randf_range(-0.9, 0.9), 0.0, randf_range(-0.9, 0.9))
+		game.spawn_creature("dwarf", p if contains(p) else at)
+	_gang = 3
+	if not game.flags.has("blackdamp"):
+		game.flags["blackdamp"] = true
+		for pl: Player in down:
+			game._tell.rpc_id(pl.peer_id, "Heavy boots in the dark, and green lamps... The Blackdamp gang! They're no friends of the little ones, or of you.")
+
+
+func _piece_kind(p: Vector3) -> String:
+	var i := piece_at(p, 0.0)
+	return str(PIECES[i][0]) if i >= 0 and i < PIECES.size() else ""
 
 
 ## Host: the fake train light starts down the north tunnel toward `near`.

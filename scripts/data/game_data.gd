@@ -4,7 +4,7 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.19.0"   # both computers need the same version to play together
+const GAME_VERSION := "0.20.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
 const WHATS_NEW := "New name: Survive Cryptid Forest! It's the same game, and your character and story are still here."
 const WHATS_NEW_2 := "New: a hunting ground over the gorge, with a fire tower to climb. And Mothman is back!"
@@ -143,7 +143,7 @@ const ITEMS := {
 	"silver_coin": {"name": "Silver dollar", "sell": 10},
 	"battery": {"name": "Battery", "sell": 2, "use": "battery"},
 	"medkit": {"name": "First-aid kit", "sell": 15, "use": "heal", "amount": 55.0},
-	"bandage": {"name": "Bandage", "sell": 4, "use": "heal", "amount": 22.0},
+	"bandage": {"name": "Bandage", "sell": 3, "use": "heal", "amount": 22.0},
 	"flare": {"name": "Road flare", "sell": 5},
 	"molotov": {"name": "Molotov cocktail", "sell": 6},
 	"beans": {"name": "Canned beans", "sell": 2, "use": "eat", "food": 35.0, "heal": 4.0},
@@ -330,7 +330,7 @@ const CREATURES := {
 	"chupacabra": {"name": "Chupacabra", "group": "predator", "hp": 130.0, "walk": 2.0, "run": 8.4, "radius": 0.38,
 		"height": 0.85, "damage": 13.0, "attack_range": 1.6, "attack_cd": 0.85, "aggro": 17.0, "light_fear": 1.0,
 		"xp": 70, "loot": {"hide_chupacabra": 1}, "bounty": 45, "night_only": true},
-	"dwarf": {"name": "Hollow dwarf", "group": "small_monster", "hp": 48.0, "walk": 2.0, "run": 5.4, "radius": 0.32,
+	"dwarf": {"name": "Hollow dwarf", "group": "small_monster", "hp": 48.0, "walk": 1.8, "run": 4.3, "radius": 0.32,
 		"height": 1.05, "damage": 10.0, "attack_range": 1.5, "attack_cd": 1.0, "aggro": 40.0, "light_fear": 1.6,
 		"xp": 30, "loot": {"dwarf_pick": 1}, "bounty": 15, "night_only": true, "pack": 3},
 	"fairy": {"name": "Wisp fairy", "group": "swarm", "hp": 12.0, "walk": 3.0, "run": 6.8, "radius": 0.2,

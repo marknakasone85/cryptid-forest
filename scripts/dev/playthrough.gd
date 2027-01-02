@@ -319,7 +319,7 @@ func _do_objective(o: Dictionary) -> void:
 			var hiding := {}   # cid -> how many checks in a row it's been under (or in) the train
 			var hid_long := []
 			var near_train := 0
-			while game.progress.get(o["id"], false) != true and Time.get_ticks_msec() - t0 < 150000:
+			while game.progress.get(o["id"], false) != true and Time.get_ticks_msec() - t0 < 260000:
 				await _wait(0.5)
 				if game.world.train_s > game.world.park_s + 5.0:
 					moved = true
@@ -540,7 +540,7 @@ func _cf2_goal(o: Dictionary) -> void:
 			var s0: float = game.world.train_s
 			var shots := 0
 			_check(me.riding, "everyone is on the train when it leaves (%s)" % id)
-			while game.progress.get(id, false) != true and Story.map_of(game.chapter) == game.world.map and Time.get_ticks_msec() - t0 < 200000:
+			while game.progress.get(id, false) != true and Story.map_of(game.chapter) == game.world.map and Time.get_ticks_msec() - t0 < 260000:
 				await _wait(0.5)
 				var best: Creature = null
 				for cid in game.creatures:
@@ -5178,6 +5178,8 @@ func _run() -> void:
 			_check(bumps.is_empty(), "running and jumping into the parked train never traps you (%d traps)" % bumps.size())
 	elif Settings.has_arg("pt-gorge"):   # --pt-gorge --part2 (Cinder Gap): fall into the gorge all along it, and get out
 		await _gorge_check()
+	elif Settings.has_arg("pt-ride"):   # --pt-ride: the train rides and their stops, the whistle, and the Blackdamp gang (scripts/dev/pt_ride.gd)
+		await load("res://scripts/dev/pt_ride.gd").new().run(self)
 	elif Settings.has_arg("pt-rim"):   # --pt-rim: shots off the bridges, monsters and the gorge, bullet holes, people who walk with you (scripts/dev/pt_rim.gd)
 		await load("res://scripts/dev/pt_rim.gd").new().run(self)
 	elif Settings.has_arg("pt-gap"):   # --pt-gap --part2 --chapter=15: Ramshorn Woods, Mothman, the creek trail, the people back (scripts/dev/pt_gap.gd)
