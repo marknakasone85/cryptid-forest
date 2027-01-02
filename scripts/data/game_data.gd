@@ -4,7 +4,7 @@ extends RefCounted
 ## Add an entry here and the rest of the game picks it up.
 
 const MAX_PLAYERS := 8
-const GAME_VERSION := "0.21.0"   # both computers need the same version to play together
+const GAME_VERSION := "0.21.1"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
 const WHATS_NEW := "New: Hank has a thermal scope helmet, what you shoot waits until morning, and you carry on right where you stood."
 const WHATS_NEW_2 := "New: a thermal scope helmet at Hank's, bodies that wait for you, and a bed, searchlight and siren in the fire tower!"

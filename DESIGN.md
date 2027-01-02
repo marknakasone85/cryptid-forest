@@ -1418,6 +1418,10 @@ with the headlamp, chalk, Pip, cold iron and the Beast of Bladenboro.
   footsteps, run when you run, come through doors after you, and go the last bit home by themselves; if you go somewhere
   else for 2.5 minutes they make their own way while you're not looking. Each computer moves its own copy. E picks them
   last. Checked by `--pt-rim`.
+  **v0.21.1:** in some valleys (the user's own, seed 63492) the footbridge starts right at the edge of town, and the rule
+  that keeps monsters out of town turned every one of them back there. One that is after somebody outside town may now pass
+  along the rim and over the footbridge (`Creature._passing_town`); whoever stands in town is as safe as before. `--pt-rim=gorge`
+  also checks that, and that traps set on the footbridge catch what comes over it.
 - **The whole map, checked** (scripts/dev/pt_map.gd, v0.16.3; the user, 2026-12-25: "no places people get stuck ...
   buildings that are like not at the right level of the floor"). `--playthrough --pt-map --seed=N` (Cinder Gap: add
   `--part2 --chapter=16`; Godot's `--fixed-fps 60` before `--` makes it quicker): every building's floor against the

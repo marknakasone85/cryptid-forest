@@ -104,6 +104,12 @@ func rim(v: float, side: float, back: float = BACK) -> Vector3:
 	return p
 
 
+## On the footbridge, or within a few steps of either end of it.
+func by_footbridge(p: Vector3) -> bool:
+	var wy: Dictionary = ways[0]
+	return not _on(p).is_empty() and _on(p)[0] == wy or _far(p, wy["pts"][0]) < 10.0 or _far(p, wy["pts"][-1]) < 10.0
+
+
 ## The gorge lies somewhere between these two.
 func blocked(a: Vector3, b: Vector3) -> bool:
 	var n := clampi(ceili(Vector2(b.x - a.x, b.z - a.z).length() / 2.5), 1, 80)

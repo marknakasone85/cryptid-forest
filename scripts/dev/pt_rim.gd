@@ -395,6 +395,8 @@ func _monsters() -> void:
 	if GameData.CREATURES.has("sheepsquatch"):
 		kinds.append("sheepsquatch")
 	var only := Settings.arg("rim-run", "")   # --rim-run=0,2: only those
+	if Settings.has_arg("rim-trace"):
+		_around_gates()
 	for ri in range(runs.size()):
 		if only != "" and not str(ri) in only.split(","):
 			continue
@@ -417,7 +419,7 @@ func _monsters() -> void:
 				c.awareness[me.peer_id] = 1.5
 				cs.append(c)
 			var s := 0.0
-			while s < 24.0:
+			while s < (32.0 if ri == 0 else 24.0):
 				for c: Creature in cs:
 					if not is_instance_valid(c) or c.state == Creature.DEAD:
 						continue
@@ -432,6 +434,10 @@ func _monsters() -> void:
 							fell[c.type] = "%s v=%.0f at %.0f s" % [c.type, t.to_uv(c.global_position.x, c.global_position.z).y, s]
 					if c.global_position.distance_to(me.global_position) < 4.5:
 						came[c.type] = true
+				if Settings.has_arg("rim-trace") and fmod(s, 2.0) < 0.19:
+					for c: Creature in cs:
+						if is_instance_valid(c) and c.state != Creature.DEAD and not came.has(c.type):
+							_trace(c, s)
 				await pt._wait(0.2)
 				s += 0.2
 				me.hp = me.max_hp
@@ -443,10 +449,14 @@ func _monsters() -> void:
 			await pt._clear_creatures()
 			await pt._walk_to(at)
 		pt._check(fell.is_empty(), "%s: nothing walks into the gorge (%s)" % [run[0], str(fell.values()) if not fell.is_empty() else "%d kinds" % kinds.size()])
-		if run[3]:
-			pt._check(came.size() >= kinds.size() - 3, "and they still get to you (%d of %d did; not: %s)" % [came.size(), kinds.size() - 1, str(late)])
+		if run[3]:      # (not the deer; the sheepsquatch has its own ways, and a bobcat gives up when you are that far off)
+			pt._check(came.size() >= kinds.size() - (4 if ri == 0 else 3), "and they still get to you (%d of %d did; not: %s)" % [came.size(), kinds.size() - 1, str(late)])
 		else:
 			pt._say("  %d got to you; the rest: %s" % [came.size(), str(late)])
+	if only == "" or "7" in only.split(","):
+		await _town_stays_safe()
+	if only == "" or "8" in only.split(","):
+		await _bridge_trap()
 	if only != "" and not "9" in only:
 		return
 	# one that lands in it anyway climbs out, on its own side
@@ -539,3 +549,128 @@ func _pics() -> void:
 			await RenderingServer.frame_post_draw
 			me.get_viewport().get_texture().get_image().save_png("%s/danny_%d.png" % [dir, k])
 		Input.action_release("move_forward")
+
+
+## The user's way of hunting: traps along the footbridge, and you wait at the far end of it.
+func _bridge_trap() -> void:
+	var wy: Dictionary = w.gorge.ways[0]
+	var a: Vector3 = w.gorge._along(wy, 0.0)
+	var b: Vector3 = w.gorge._along(wy, wy["len"])
+	var near := 0.0 if w.gorge._far(a, w.town_center) > w.gorge._far(b, w.town_center) else 1.0   # (away from town)
+	await pt._clear_creatures()
+	await pt._walk_to(w.gorge._along(wy, absf(near * float(wy["len"]) - 3.0)))
+	var ids := []
+	for k in range(3):
+		var at: Vector3 = w.gorge._along(wy, float(wy["len"]) * 0.5 + (k - 1) * 3.0)
+		var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.5, at + Vector3.DOWN * 2.0, GameData.L_WORLD))
+		ids.append(770001 + k)
+		game.traps._add(770001 + k, hit["position"] if not hit.is_empty() else at, 0.0, true, "Robot")
+	game.hour = 23.0
+	var v: float = t.to_uv(a.x, a.z).y
+	var caught := {}
+	var cs := []
+	for kind: String in ["dwarf", "wendigo", "chupacabra"]:
+		var c: Creature = game.spawn_creature(kind, w.gorge.rim(v - 14.0 - 3.0 * cs.size(), w.gorge.side_of(b if near == 0.0 else a), 7.0))
+		c.awareness[me.peer_id] = 1.5
+		cs.append(c)
+	for k in range(125):
+		for c: Creature in cs:
+			if not is_instance_valid(c) or c.state == Creature.DEAD:
+				continue
+			if c.trapped_t > 0.0 and w.gorge.by_footbridge(c.global_position):
+				caught[c.type] = true
+			if c.state != Creature.CHASE and c.state != Creature.ATTACK:
+				c.target_id = me.peer_id
+				c._set_state(Creature.CHASE, 20.0)
+			c.last_seen_t = game.now
+			c.last_known = me.global_position
+		await pt._wait(0.2)
+		me.hp = me.max_hp
+	pt._check(caught.size() >= 2, "traps on the footbridge catch what comes over it (%s)" % str(caught.keys()))
+	for id: int in ids:
+		game.traps._remove(id)
+	await pt._clear_creatures()
+
+
+## Standing in town, a few steps in from the bridge: whatever is after you comes no further than the edge of town.
+func _town_stays_safe() -> void:
+	var wy: Dictionary = w.gorge.ways[0]
+	var a: Vector3 = w.gorge._along(wy, 0.0)
+	var b: Vector3 = w.gorge._along(wy, wy["len"])
+	var gate := a if w.gorge._far(a, w.town_center) < w.gorge._far(b, w.town_center) else b
+	var at: Vector3 = w.town_center + ((gate - w.town_center) * Vector3(1, 0, 1)).normalized() * (World.TOWN_RADIUS - 5.0)
+	at.y = t.sample(at.x, at.z) + 0.3
+	game.hour = 23.0
+	await pt._walk_to(at)
+	var v: float = t.to_uv(gate.x, gate.z).y
+	var s0: float = w.gorge.side_of(gate)
+	var bites := 0.0
+	var inside := {}
+	var cs := []
+	var i := 0
+	for kind: String in ["dwarf", "wendigo", "bigfoot", "bobcat", "chupacabra", "bear"]:
+		var c: Creature = game.spawn_creature(kind, w.gorge.rim(v + [-20.0, 20.0, 12.0][i % 3], s0 if i < 3 else -s0, 7.0))
+		c.awareness[me.peer_id] = 1.5
+		cs.append(c)
+		i += 1
+	var hp: float = me.hp
+	for k in range(150):
+		for c: Creature in cs:
+			if not is_instance_valid(c) or c.state == Creature.DEAD:
+				continue
+			if c.state != Creature.CHASE and c.state != Creature.ATTACK and c.state != Creature.FLEE:
+				c.target_id = me.peer_id
+				c._set_state(Creature.CHASE, 20.0)
+			if k > 20 and w.gorge._far(c.global_position, w.town_center) < World.TOWN_RADIUS - 5.0:   # (the rim can be inside the edge where they start; a heavy one skids a few steps before it turns)
+				inside[c.type] = snappedf(w.gorge._far(c.global_position, w.town_center), 0.1)
+		await pt._wait(0.2)
+		bites += maxf(0.0, hp - me.hp)
+		me.hp = me.max_hp
+		hp = me.hp
+	pt._check(w.in_town(me.global_position) and inside.is_empty() and bites <= 0.0, "in town, %.0f m from the bridge: nothing comes in after you (in: %s, hurt %.0f)" % [w.gorge._far(at, gate), str(inside), bites])
+	await pt._clear_creatures()
+
+
+## --rim-trace: every two seconds, where each one is, where it's going next and what it's up against.
+func _trace(c: Creature, s: float) -> void:
+	var uv := func(p: Vector3) -> String:
+		var q := t.to_uv(p.x, p.z)
+		return "(%.1f, %.1f; %.1f)" % [q.x, q.y, p.y]
+	var hits := []
+	for i in range(c.get_slide_collision_count()):
+		var k := c.get_slide_collision(i)
+		if absf(k.get_normal().y) < 0.7:
+			var n: Node = k.get_collider()
+			hits.append("%s/%s" % [n.get_parent().name, n.name])
+	pt._say("  %4.1fs %-12s at %s st=%d to %s goal %s past=%s v=%.1f unstick=%.1f hit=%s" % [s, c.type, uv.call(c.global_position), c.state, uv.call(w.route_around(c.global_position, c._past_gorge(0.0))), uv.call(c.goal), "-" if c._past == Vector3.INF else "y", Vector2(c.velocity.x, c.velocity.z).length(), c.unstick_t, hits])
+
+
+## What stands round each end of the footbridge: everything solid within 5 m, and a map of where there's room for a dwarf.
+func _around_gates() -> void:
+	for e: float in [0.0, 1.0]:
+		var wy: Dictionary = w.gorge.ways[0]
+		var gate: Vector3 = w.gorge._along(wy, e * float(wy["len"]))
+		gate.y = t.sample(gate.x, gate.z)
+		var inward: Vector3 = (w.gorge._along(wy, lerpf(4.0, float(wy["len"]) - 4.0, e)) - gate) * Vector3(1, 0, 1)
+		inward = inward.normalized()
+		var side := inward.cross(Vector3.UP)
+		pt._say("  gate %d at %s, uv %s, %.1f m from the middle of town" % [int(e), gate.round(), t.to_uv(gate.x, gate.z), Vector2(gate.x - w.town_center.x, gate.z - w.town_center.z).length()])
+		var names := {}
+		for i in range(-6, 7):        # a row a metre, the bridge is up
+			var row := ""
+			for j in range(-8, 9):
+				var p := gate - inward * i * -0.8 + side * j * 0.8
+				p.y = maxf(t.sample(p.x, p.z), p.y if absf(j * 0.8) < 1.0 and i > 1 else -99.0) + 0.75
+				var q := PhysicsShapeQueryParameters3D.new()
+				var sh := SphereShape3D.new()
+				sh.radius = 0.35
+				q.shape = sh
+				q.transform = Transform3D(Basis(), p)
+				q.collision_mask = GameData.L_WORLD | GameData.L_BARRIER | GameData.L_RAIL | GameData.L_GLASS
+				var hit := space.intersect_shape(q, 4)
+				row += "." if hit.is_empty() else "#"
+				for h in hit:
+					var n: Node = h["collider"]
+					names["%s/%s layer %d" % [n.get_parent().name, n.name, n.collision_layer]] = [i, j]
+			pt._say("   %s" % row)
+		pt._say("   %s" % str(names))

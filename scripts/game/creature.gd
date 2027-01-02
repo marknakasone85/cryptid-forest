@@ -667,7 +667,7 @@ func _ai(delta: float) -> void:
 		var fz := game.fire_zone_at(global_position, 1.0)
 		if not fz.is_empty():
 			_start_flee(fz["pos"], 3.5)
-		elif game.world.in_town(global_position, 2.0):
+		elif game.world.in_town(global_position, 2.0) and not _passing_town():
 			# run all the way out past the edge of town, not just a few steps
 			var tn: Array = game.world.town_near(global_position)
 			var tc: Vector3 = tn[0]
@@ -1601,6 +1601,16 @@ var _past_goal := Vector3.INF # ... to get to this
 var _past_t := 0.0
 var _down_t := 0.0            # how long it's been down in the gorge
 var _climb_to := Vector3.INF  # climbing out: the spot on the rim it's making for
+
+
+## At the edge of town, but only on its way over the gorge to someone who isn't in town: it may pass. (In some valleys
+## the footbridge starts right at the town's edge, and everything that came for you over there turned back at it.)
+func _passing_town() -> bool:
+	var g = game.world.gorge
+	var p := _target()
+	if g == null or p == null or not p.alive() or game.world.in_town(p.global_position):
+		return false
+	return g.by_footbridge(global_position) or (g.inside(global_position.x, global_position.z, 12.0) and g.blocked(global_position, p.global_position))
 
 
 ## `goal`, or the next step of the way there when the gorge is in between (worked out four times a second).
