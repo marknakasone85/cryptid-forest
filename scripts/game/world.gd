@@ -1032,6 +1032,7 @@ static func daylight_at(hour: float) -> float:
 
 
 var night_vision := false   # the local player wears night-vision goggles: light up the dark
+var thermal := false        # or looks through the scope helmet's thermal (heat.gd): the same dull light day and night
 var storm := 0.0            # a thunderstorm, 0..1 (the game's weather sets it): heavy clouds, grey light
 var wet := 0.0              # how wet the ground is, 0..1
 
@@ -1110,6 +1111,28 @@ func set_time(hour: float, fog_amount: float) -> void:
 		env.volumetric_fog_density = lerpf(env.volumetric_fog_density, 0.018, k)
 		env.volumetric_fog_albedo = env.volumetric_fog_albedo.lerp(Color(0.6, 0.6, 0.6), k)
 		env.adjustment_saturation = lerpf(env.adjustment_saturation, 1.0, k)
+	if thermal:
+		_thermal_light()
+
+
+## What the thermal sees of the cold things: shapes, in a flat grey light, the same at noon, at midnight, in fog and
+## down the mine. The colours come from heat.gd.
+func _thermal_light() -> void:
+	sun.light_color = Color.WHITE
+	sun.light_energy = 0.12 * (1.0 - dark_k)
+	env.ambient_light_color = Color(0.85, 0.85, 0.85)
+	env.ambient_light_energy = 0.5
+	env.fog_light_color = Color(0.01, 0.012, 0.016)
+	env.fog_density = 0.006
+	env.fog_height_density = 0.0
+	env.volumetric_fog_density = 0.0
+	env.adjustment_saturation = 1.0
+	env.adjustment_contrast = 1.0
+	sky_mat.set_shader_parameter("zenith", Color(0.002, 0.003, 0.006))
+	sky_mat.set_shader_parameter("horizon", Color(0.006, 0.008, 0.012))
+	sky_mat.set_shader_parameter("stars", 0.0)
+	sky_mat.set_shader_parameter("moon", 0.0)
+	sky_mat.set_shader_parameter("clouds", 0.0)
 
 
 ## A storm over the top of set_time's sky: clouds close in and hide the stars and the moon, the day goes

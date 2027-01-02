@@ -200,6 +200,15 @@ night, and guns were too hard to buy because nothing said how to get money.
   green, grainy view that lights up the woods without a flashlight, so monsters don't see you coming.
   No batteries (simple for kids); too bright to use by day, and they come off at dawn. Only your own
   screen changes.
+- **Scope helmet (v0.21, the user's idea: "a helmet like thing with several scopes, switch between thermal and night
+  vision", "also protection, like a guy selling milsurp"):** $1000 at Hank's, under ARMY SURPLUS, in both parts. One
+  key, one step a press (the user's choice): N = helmet on, night vision (skipped by day: too bright), thermal, all off.
+  While it's on: 10% less damage on top of any armour, and friends see it on your head (`helmet` in the profile summary). Thermal (`heat.gd`): cold things in a flat
+  dark blue, warm bodies glow, through fog, grass and leaves but not through hills, trunks or walls. It works by day. Fresh
+  bodies cool over 7 minutes to a dim glow, so a night's kills are easy to find. No heat at all: the Hidebehind and the
+  Witch (also as a doe). The Wendigo: hardly any. The cost is the ground: edges and your own traps are cold and dark.
+  How: warm meshes get a magenta overlay no real thing has, and the screen filter turns that into heat; their fur is
+  hidden meanwhile. Test: `--pt-heat` (`=/folder` for pictures), with a friend too.
 - **Weapon bar (v0.5.2):** the kids found keys 1-4 hard: switching was confusing and "programming"
   the slots in the Pack was harder. Now every weapon has a fixed number (1 knife, 2 hatchet, 3 spear,
   4 torch, 5 revolver, 6 shotgun, 7 rifle, 8 bow), and the top right shows a picture of each weapon you

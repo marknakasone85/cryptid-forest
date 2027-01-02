@@ -52,6 +52,7 @@ static func build(id: String) -> Node3D:
 		"claw_hidebehind": _twig(n)
 		"alien_tech": _gizmo(n)
 		"goggles": _goggles(n)
+		"scope_helmet": _helmet(n)
 		"gas_mask": _gas_mask(n)
 		"glow_stick": _glow_sticks(n)
 		"rail_spike": _spike(n)
@@ -407,6 +408,13 @@ static func _goggles(n: Node3D) -> void:
 		Mats.cyl(n, 0.11, 0.11, 0.02, Vector3(x, 0, 0.345), Mats.glow(Color(0.25, 1.0, 0.35), 1.1), fw, 18)
 		Mats.box(n, Vector3(0.05, 0.14, 0.5), Vector3(x * 1.8, 0, -0.3), _c(0.3, 0.33, 0.22))
 	Mats.box(n, Vector3(0.66, 0.14, 0.05), Vector3(0, 0, -0.55), _c(0.3, 0.33, 0.22))
+
+
+static func _helmet(n: Node3D) -> void:
+	var h: Node3D = preload("res://scripts/game/gear_models.gd").helmet(true)
+	h.rotation.y = PI      # (the scopes towards you)
+	h.position.y = -0.1
+	n.add_child(h)
 
 
 static func _gas_mask(n: Node3D) -> void:

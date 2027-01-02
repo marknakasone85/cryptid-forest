@@ -571,6 +571,8 @@ func _make_theme() -> Theme:
 
 
 # ================================================================ build
+const HEAT := preload("res://scripts/game/heat.gd")
+var heat: Node              # the scope helmet's thermal view
 var nv_layer: CanvasLayer   # night-vision goggles: green, grainy, under the rest of the HUD
 var scope_view: ColorRect   # the rifle scope: black all round a circle, with crosshairs
 var _hit_t := 0.0           # hit marker: time left, and whether that hit killed
@@ -800,12 +802,18 @@ static func _model_box(n: Node3D, xf: Transform3D) -> AABB:
 	return out
 
 
-func set_night_vision(on: bool) -> void:
+func set_night_vision(on: bool, warm: bool = false) -> void:
 	if nv_layer and nv_layer.visible != on:
 		nv_layer.visible = on
+	if heat and heat.on != warm:
+		heat.set_on(warm)
 
 
 func _build_night_vision() -> void:
+	heat = HEAT.new()
+	heat.name = "Heat"
+	heat.game = game
+	add_child(heat)
 	nv_layer = CanvasLayer.new()
 	nv_layer.layer = 5
 	nv_layer.visible = false
@@ -1203,7 +1211,7 @@ func _build_pause() -> void:
 	keys.add_child(_label("CONTROLS", 22, ACCENT, false))
 	for line in [["W A S D", "Move"], ["Mouse", "Look"], ["Shift", "Sprint"], ["C", "Crouch / sneak (hide in bushes)"],
 			["Space", "Jump"], ["Left click", "Shoot / swing (hold for bow)"], ["Right click / Q", "Aim (the rifle: its scope). Click again to stop"],
-			["R", "Reload"], ["1-9, wheel", "Switch weapon (its number is under its picture, top right)"], ["F", "Flashlight"], ["N", "Night-vision goggles"], ["E", "Talk, open, search, skin, drink, revive"],
+			["R", "Reload"], ["1-9, wheel", "Switch weapon (its number is under its picture, top right)"], ["F", "Flashlight"], ["N", "Night-vision goggles. Scope helmet: on, night vision, thermal, off"], ["E", "Talk, open, search, skin, drink, revive"],
 			["G", "Throw flare"], ["V", "Throw molotov"], ["T", "Throw rock (distraction)"], ["H", "Quick heal"], ["X", "Chalk arrow (in the Deep Line)"], ["Y", "Set a steel trap (E picks it up)"], ["Tab", "Pack, gear, skills, weapon guide"], ["M", "Map"], ["Esc", "This menu"]]:
 		var row := _hbox(10)
 		var k := _label(str(line[0]), 15, ACCENT, false)
@@ -1761,7 +1769,7 @@ func _update_slow(p) -> void:
 		+ ("   Glow sticks: %d" % Profile.count("glow_stick") if Profile.count("glow_stick") > 0 else "") \
 		+ ("   Iron spikes: %d" % Profile.count("rail_spike") if Profile.count("rail_spike") > 0 else "")
 	var sp := Profile.skill_points()
-	hint_label.text = "F light   " + ("N goggles   " if Profile.count("goggles") > 0 else "") + "G flare   V molotov   T rock   H heal   " + ("X chalk   " if Profile.count("chalk") > 0 else "") \
+	hint_label.text = "F light   " + ("N %s   " % p.next_lens() if Profile.count("scope_helmet") > 0 and p != null and p.has_method("next_lens") else ("N goggles   " if Profile.count("goggles") > 0 else "")) + "G flare   V molotov   T rock   H heal   " + ("X chalk   " if Profile.count("chalk") > 0 else "") \
 		+ ("B glow stick   " if Profile.count("glow_stick") > 0 else "") + ("Z iron spike   " if Profile.count("rail_spike") > 0 else "") + ("Y trap   " if Profile.count("trap") > 0 else "") + "TAB pack" + ("   (TAB: you have a skill point!)" if sp > 0 else "")
 	hint_label.add_theme_color_override("font_color", ACCENT if sp > 0 else DIM)
 
@@ -2178,6 +2186,8 @@ func _rebuild_shop() -> void:
 			_header(shop_list, "GEAR")
 		for gid in gear:
 			var gi: Dictionary = GameData.ITEMS[gid]
+			if bool(gi.get("surplus", false)):
+				_header(shop_list, "ARMY SURPLUS")
 			var gprice: int = int(gi.get("price", 0))
 			var have := Profile.count(str(gid)) > 0
 			_with_icon(_row(shop_list, str(gi["name"]), "$%d" % gprice, "Owned" if have else _buy_word(gprice),
@@ -2392,6 +2402,10 @@ func _buy_gear(gid: String, price: int) -> void:
 	_after_purchase("Bought %s" % str(GameData.ITEMS[gid]["name"]))
 	if gid == "goggles":
 		message("Press N to put on the night-vision goggles when it's dark.", ACCENT, 6.0)
+	elif gid == "scope_helmet":
+		if game and game.get("local_player"):
+			game.local_player.wear_helmet(true)
+		message("You put the helmet on: 10% less damage. Press N for night vision, again for thermal, again to take it off.\nSome things in these woods give off no heat at all. Keep your ears open.", ACCENT, 10.0)
 
 
 func _buy_armor(aid: String, price: int) -> void:
@@ -2582,6 +2596,14 @@ func _rebuild_inventory() -> void:
 		var worn: bool = Profile.armor == aid
 		_row(inv_gear, "%s  (-%d%%)" % [str(ar["name"]), int(float(ar["reduction"]) * 100.0)], "",
 			"Worn" if worn else "Wear", not worn, _equip_armor.bind(str(aid)))
+	if Profile.count("scope_helmet") > 0:
+		_row(inv_gear, "%s  (-%d%%)" % [str(GameData.ITEMS["scope_helmet"]["name"]), int(GameData.HELMET_REDUCTION * 100.0)], "",
+			"Take off" if Profile.helmet_on else "Wear", true, func() -> void:
+				if game and game.get("local_player"):
+					if Profile.helmet_on:
+						game.local_player.set_goggles(false)
+					game.local_player.wear_helmet(not Profile.helmet_on)
+				_dirty = true)
 	# --- character
 	_header(inv_char, "CHARACTER")
 	inv_char.add_child(_label(Profile.player_name, 22, TEXT, false))

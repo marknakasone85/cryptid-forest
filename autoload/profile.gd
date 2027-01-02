@@ -17,6 +17,7 @@ var mags := {}                   # rounds loaded in each owned gun
 var armor := "canvas"
 var armors: Array = ["canvas"]
 var torch_burn := 0.0
+var helmet_on := false          # wearing the scope helmet (N)
 var days_survived_best := 0
 var kills := {}
 var _path := "user://profile.json"
@@ -78,6 +79,7 @@ func reset_character() -> void:
 	armor = "canvas"
 	armors = ["canvas"]
 	torch_burn = 0.0
+	helmet_on = false
 	kills = {}
 
 
@@ -92,6 +94,7 @@ func load_profile() -> void:
 	money = int(data.get("money", GameData.START_MONEY))
 	days_survived_best = int(data.get("days_best", 0))
 	torch_burn = float(data.get("torch_burn", 0.0))
+	helmet_on = bool(data.get("helmet_on", false))
 	skills = {}
 	for k in data.get("skills", {}):
 		if GameData.SKILLS.has(k):
@@ -138,7 +141,7 @@ func save_profile() -> void:
 	var data := {
 		"name": player_name, "level": level, "xp": xp, "skills": skills, "money": money,
 		"items": items, "weapons": weapons, "slots": slots, "mags": mags, "armor": armor,
-		"armors": armors, "days_best": days_survived_best, "torch_burn": torch_burn, "kills": kills,
+		"armors": armors, "days_best": days_survived_best, "torch_burn": torch_burn, "kills": kills, "helmet_on": helmet_on,
 	}
 	Settings.write_safely(_path, JSON.stringify(data, "\t"))
 
@@ -269,7 +272,7 @@ func give_armor(id: String) -> void:
 
 func summary() -> Dictionary:
 	return {"name": player_name, "level": level, "armor": armor, "skills": skills.duplicate(),
-		"weapon": slots[0]}
+		"weapon": slots[0], "helmet": helmet_on and count("scope_helmet") > 0}
 
 
 # ------------------------------------------------------------ Cryptid Forest 2's skills (Caver, Engineer)

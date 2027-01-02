@@ -142,6 +142,54 @@ static func spike(ring_r: float = 0.0) -> Node3D:
 
 
 ## A gas mask for a friend's face (their puppet): a rubber face piece, two round eyes and a filter.
+## The scope helmet from Hank's army surplus: an olive steel shell with a strap, and four scopes side by side on an
+## arm in front of the eyes (the outer two look out to the sides). `big` = the shop's icon, scopes lit.
+static func helmet(big: bool = false) -> Node3D:
+	var root := Node3D.new()
+	root.name = "ScopeHelmet"
+	var olive := Mats.solid(Color(0.21, 0.235, 0.14), 0.78, 0.1)
+	var dark := Mats.solid(Color(0.07, 0.075, 0.07), 0.55, 0.3)
+	var steel := Mats.solid(Color(0.3, 0.31, 0.31), 0.4, 0.8)
+	var web := Mats.solid(Color(0.33, 0.31, 0.2), 0.95)
+	var fw := Vector3(PI * 0.5, 0, 0)
+	# the shell: a dome, flat under, with a rim and ear covers
+	var dome := MeshInstance3D.new()
+	var dm := SphereMesh.new()
+	dm.radius = 0.118
+	dm.height = 0.118
+	dm.is_hemisphere = true
+	dm.radial_segments = 28
+	dm.rings = 10
+	dome.mesh = dm
+	dome.material_override = olive
+	dome.scale = Vector3(1.0, 1.06, 1.16)
+	dome.position = Vector3(0, 0.118, 0.006)
+	root.add_child(dome)
+	var rim := Mats.cyl(root, 0.119, 0.123, 0.022, Vector3(0, 0.112, 0.006), olive, Vector3.ZERO, 28)
+	rim.scale = Vector3(1.0, 1.0, 1.16)
+	for sx: float in [-1.0, 1.0]:
+		Mats.box(root, Vector3(0.016, 0.075, 0.09), Vector3(sx * 0.108, 0.08, 0.025), olive)
+		Mats.box(root, Vector3(0.012, 0.014, 0.12), Vector3(sx * 0.118, 0.135, 0.01), dark)      # the side rails
+		Mats.box(root, Vector3(0.006, 0.1, 0.014), Vector3(sx * 0.096, 0.02, 0.0), web, Vector3(0, 0, sx * -0.22))
+	Mats.box(root, Vector3(0.075, 0.05, 0.03), Vector3(0, 0.16, 0.135), dark)                    # its battery, at the back
+	Mats.box(root, Vector3(0.05, 0.06, 0.02), Vector3(0, 0.155, -0.131), steel)                  # the mount and its arm
+	Mats.box(root, Vector3(0.022, 0.02, 0.07), Vector3(0, 0.125, -0.158), steel)
+	Mats.box(root, Vector3(0.15, 0.016, 0.02), Vector3(0, 0.105, -0.168), dark)
+	var lit := 1.5 if big else 0.7
+	for i in range(4):
+		var x := (float(i) - 1.5) * 0.041
+		var out := [0.42, 0.06, -0.06, -0.42][i] as float
+		var green := i == 1 or i == 2
+		var tube := Node3D.new()
+		tube.position = Vector3(x, 0.082, -0.158 + absf(x) * 0.28)
+		tube.rotation.y = out
+		root.add_child(tube)
+		Mats.cyl(tube, 0.0195, 0.0175, 0.07, Vector3(0, 0, -0.01), dark, fw, 16)
+		Mats.cyl(tube, 0.0215, 0.0215, 0.014, Vector3(0, 0, -0.045), steel, fw, 16)
+		Mats.cyl(tube, 0.0165, 0.0165, 0.004, Vector3(0, 0, -0.052), Mats.glow(Color(0.25, 1.0, 0.35) if green else Color(1.0, 0.42, 0.12), lit), fw, 16)
+	return root
+
+
 static func mask() -> Node3D:
 	var root := Node3D.new()
 	var rubber := Mats.solid(Color(0.12, 0.13, 0.11), 0.85)

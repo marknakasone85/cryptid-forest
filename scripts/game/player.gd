@@ -43,7 +43,8 @@ var stamina := 100.0
 var stamina_max := 100.0
 var battery := 100.0
 var flashlight_on := false
-var goggles_on := false   # night vision: only on this computer's screen
+var goggles_on := false   # night vision (or the scope helmet's scopes down): only on this computer's screen
+var thermal := true        # the scope helmet: looking through its thermal (else its night vision)
 var crouching := false
 var sprinting := false
 var ads := false
@@ -242,6 +243,12 @@ func _build_body() -> void:
 	var skin := Color(0.78, 0.6, 0.48).darkened(float(int(summary.get("color", peer_id)) % 4) * 0.12)
 	rig = Models.you(int(summary.get("color", peer_id)), jacket, skin, color)
 	body_root.add_child(rig["root"])
+	_helmet_shown = bool(summary.get("helmet", false))
+	if _helmet_shown and rig.has("head"):   # the scope helmet, in place of the woolly hat
+		var hat := (rig["head"] as Node3D).get_node_or_null("Hat")
+		if hat:
+			hat.visible = false
+		(rig["head"] as Node3D).add_child(GEAR_MODELS.helmet())
 	if is_local and rig.has("life"):
 		rig["life"].always = true
 	if is_local:
@@ -269,7 +276,7 @@ func apply_summary(s: Dictionary) -> void:
 	player_name = str(s.get("name", player_name))
 	if name_tag:
 		name_tag.text = player_name
-	if str(s.get("armor", "canvas")) != _armor_shown:
+	if str(s.get("armor", "canvas")) != _armor_shown or bool(s.get("helmet", false)) != _helmet_shown:
 		_build_body()
 
 
@@ -744,9 +751,11 @@ func _survival(delta: float) -> void:
 			battery = 0.0
 			flashlight_on = false
 			game.hud.message("Flashlight battery is dead. Press F with spare batteries to swap.", Color(1, 0.7, 0.4))
-	if goggles_on and is_local and (downed or (game.daylight > 0.55 and not World.is_deep(global_position))):
+	if goggles_on and is_local and (downed or (_too_bright() and not (thermal and has_helmet()))):
 		set_goggles(false)
-		if not downed:
+		if not downed and has_helmet():
+			game.hud.message("It's light now: too bright for night vision. Press N for thermal, it works by day too.", Color(0.6, 0.95, 0.55))
+		elif not downed:
 			game.hud.message("It's light now. You take off the night-vision goggles.", Color(0.6, 0.95, 0.55))
 	torch_lit = weapon_id == "torch" and not downed
 	if torch_lit:
@@ -784,11 +793,58 @@ func _survival(delta: float) -> void:
 			_black_out()
 
 
+## Wearing the scope helmet (a friend's copy too).
+func has_helmet() -> bool:
+	return Profile.count("scope_helmet") > 0 and Profile.helmet_on if is_local else bool(summary.get("helmet", false))
+
+
+func _too_bright() -> bool:   # (never down the Deep Line: it's always dark there)
+	return game.daylight > 0.55 and not World.is_deep(global_position)
+
+
+## Put the scope helmet on or take it off: its protection, and friends see it on your head.
+func wear_helmet(on: bool) -> void:
+	Profile.helmet_on = on
+	Profile.save_profile()
+	Net.update_my_summary()
+	refresh_loadout()
+
+
+## What N does next with the scope helmet, one step a press: on, night vision (not by day), thermal, all off.
+func next_lens() -> String:
+	if not has_helmet():
+		return "helmet on"
+	if not goggles_on and not _too_bright():
+		return "night vision"
+	return "thermal" if not goggles_on or not thermal else "helmet off"
+
+
 func _toggle_goggles() -> void:
+	if Profile.count("scope_helmet") > 0:
+		var to := next_lens()
+		match to:
+			"helmet on":
+				wear_helmet(true)
+				Sfx.play("click", -6.0, 0.8)
+				game.hud.message("HELMET ON: 10%% less damage.   (N again: %s)" % next_lens(), Color(0.85, 0.85, 0.65), 3.0)
+			"night vision":
+				thermal = false
+				set_goggles(true)
+				game.hud.message("NIGHT VISION   (N again: thermal)", Color(0.6, 0.95, 0.55), 3.0)
+			"thermal":
+				thermal = true
+				set_goggles(true)
+				game.hud.message("THERMAL: what's warm glows. Mind the edges and your own traps: they're cold.   (N again: helmet off)", Color(1.0, 0.66, 0.3), 3.5)
+			"helmet off":
+				set_goggles(false)
+				wear_helmet(false)
+				game.hud.message("HELMET OFF   (N: helmet on)", Color(0.8, 0.8, 0.8), 2.5)
+		return
+	thermal = false
 	if Profile.count("goggles") <= 0:
 		game.hud.message("You don't have night-vision goggles. Hank sells them for $200.", Color(1, 0.7, 0.4))
 		return
-	if not goggles_on and game.daylight > 0.55 and not World.is_deep(global_position):   # (always dark down the Deep Line)
+	if not goggles_on and _too_bright():
 		game.hud.message("It's too bright for night vision. Put them on when it gets dark.", Color(1, 0.7, 0.4))
 		return
 	set_goggles(not goggles_on)
@@ -2204,6 +2260,7 @@ var search_lit := false        # the searchlight is switched on (and you're hold
 var mask_on := false           # a friend's puppet: wearing their gas mask
 var searchlight: SpotLight3D
 var _mask_node: Node3D
+var _helmet_shown := false
 var _gear_cd := 0.0
 var _search_told := false
 

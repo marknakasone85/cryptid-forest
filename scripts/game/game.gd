@@ -822,9 +822,10 @@ func refresh_night_vision() -> void:
 
 
 func _update_env(force: bool) -> void:
-	var nv := local_player != null and local_player.goggles_on
+	var nv := local_player != null and local_player.goggles_on and not local_player.thermal
 	world.night_vision = nv
-	hud.set_night_vision(nv)
+	world.thermal = local_player != null and local_player.goggles_on and local_player.thermal
+	hud.set_night_vision(nv, world.thermal)
 	var target_fog := _fog_at(day, hour)
 	fog_amount = target_fog if force else lerpf(fog_amount, target_fog, 0.05)
 	visibility = lerpf(0.6, 1.25, daylight) * (1.0 - fog_amount * 0.5)
@@ -3849,6 +3850,12 @@ func _debug_spawns() -> void:
 	if Settings.has_arg("goggles") and local_player:   # screenshots of night vision
 		if Profile.count("goggles") <= 0:
 			Profile.add_item("goggles", 1)
+		local_player.goggles_on = true
+	if Settings.has_arg("thermal") and local_player:   # ...and of the scope helmet's thermal
+		if Profile.count("scope_helmet") <= 0:
+			Profile.add_item("scope_helmet", 1)
+		Profile.helmet_on = true
+		local_player.thermal = true
 		local_player.goggles_on = true
 	if Settings.has_arg("rich"):
 		for k in ["hatchet", "spear", "revolver", "shotgun", "rifle", "torch", "bow"]:

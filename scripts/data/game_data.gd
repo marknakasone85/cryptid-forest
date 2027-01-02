@@ -6,8 +6,8 @@ extends RefCounted
 const MAX_PLAYERS := 8
 const GAME_VERSION := "0.21.0"   # both computers need the same version to play together
 ## Shown on the main menu under the version, so you can see at a glance which update you have.
-const WHATS_NEW := "New: your game saves by itself, and you carry on right where you stood. What you shoot waits for you until morning."
-const WHATS_NEW_2 := "New: you carry on right where you stood, and what you shoot waits for you. The fire tower has a searchlight, a siren and a bed!"
+const WHATS_NEW := "New: Hank has a thermal scope helmet, what you shoot waits until morning, and you carry on right where you stood."
+const WHATS_NEW_2 := "New: a thermal scope helmet at Hank's, bodies that wait for you, and a bed, searchlight and siren in the fire tower!"
 
 # Collision layers (bit values).
 const L_WORLD := 1
@@ -173,6 +173,8 @@ const ITEMS := {
 	# gear: bought once at Hank's, never sold
 	"goggles": {"name": "Night-vision goggles", "sell": 0, "price": 200,
 		"desc": "See in the dark without a light, so the monsters don't see you coming. Press N when it's dark."},
+	"scope_helmet": {"name": "Four-eye scope helmet", "sell": 0, "price": 1000, "surplus": true,
+		"desc": "Press N: helmet on (10% less damage), again: night vision, again: thermal, again: off."},
 	"alien_tech": {"name": "Alien gizmo", "sell": 90, "trophy": true},
 	"moth_scale": {"name": "Mothman wing scale", "sell": 200, "trophy": true},
 	"coal": {"name": "Coal", "sell": 1},
@@ -233,7 +235,7 @@ const SHOPS := {
 		"weapons": ["hatchet", "bow"], "armor": []},
 	"gun_store": {"name": "Pruitt Guns & Tackle", "buys_all": false,
 		"buy": [["ammo_357", 12, 18], ["ammo_12ga", 8, 22], ["ammo_3006", 10, 32], ["ammo_silver", 4, 30], ["arrows", 6, 12], ["molotov", 2, 30], ["scrap", 2, 8], ["trap", 1, 25]],
-		"weapons": ["revolver", "shotgun", "rifle", "derringer"], "gear": ["goggles"], "armor": ["duster", "kevlar"]},
+		"weapons": ["revolver", "shotgun", "rifle", "derringer"], "gear": ["goggles", "scope_helmet"], "armor": ["duster", "kevlar"]},
 }
 ## Cryptid Forest 2 adds these to Mae's and Hank's (see shop()). Part 1's shops never change.
 const SHOPS_2 := {
@@ -446,9 +448,12 @@ static func stamina_max(summary: Dictionary) -> float:
 	return 100.0 * (1.0 + 0.25 * rank(summary, "endurance"))
 
 
+const HELMET_REDUCTION := 0.1     # the scope helmet, on top of whatever you wear
+
+
 static func armor_reduction(summary: Dictionary) -> float:
 	var a: Dictionary = ARMORS.get(str(summary.get("armor", "canvas")), ARMORS["canvas"])
-	return float(a["reduction"])
+	return float(a["reduction"]) + (HELMET_REDUCTION if bool(summary.get("helmet", false)) else 0.0)
 
 
 static func armor_speed(summary: Dictionary) -> float:

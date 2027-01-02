@@ -135,6 +135,7 @@ static func _extras(root: Node3D, head: Node3D, torso: Node3D, inf: Dictionary, 
 	var hat := str(inf.get("hat", ""))
 	if hat != "" and hat != "sheriff":   # (hers is a real one, part of her)
 		var on := Node3D.new()
+		on.name = "Hat"
 		head.add_child(on)
 		var crown := float(inf["top"]) - head.position.y      # (theirs against the 0.223 the hats were made on)
 		var k := clampf(crown / 0.223, 0.9, 1.15)

@@ -304,6 +304,7 @@ func _bridge() -> void:
 		decks["the railroad trestle"] = pts
 	else:
 		var mid: Vector3 = w.locations["bridge"]
+		mid.y = w._bridge_deck_top   # (the place itself is down at the creek: with high banks the deck is well above it)
 		var across: Vector3 = (w.terrain.from_uv(w.terrain.to_uv(mid.x, mid.z).x + 1.0, w.terrain.to_uv(mid.x, mid.z).y) - mid) * Vector3(1, 0, 1)
 		decks["the footbridge"] = _deck(mid - across.normalized() * 14.0, mid + across.normalized() * 14.0, 0.5)
 	for name: String in decks:

@@ -3439,6 +3439,14 @@ func _follow() -> void:
 				scenes_seen["bodies"] = true
 				var marked := lying.filter(func(b: Creature) -> bool: return is_instance_valid(b) and b._loot_mark != null and b.collision_layer == 0).size()
 				_check(marked >= 17, "follower: the bodies from the last game lie here too, each with its arrow (%d)" % marked)
+		# the host's --pt-heat: my friend wears the scope helmet, and only their own screen turns thermal
+		if Settings.has_arg("pt-heat") and not scenes_seen.has("helmet"):
+			var friend: Player = game.players.get(1)
+			if friend and friend.rig.has("head") and (friend.rig["head"] as Node3D).has_node("ScopeHelmet"):
+				scenes_seen["helmet"] = true
+				var hat: Node3D = (friend.rig["head"] as Node3D).get_node_or_null("Hat")
+				_check((hat == null or not hat.visible) and friend.has_helmet() and not me.has_helmet(), "follower: my friend wears the scope helmet instead of the woolly hat")
+				_check(not game.world.thermal and not hud.heat.on, "follower: my own screen stays as it was")
 		# the host's --pt-butcher-lan: a body coming apart, stroke by stroke
 		for bc in game.creatures:
 			var bcr: Creature = game.creatures[bc]
@@ -5205,6 +5213,8 @@ func _run() -> void:
 		await load("res://scripts/dev/pt_save.gd").new().run(self)
 	elif Settings.has_arg("pt-bodies"):   # --pt-bodies: what you shot is still there in the morning, on a roof, after a ride, after quitting (scripts/dev/pt_bodies.gd)
 		await load("res://scripts/dev/pt_bodies.gd").new().run(self)
+	elif Settings.has_arg("pt-heat"):   # --pt-heat[=/folder for pictures]: the scope helmet (scripts/dev/pt_heat.gd)
+		await load("res://scripts/dev/pt_heat.gd").new().run(self)
 	elif Settings.has_arg("pt-map"):   # --pt-map: level buildings, no traps, everything reachable, over the whole valley (scripts/dev/pt_map.gd)
 		await load("res://scripts/dev/pt_map.gd").new().run(self)
 	elif Settings.has_arg("pt-sound"):   # --pt-sound: a voice for every line, a noise for every creature (scripts/dev/pt_sound.gd)

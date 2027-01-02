@@ -40,6 +40,14 @@ See [DESIGN.md](DESIGN.md) for the full vision and the milestone roadmap.
     <td align="center"><sub>Night-vision goggles: what's out there at 1 a.m.</sub></td>
     <td align="center"><sub>Hunting for food by day</sub></td>
   </tr>
+  <tr>
+    <td><img src="docs/screenshots/thermal.jpg" alt="The scope helmet's thermal view: animals and monsters glow orange in the cold blue woods"></td>
+    <td><img src="docs/screenshots/scope-helmet.jpg" alt="Three hunters wearing the four-eye scope helmet, each with two orange scopes and two green ones"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Thermal: whatever is warm glows, and some things aren't warm</sub></td>
+    <td align="center"><sub>The scope helmet, army surplus from Hank's</sub></td>
+  </tr>
 </table>
 
 **Part 2:** Cinder Gap, the Deep Line and the monsters under the mountain.
@@ -166,6 +174,7 @@ Each player's character (level, skills, money, gear, inventory) is saved on thei
 | 1-8, mouse wheel | Weapons. Each one always has the same number, shown under its picture at the top right: 1 knife, 2 hatchet, 3 spear, 4 torch, 5 revolver, 6 shotgun, 7 rifle, 8 bow. The wheel goes through the ones you own |
 | F | Flashlight (swaps in a fresh battery when it's dead) |
 | N | Night-vision goggles, if you bought them ($200 at Hank's): a green view that sees in the dark, no light needed |
+| N, N, N, N | The four-eye scope helmet, if you bought it ($1000, army surplus at Hank's), one step a press: helmet on (10% less damage), night vision, thermal (what's warm glows, by day too), all off |
 | E | Interact: talk, open doors, search, skin a kill, sleep in a bed or by a lit signal fire, climb the water tower's ladder, drink from the creek, revive a friend, load the train. Tap it once: the bar fills by itself while you stay close |
 | G | Throw a road flare (fire: monsters keep away) |
 | V | Throw a molotov (sets monsters and dry brush alight) |
